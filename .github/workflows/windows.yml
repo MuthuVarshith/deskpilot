@@ -5,6 +5,9 @@ on:
   workflow_dispatch:
 permissions:
   contents: read
+concurrency:
+  group: windows
+  cancel-in-progress: true
 jobs:
   windows:
     runs-on: windows-latest
@@ -30,8 +33,16 @@ jobs:
         run: cat evals/results/windows_stop.json || true
       - name: The whole test suite in real Windows processes
         if: always()
-        timeout-minutes: 20
-        run: python -m pytest -q -rs --durations=8 --ignore=tests/windows
+        timeout-minutes: 8
+        shell: bash
+        run: |                        # a test that hangs prints where, and ends its file's run
+          for f in tests/test_*.py; do
+            python -X utf8 -m pytest -v -rs --tb=short --durations=5 -o faulthandler_timeout=60 \
+              -o faulthandler_exit_on_timeout=true $f > $(basename $f).log 2>&1 &
+            pids="$pids $!"
+          done
+          bad=0; for p in $pids; do wait $p || bad=1; done
+          cat test_*.log; exit $bad
       # Slow, so only when the commit message asks for it.
       - name: Stop timing and speed
         if: contains(github.event.head_commit.message, '[sweep]')
