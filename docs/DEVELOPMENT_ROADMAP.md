@@ -1,0 +1,74 @@
+# Development roadmap
+
+Owner of: order of work, open questions and the risk register.
+
+Yuvaraj approved this revision on 25 December 2026 (UTC). **Phase 1 is built and passed on Linux with Windows open. It is waiting for Yuvaraj's review.**
+
+## 1. Phase 1
+
+| Step | Builds | Proves before moving on |
+| --- | --- | --- |
+| 1.1 Core contracts | Typed actions, state machine, event log, replay, crash reconciliation rules, operation IDs and effect keys, fingerprint | Every transition not in the table is refused. Replay equals live state at every crash point |
+| 1.2 Policy and security | Action broker, independent risk, approval engine, Stop supervisor, local communication, MCP trust rules with a fake server | G-3, G-4 and G-10 on Linux; G-9 on Linux |
+| 1.3 Test applications | Mock CRM, mail and tasks, hidden truth, faults, four target modes | The mocks misbehave exactly as asked, checked against the truth record |
+| 1.4 Execution and verification | Dispatch, read-back, grades, idempotency, retry limits, UNCERTAIN handling | G-1, G-2, G-6 |
+| 1.5 Data security | Model gateway with a fake provider, classification, text redaction, outbound audit, planted-secret tests. Screenshot privacy stays a design | G-5 |
+| 1.6 Scripted evaluation | Full spreadsheet workflow, crashes everywhere, approval changes, hostile content, unauthorised attempts, reports | All ten gates, G-7 and G-8 included |
+
+Two notes on order:
+
+- Step 1.1 defines the reconciliation rules, but they can only be proven with the mocks in 1.3 and the verifier in 1.4.
+- Steps 1.1 and 1.2 use a small built-in test driver, so they do not wait for the mock applications.
+
+Windows versions of Stop and local communication are written in 1.2. They count only after W-1 and W-2 have run on Windows.
+
+**Stop for review at the end of Phase 1.** A real model is connected only after the gate passes.
+
+## 2. Later phases
+
+| Phase | Content | Depends on |
+| --- | --- | --- |
+| 2. First real agent | NVIDIA and Gemini, Playwright, floating button | Phase 1 gate, model probes, W-5, W-6 |
+| 3. Evaluation | 30 scenarios with real models | Phase 2 |
+| 4. Windows applications | Chosen driver, first use of vision | W-3, W-4, W-8, screenshot tests |
+| 5. Learning cycle | Teaching, versions, corrections | Phase 4 for desktop workflows |
+| 6. Open harness | MCP client and server | Phase 1 trust rules |
+| 7. Release | Installer, replay viewer, documentation | W-7 and all gates |
+
+## 3. Open questions
+
+| ID | Question | Needed by | Recommendation |
+| --- | --- | --- | --- |
+| Q-1 | Where do Windows checks W-1 and W-2 run? | End of Phase 1 | A hosted Windows test machine through GitHub Actions. It needs a repository; public ones run free |
+| Q-2 | Where does the driver comparison run? | Phase 4 | Decide then; it needs a real Windows desktop |
+| Q-3 | Which SQLite does Python for Windows include? | Step 1.1 | Check on the machine used for Q-1 |
+| Q-4 | Do injected events keep DeskPilot's marker in raw input? | Foreground mode | W-3 |
+| Q-5 | How often do real applications accept background actions? | Phase 4 | W-8. This decides how invisible DeskPilot can be |
+| Q-6 | Which free models support tool calling well enough today? | Phase 2 | Live probe with Yuvaraj's own keys |
+| Q-7 | Can the agent host run in a restricted token or AppContainer? | Before release | A hardening experiment |
+
+## 4. Risk register
+
+| ID | Risk | Likelihood | Impact | Response |
+| --- | --- | --- | --- | --- |
+| R-1 | Few applications accept background actions | High | High | Capability registry, honest foreground mode, Playwright for web work |
+| R-2 | Many desktop actions cannot reach grade B, so they stay UNCERTAIN | High | Medium | Prefer APIs and files for read-back; tell the user before starting |
+| R-3 | Secret detection misses something | Medium | High | Two layers, block when unsure, published miss rate, invented data in development |
+| R-4 | A target has no way to prevent duplicates | Medium | High | UNCERTAIN, a person decides |
+| R-5 | The harness takes much longer than expected | Medium | High | Strict steps with gates; screenshots and real MCP stay out of Phase 1 |
+| R-6 | Free model terms or limits change | High | Medium | Provider interface, probes, local model option |
+| R-7 | Linux results are mistaken for Windows results | Medium | High | Separate columns; NOT TESTED by default |
+| R-8 | Too many approvals make people click without reading | Medium | High | Ask only for real risk; show exact values; measure approval time |
+| R-9 | Six process types use too much memory | Medium | Medium | Measure early, start workers when needed |
+| R-10 | pywinauto is not maintained | Medium | Low | Replaceable driver interface |
+
+Likelihood and impact are judgements, not measurements.
+
+## 5. Assumptions
+
+1. The mock applications represent the failures that matter. Real ones will show others.
+2. The user's Windows account is not already compromised.
+3. The operating system and drive flush data when asked.
+4. A target's declared settle time is right. If it is wrong, a late save can cause a wrong FAILED.
+5. The user reads an approval before giving it.
+6. Free model access remains good enough for development.

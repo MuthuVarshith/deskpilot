@@ -1,0 +1,92 @@
+# System architecture
+
+Owner of: components, how they connect, routes and the capability registry.
+
+**The agent has no permission of its own. It proposes actions, and the harness is the only component allowed to reach application drivers.**
+
+## 1. Components
+
+```mermaid
+flowchart LR
+    U([User]) --> D[Desktop shell<br/>button, panel, pointer]
+    U -. Stop .-> S[Supervisor]
+    D --> C
+    A[Agent host<br/>scripted or model] -->|proposal| C
+    A -->|masked request| MG[Model gateway]
+    MG --> P[(NVIDIA, Gemini)]
+    subgraph C[Core]
+        direction TB
+        PE[Policy and approvals] --> AG[Action gateway]
+        AG --> V[Verifier]
+        R[Capability registry] --> AG
+        V --> L[(Event log)]
+    end
+    AG --> W[Acting workers<br/>API, browser, desktop, files]
+    V --> RW[Read-back workers]
+    W --> X[(Applications)]
+    RW --> X
+    S -->|starts, ends| W
+    S -->|starts, ends| RW
+    S -->|starts| C
+```
+
+| Component | Job | Details |
+| --- | --- | --- |
+| Supervisor | Starts everything, owns Stop and the desktop lease | SECURITY_MODEL.md |
+| Core | Policy, approvals, log, routing, verification | ACTION_EXECUTION_CONTRACT.md |
+| Model gateway | The only exit to model providers | MODEL_GATEWAY.md |
+| Agent host | Plans and proposes | This document, section 2 |
+| Workers | One driver each, replaceable | SECURITY_MODEL.md |
+| Desktop shell | Shows state, collects approvals | PRODUCT_REQUIREMENTS.md |
+
+## 2. The agent
+
+A scripted agent in Phase 1 and a model planner in Phase 2 use the same interface. Both receive the task, masked observations, the allowed tools and past results. Both return a proposal, a question or “finished”. A claim of “finished” does not complete the task. The core does that, from the evidence.
+
+One planner is enough. No multi-agent framework is used.
+
+## 3. Life of an action
+
+1. The agent proposes.
+2. The core validates the schema, arguments and target identity.
+3. Policy assigns risk, and allows, asks or refuses.
+4. The router picks a route that can be verified.
+5. If needed, the user approves the exact fingerprint.
+6. The intention is saved.
+7. Everything is checked once more, and the start of dispatch is saved.
+8. One worker acts.
+9. A different worker reads the result.
+10. The core grades the evidence and saves the outcome.
+
+## 4. Capability registry
+
+For each supported application, the registry holds:
+
+| Item | Example |
+| --- | --- |
+| Identity | Signed publisher and path for a program; exact origin for a website |
+| APIs | Name, version, access available |
+| MCP tools | Approved servers and tools |
+| Browser accessibility and DOM | Usable roles and stable names |
+| UI Automation patterns | Per element type, CONFIRMED, FAILED, NOT_REPORTED or UNTESTED |
+| Foreground needs | None, sometimes, always |
+| Verification interfaces | Read route and best grade for each action |
+| Known limitations | Plain text, shown to the user |
+
+Entries belong to one application version and expire when it changes. Discovery is read-only and cannot approve itself: a new application starts with no permission.
+
+## 5. Choosing a route
+
+1. List the routes the application supports for this action.
+2. Remove any that is not CONFIRMED, not permitted, or has **no valid verification method**.
+3. For a write, remove any whose best grade is below B. If none is left, the action is offered to the user to do by hand, or runs only with their approval and a warning that the result will be UNCERTAIN.
+4. From the rest, take the first in this order: application API, browser DOM and accessibility, UI Automation, vision, coordinates.
+5. Save the choice and the reason. The route is part of the approval fingerprint.
+
+Speed is never a reason. If a route fails before sending, the next one needs a new proposal, and a new approval if one was required. If it may have been sent, there is no switch until the outcome is settled.
+
+An MCP tool counts as an API route, with its lower evidence limit.
+
+## 6. Learning cycle
+
+Teaching and correction produce workflow versions. A workflow is a list of proposals with inputs, so replay passes through the same gateway, approvals and verification. A workflow cannot carry an approval, a permission or a lower risk. This arrives in Phase 5 and needs no change to the harness.

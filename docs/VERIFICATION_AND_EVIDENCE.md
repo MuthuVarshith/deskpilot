@@ -1,0 +1,72 @@
+# Verification and evidence
+
+Owner of: evidence grades and the verification method of each tool.
+
+## 1. Grades
+
+| Grade | Definition | Result it allows |
+| --- | --- | --- |
+| A | An authoritative, independent read-back confirms the saved result and every expected value | VERIFIED |
+| B | An independent read of the application's state confirms every expected value, but some authoritative evidence is unavailable | VERIFIED |
+| C | Only the action's own response, a success message or the tool's result suggests success | UNCERTAIN |
+| D | No meaningful evidence, contradictory state or failed verification | FAILED or UNCERTAIN |
+
+This replaces the grades in the earlier design. There, C also covered “the same screen the action used”. That case stays at C: the screen that shows the success message is not an independent read.
+
+### When grade D is FAILED
+
+FAILED makes a claim too: that the effect did not happen, or happened wrongly. It needs an authoritative source that shows the effect absent after the settle time, or present with wrong values. Everything else is UNCERTAIN. Calling an unknown outcome FAILED would invite a retry and a duplicate.
+
+## 2. What counts as independent
+
+All of these must hold:
+
+1. The read is a new request made after the action. It is not the action's response and not a cached copy.
+2. It uses a different operation, in a different worker.
+3. It checks saved state, not a message about it.
+4. It compares **every** field in `expected_effect`. One unread field means the grade is below B.
+5. The verifier does not see the driver's claim of success.
+
+For grade A the source must also be the system that owns the data. For grade B, a page that was fully reloaded or opened in a new session is acceptable.
+
+A read and a write through the same API can still give grade A if the rules above hold. If that API itself is wrong, DeskPilot cannot tell. An MCP server supplying both the action and the read-back is limited to grade C, or B once the user has reviewed and trusted its read tool.
+
+## 3. Who grades
+
+Fixed code grades. The planner, the model and the driver cannot. A model may say where something appears on a screen. That is an observation at grade C at best.
+
+Reading is treated in the same way. A read is VERIFIED when the answer is well formed, complete, and came from a registered source at grade A or B. This means “this is what the source said at this time”, not “this is true”. A read at grade C may inform a proposal, but cannot satisfy a precondition for a write.
+
+## 4. Phase 1 tools
+
+“If unavailable” means the verification route cannot be used.
+
+| Tool | How it acts | Independent check | Best grade | If unavailable |
+| --- | --- | --- | --- | --- |
+| `files.read_table` | Parses a spreadsheet in an approved folder | Reopen; compare hash, sheet, row and column counts | A | UNCERTAIN; the task stops before any write |
+| `files.write_report` | Writes a temporary file, then renames it | Reopen; compare content hash | A | UNCERTAIN |
+| `crm.search_customers` | CRM API query | Response schema, page completeness, a control record that must be found | A | UNCERTAIN; no create may rely on it |
+| `crm.create_customer` | CRM API create | Read by ID and by email in a new connection; exactly one match with all fields | A | UNCERTAIN |
+| `crm.create_customer`, browser | Form submit | CRM API read if there is one, otherwise a search in a new session | A or B | UNCERTAIN |
+| `crm.update_customer` | API update, conditional where supported | Read by ID; compare changed fields, and the version must have moved by exactly one | A | UNCERTAIN |
+| `tasks.create` | Tasks API create | Read by ID and by customer; exactly one match | A | UNCERTAIN |
+| `email.create_draft` | Email API create | Read the draft; compare recipients, subject, body and attachments | A | UNCERTAIN |
+| `email.send` | Email API send, always approved | Read the Sent folder by message ID | A, for “accepted by the mail system” only | UNCERTAIN, never sent again |
+
+Verification of `email.send` does not show that the message was delivered or read. Reports say “sent”, never “delivered”.
+
+Tools for browsers and Windows apps must have this row filled in before they can be registered.
+
+If a read's answer is lost in a crash, the read is marked FAILED and simply repeated, because a read changes nothing.
+
+When the search cannot be relied on (mode M4), a create can never be VERIFIED, and a person must approve it. **DeskPilot cannot tell the person whether the record exists already.** For the first attempt, the person's own knowledge is the only protection against a duplicate.
+
+## 5. Hidden truth
+
+The test lab keeps its own record of what really happened. It sits in a separate file, in a separate process, with no route from the planner, the core or the verifier. Only the scorer reads it, after the run ends. A test confirms that a request for it from each process fails.
+
+This is what makes the headline number meaningful:
+
+**False success rate** = operations that DeskPilot called VERIFIED and the truth record contradicts ÷ all operations it called VERIFIED.
+
+The opposite error is reported beside it: operations called FAILED or UNCERTAIN that had succeeded. Otherwise a system that called everything UNCERTAIN would look perfect.

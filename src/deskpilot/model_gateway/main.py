@@ -1,0 +1,25 @@
+"""Gateway process. Reads its keys from standard input, never from arguments or environment."""
+
+import json
+import sys
+from pathlib import Path
+
+from ..core.ipc.auth import Client, Role
+from ..core.ipc.server import Server, connect
+from .fake import FakeProvider
+from .gateway import Gateway
+
+
+def main() -> None:
+    cfg = json.loads(sys.stdin.readline())
+    core = Client(connect(cfg["core"]), Role.GATEWAY, bytes.fromhex(cfg["core_key"]))
+    gw = Gateway({"fake": FakeProvider(Path(cfg["sink"]))}, {"fake"},
+                 lambda row: core.call("audit.reserve", row=row),
+                 lambda rid, o: core.call("audit.outcome", request_id=rid, outcome=o))
+    Server(Path(cfg["listen"]), {Role.AGENT_TO_GATEWAY: bytes.fromhex(cfg["agent_key"])},
+           {Role.AGENT_TO_GATEWAY: {"model.ask": lambda request: gw.ask(request)}}
+           ).serve_forever()
+
+
+if __name__ == "__main__":
+    main()

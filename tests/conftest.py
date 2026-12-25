@@ -1,0 +1,28 @@
+import os
+from pathlib import Path
+
+import pytest
+
+from testlab.harness import Env
+from testlab.server import Lab
+
+ROOT = Path(__file__).parents[1]
+os.environ["PYTHONPATH"] = f"{ROOT / 'src'}{os.pathsep}{ROOT}"      # for child processes
+
+
+@pytest.fixture(scope="session")
+def lab():
+    x = Lab()
+    yield x
+    x.close()
+
+
+@pytest.fixture
+def env(lab, tmp_path):
+    count = iter(range(99))
+
+    def new(*a, **kw):
+        root = tmp_path / f"e{next(count)}"
+        root.mkdir()
+        return Env(lab, root, *a, **kw)
+    return new

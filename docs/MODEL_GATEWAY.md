@@ -1,0 +1,94 @@
+# Model gateway
+
+Owner of: everything sent to a model provider, data labels and redaction.
+
+## 1. Position
+
+The gateway is its own process, and the only one that reads provider keys or opens a connection to a provider. The agent asks for a completion; it never gets a key, a client object or a provider address.
+
+Phase 1 uses a **fake provider** that records what it receives. That makes “no planted secret was sent” a test of bytes, and needs no key or network.
+
+## 2. Two layers
+
+1. **Core.** Tool results are labelled and masked before the agent host sees them. The agent never holds a real secret.
+2. **Gateway.** It scans the final request again, without trusting the labels. A label from the agent can raise sensitivity, never lower it.
+
+## 3. Path of a request
+
+1. Check the size limit and the “local only” setting.
+2. Expand the request: every text, file extract, tool result and image.
+3. Classify each piece.
+4. Replace what may be replaced, such as `[BANK_ACCOUNT_1]`.
+5. Block if any piece is still UNKNOWN.
+6. Save the audit row. If it cannot be saved, do not send.
+7. Send, with a time limit.
+8. Record the outcome. Mark the answer with origin MODEL.
+
+## 4. Labels
+
+| Sensitivity | Hosted model | Local model |
+| --- | --- | --- |
+| PUBLIC | Yes | Yes |
+| INTERNAL | Yes, unless “local only” is on | Yes |
+| PERSONAL | As a placeholder | User's choice |
+| SECRET | As a placeholder, or blocked | As a placeholder |
+| UNKNOWN | Blocked | Blocked |
+
+Placeholders have no meaning outside the task. The core holds the real values and fills them in after policy checks, only in the approved application and field. Passwords stay with the user.
+
+### What “cannot be safely classified” means
+
+A detector cannot know what it failed to recognise. So the rule needs conditions that a program can check. A piece is UNKNOWN when:
+
+- a detector failed, timed out or disagreed with another;
+- the file type is unsupported, encrypted or damaged;
+- the text contains long encoded data that cannot be decoded and scanned;
+- it exceeds the scanning limit;
+- it came from a blocked application or field.
+
+Ordinary text in which every detector ran and found nothing is allowed. **It is not proven safe.** This is the most important limit of the gateway.
+
+## 5. Detection
+
+| Method | Finds |
+| --- | --- |
+| Field markers and labels | Password boxes, “Account number” |
+| Known formats with checksums | Cards, IBAN, some government IDs |
+| Key patterns | Common API key and token shapes |
+| Randomness score | Unusual long strings; can be wrong |
+| Values already seen as secret in this task | The same value in another form, including base64, URL encoding and split by spaces |
+| The user's own list | Anything they add |
+
+### Known limits, tested in Phase 1
+
+Not detected: a password with no label, an account number with no label, a key written backwards when it was not seen before, a secret described in words, and rot13. If the first part of a split key looks harmless, up to 19 of its characters can be sent while the rest is hidden.
+
+False alarms, measured on invented values with fixed seeds: 18 of 3,000 random record IDs, 100 of 1,000 file hashes and 111 of 1,000 numbers of 13 to 16 digits were hidden although harmless. This is the safe direction, but a hidden record ID can stop a step.
+
+## 6. Provider interface
+
+One interface serves NVIDIA NIM, Gemini and later providers: `probe`, `complete`, `count_tokens`, `cancel`. The result is normalised to text or a proposed action, usage, latency, and an error class.
+
+- Capabilities are probed for each configured model and stored with their date. No model name, limit or price is written into code.
+- A proposed action must match ACTION_EXECUTION_CONTRACT.md. A bad answer gets one repair attempt, then fails.
+- Errors are normalised to RATE_LIMITED, TIMEOUT, UNAVAILABLE, REJECTED, BAD_OUTPUT and BLOCKED_LOCALLY. Only the first three are retried, up to 3 times, within the task's budget.
+- Switching provider sends the data to another company. It happens only if the user has allowed that provider, and it is recorded.
+
+NVIDIA's trial terms exclude production use and personal or confidential data, and Gemini's free tier may use content to improve Google's products. Both are for invented data only during development.
+
+## 7. Audit
+
+Each row holds the time, provider, model, sizes, tokens, labels, counts of each placeholder type, the decision, the outcome, and a keyed digest. The user can view the exact masked content. Real values are never in the audit.
+
+## 8. Screenshots (designed now, built with the first vision use)
+
+- Capture only the smallest region needed, from an approved window. Never the whole desktop by default.
+- Password managers, banking sites and DeskPilot's own windows are excluded.
+- Local text recognition and field positions find sensitive areas, which get a solid cover, not a blur.
+- The covered image is scanned again. If anything is still found, it is not sent.
+- Raw images stay in memory. The masked copy is kept only when evidence needs it, for 7 days by default (proposed).
+- Each capture has an audit row: window, region, reason, detections and deletion time.
+
+**Test set:** API keys, password-like strings, email addresses, personal information, text in very small controls, rotated text, partly covered text, low contrast, dark mode, several languages, and 100 to 200% display scaling. Results are reported as a miss rate for each group.
+
+**What local detection cannot guarantee:** reading text that recognition cannot read, understanding that a harmless-looking sentence is private, or recognising a face, signature or document by its look. Images with low recognition confidence are treated as UNKNOWN and blocked.

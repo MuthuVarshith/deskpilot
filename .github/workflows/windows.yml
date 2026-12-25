@@ -1,0 +1,30 @@
+name: Windows checks
+on:
+  push:
+    branches: [main]
+  workflow_dispatch:
+permissions:
+  contents: read
+jobs:
+  windows:
+    runs-on: windows-latest
+    timeout-minutes: 15
+    env:
+      PYTHONPATH: src;.
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-python@v5
+        with:
+          python-version: "3.13"
+      - run: pip install --require-hashes -r requirements.lock
+      - name: Versions
+        run: python -c "import platform,sqlite3,sys;print(platform.platform(),sys.version,'SQLite',sqlite3.sqlite_version)"
+      - name: W-1 and W-2
+        run: python -m pytest -v -rs tests/windows
+      - name: Results
+        if: always()
+        shell: bash
+        run: cat evals/results/windows_stop.json || true
+      - name: Contracts on Windows
+        if: always()
+        run: python -m pytest -q tests/test_11_contracts.py

@@ -1,0 +1,200 @@
+# Security model
+
+Owner of: processes, trust boundaries, local communication, Stop and Windows desktop security. Attacks and tests are in THREAT_MODEL.md.
+
+**Central rule: the agent has no permission of its own. It proposes actions, and the harness is the only component allowed to reach application drivers.**
+
+## 1. Processes
+
+| Process | Holds | Cannot reach |
+| --- | --- | --- |
+| Supervisor (starts first) | Stop shortcut, Stop number, worker process group, desktop lease | Models, event log contents |
+| Core | Policy, approvals, event log, value vault, action gateway | Model providers, provider keys |
+| Model gateway | Provider keys, outbound rules | Drivers, approvals |
+| Agent host | The scripted agent or model planner | Drivers, provider keys, real secrets, approvals |
+| Workers: files, API, browser, desktop | One driver each | Other workers, model gateway |
+| Desktop shell (Electron) | The button, panel and pointer | Drivers, provider keys, the database |
+
+```mermaid
+flowchart TB
+    User([User])
+    subgraph trusted[Trusted local processes]
+        Shell[Desktop shell]
+        Sup[Supervisor<br/>Stop, lease, process group]
+        Core[Core<br/>policy, approvals, event log]
+        AG{{Action gateway}}
+        MG{{Model gateway<br/>owns provider keys}}
+    end
+    subgraph limited[No authority of its own]
+        Agent[Agent host]
+        MCPin[External agent using MCP]
+    end
+    subgraph workers[Workers, can be ended at any time]
+        Act[Acting workers]
+        Read[Read-back workers]
+    end
+    subgraph outside[Untrusted content]
+        Apps[(Applications and websites)]
+        Srv[(MCP servers)]
+        Models[(NVIDIA, Gemini)]
+    end
+    User --> Shell
+    User -- Stop shortcut --> Sup
+    Shell -- approvals --> Core
+    Agent -- proposals only --> Core
+    MCPin -- proposals only --> Core
+    Agent -- masked requests --> MG
+    Core --> AG
+    AG --> Act
+    AG --> Read
+    Act --> Apps
+    Read --> Apps
+    Act --> Srv
+    MG --> Models
+    Sup -- can end --> Act
+    Sup -- can end --> Read
+```
+
+### What enforces the boundaries
+
+| Boundary | Enforced by | Honest strength |
+| --- | --- | --- |
+| Agent to driver | The agent host is given one channel, to the core, and one to the model gateway. It has no driver code or handles | Strong against a misled model. Not a sandbox |
+| Agent to provider keys | Keys are read only by the model gateway | **Not enforced by Windows.** Any process of the same user can ask Credential Manager. Tests check that our own processes do not |
+| Agent to network | No network code in the agent host, checked by tests | A real block needs a restricted token or AppContainer. Planned as a hardening step, not claimed |
+| Model output to code | Models only return data that must match a schema | Strong. Nothing evaluates model text |
+
+Malware already running as the user can bypass DeskPilot. This accepted limit is unchanged.
+
+## 2. The two gateways
+
+They are separate processes with separate rules, and neither can do the other's work.
+
+| | Model gateway | Action gateway |
+| --- | --- | --- |
+| Protects | Data leaving the computer | Changes to applications |
+| Owns | Provider keys, outbound audit | Drivers, approvals, fingerprints |
+| Default when unsure | Do not send | Do not act |
+| Details | MODEL_GATEWAY.md | ACTION_EXECUTION_CONTRACT.md |
+
+## 3. Risk and permissions
+
+The core assigns risk from the registered tool, its arguments, the target, the number of records and the origin of the values. The agent, a web page and an MCP server can never lower it.
+
+| Raises risk | To |
+| --- | --- |
+| Send, delete, permissions, money | HIGH |
+| Sending to a destination that came from a web page, email or file. For drafts the origin is shown, not blocked, because nothing leaves | HIGH |
+| More than 10 records in one action (proposed value). No Phase 1 tool can do this, and ten separate creates are not counted together | HIGH |
+| New or changed tool | Blocked until reviewed |
+| Unknown application identity | Denied |
+
+## 4. Local communication
+
+### Decision: named pipes, not a local web server
+
+On Windows, the shell and the core talk over a named pipe. This removes DNS rebinding and cross-site requests from the normal design, because a web page cannot open a named pipe.
+
+It has one consequence for the earlier plan. Uvicorn, which runs FastAPI, can listen on a TCP port, a Unix socket or a file descriptor. It has no named-pipe option. The main channel is therefore a small protocol of length-prefixed JSON messages, each validated by Pydantic. FastAPI stays for the mock applications and for the optional HTTP mode below.
+
+| Setting | Value | Why |
+| --- | --- | --- |
+| Pipe name | Random for each launch | Harder to guess or claim first |
+| Access list | The current logon session only, set explicitly | The [Windows default](https://learn.microsoft.com/en-ie/Windows/Win32/ipc/named-pipe-security-and-access-rights) gives Everyone read access |
+| `FILE_FLAG_FIRST_PIPE_INSTANCE` | On | Start-up fails if something already claimed the name |
+| `PIPE_REJECT_REMOTE_CLIENTS` | On | No access over the network |
+| Message size | 1 MB limit | A bad client cannot exhaust memory |
+
+Python's own asyncio pipe server passes no security settings, so it would get that Windows default. The pipe must be created through the Win32 API with an explicit access list.
+
+### How each side proves who it is
+
+1. The supervisor starts the core and the shell, and gives each a random 256-bit launch secret through an inherited handle. It is never on a command line, in an environment variable or in a file.
+2. On connection, both sides send a random challenge and answer the other's with an HMAC of it. The core proves itself first, so the shell never talks to an impostor.
+3. The core checks that the client process is the one the supervisor started. This is an extra check, not the proof, because process IDs can be reused.
+4. Each connection has a role: SHELL, AGENT, GATEWAY or WORKER. Each role has a fixed list of messages. Only SHELL can carry an approval.
+5. A session credential lasts 10 minutes and is renewed on the same connection. Every message has a counter, so a replay is refused.
+
+**As built in Phase 1.** The core creates the launch secret in memory and derives a different key for each role, so a role cannot claim to be another. The supervisor passes each child only its own key, through standard input. On Linux the server checks that the client has the same user ID; the process ID check in step 3 is still to be done with the Windows pipe. Workers have no socket at all: each holds one private channel that it inherited. There is therefore no WORKER role in use. The desktop lease is only a number until there is a desktop worker.
+
+### If local HTTP is needed
+
+It is off by default. The expected use is offering DeskPilot's harness over MCP in Phase 6. It then requires all of these: loopback address only, exact Host and Origin allow-lists, a launch token in a header and never in a URL or cookie, a short-lived session, JSON content type, no CORS headers, validated bodies, and logged refusals. A state-changing request without the custom header is refused, which covers cross-site request forgery.
+
+Two outside facts matter:
+
+- The MCP Python SDK has Host and Origin checks, but its documentation says the middleware [turns them off when no settings object is passed](https://py.sdk.modelcontextprotocol.io/v2/api/mcp/server/transport_security/). DeskPilot must pass one, and test it.
+- Chrome now [asks permission](https://developer.chrome.com/blog/local-network-access) before a public site reaches a local address. That page lists WebSockets among the exceptions, and other browsers may differ. It is extra protection, never the main one.
+
+Playwright must control its browser through a pipe, not an open debugging port. A test confirms no DeskPilot process is listening on any port in normal use.
+
+### Electron
+
+`contextIsolation` and `sandbox` on, `nodeIntegration` off, a strict content policy, local files only, and no navigation or new windows. The page never receives the launch secret, a session credential or an API key. It can only call named functions in the preload script. All application text is shown as plain text, never as HTML.
+
+## 5. Stop and process supervision
+
+The supervisor is a small separate program. It starts first and does not depend on the core, the shell or asyncio.
+
+```mermaid
+sequenceDiagram
+    actor U as User
+    participant S as Supervisor
+    participant C as Core
+    participant W as Worker
+    U->>S: Stop shortcut or button
+    S->>S: Raise the Stop number, set the shared signal
+    Note over C,W: No new action can be sent from here
+    S->>C: Stop
+    S->>W: Cancel
+    alt Worker answers in time
+        W-->>S: Stopped, and whether anything was sent
+    else Frozen
+        S->>W: End the process
+    end
+    S->>S: Release held keys and buttons, release the desktop
+    S-->>U: Stopped, and what was still in flight
+    C->>C: In-flight action goes to verification
+```
+
+| Situation | What Stop does | Result |
+| --- | --- | --- |
+| Not sent yet | Blocks it | CANCELLED |
+| Cooperative work, such as a download | The worker stops itself | CANCELLED or verified |
+| Worker frozen inside a Windows call | Its process is ended | UNCERTAIN until read back |
+| Driver interrupted halfway through typing | Input stops, held keys are released | UNCERTAIN until read back |
+| Already accepted by the application | **Cannot be recalled** | Read back and reported |
+
+Details:
+
+- **The Stop number.** The core and the worker both compare it just before acting. An action carrying an old number is refused. A check and an action are two steps, so an action that passed the check in the same instant can still go out.
+- **Windows Job Objects.** Workers run in a job with `JOB_OBJECT_LIMIT_KILL_ON_JOB_CLOSE`. Windows ends the whole job when the supervisor ends it, or if the supervisor itself dies. Each worker also has its own nested job, so one can be ended alone. Nested jobs need [Windows 8 or later](https://learn.microsoft.com/en-ie/Windows/Win32/procthread/nested-jobs), and breakaway stays off.
+- **If the supervisor dies,** its workers end with it. The core also stops sending actions as soon as the supervisor connection closes.
+- **What a job does not cover.** Child processes started through WMI's `Win32_Process.Create` [are not in the job](https://learn.microsoft.com/nl-nl/windows/win32/procthread/job-objects). The user's own applications are not either, and must not be: Stop ends DeskPilot's workers, not the user's open documents.
+- **Release held input.** If a worker is ended between a key-down and a key-up, Windows still believes the key is held. The supervisor releases every key and button that DeskPilot pressed.
+- **The desktop lease** has an owner, an expiry and a number that rises each time. A worker with an old number cannot act.
+- **Only a person can clear Stop,** from the shell. A restart does not clear it for a paused task.
+
+Targets, not measurements: no new action more than 100 ms after Stop is received, and a frozen worker ended within 2 seconds. EVALUATION_PLAN.md says how they are tested.
+
+## 6. Telling the user's input from DeskPilot's
+
+DeskPilot must pause when the user takes the mouse, and must not pause because of itself.
+
+- Its drawn pointer creates no input at all.
+- UI Automation actions such as Invoke normally create no input.
+- When it does send real input, it adds a random number for that launch to `dwExtraInfo`. Windows also marks injected mouse events with [`LLMHF_INJECTED`](https://learn.microsoft.com/windows/win32/api/winuser/ns-winuser-msllhookstruct).
+
+| Event | Treated as |
+| --- | --- |
+| Not injected | The user. Pause |
+| Injected, with our number | DeskPilot. Ignore |
+| Injected, without our number | Someone else, such as remote desktop or an accessibility tool. Pause |
+
+Low-level hooks have a weakness: if one is too slow, Windows 7 and later [remove it silently](https://learn.microsoft.com/windows/win32/winmsg/lowlevelmouseproc) and the application is not told. Microsoft recommends raw input for most monitoring. Raw input does not document an injected flag, and its device handle [can also be zero for a precision touchpad](https://learn.microsoft.com/windows/win32/api/winuser/ns-winuser-rawinputheader), so a zero handle must not be read as “injected”. WINDOWS_DRIVER_EXPERIMENT.md tests both. Until then the design is a hook on its own thread, with a heartbeat that checks it still receives events.
+
+If detection is not working, foreground mode is unavailable. Background work can continue.
+
+## 7. Elevated applications
+
+Windows blocks input from a normal program to one running as administrator, and `SendInput` [does not report that this was the cause](https://learn.microsoft.com/windows/win32/api/winuser/nf-winuser-sendinput). DeskPilot never runs as administrator. It detects an elevated window, marks it unsupported, and says so.
