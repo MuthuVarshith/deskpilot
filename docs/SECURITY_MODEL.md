@@ -102,6 +102,8 @@ It has one consequence for the earlier plan. Uvicorn, which runs FastAPI, can li
 | Pipe name | Random for each launch | Harder to guess or claim first |
 | Access list | The current logon session only, set explicitly | The [Windows default](https://learn.microsoft.com/en-ie/Windows/Win32/ipc/named-pipe-security-and-access-rights) gives Everyone read access |
 | `FILE_FLAG_FIRST_PIPE_INSTANCE` | On | Start-up fails if something already claimed the name |
+| Pipe instances | All made at the start: 8 for the core's server, 1 for each worker | Nobody can add an instance later. If someone got in between, the last one fails and the server does not start |
+| Client process number | Checked for the core and for each worker | It must be the process the supervisor started |
 | `PIPE_REJECT_REMOTE_CLIENTS` | On | No access over the network |
 | Message size | 1 MB limit | A bad client cannot exhaust memory |
 

@@ -390,8 +390,9 @@ def test_stop_while_waiting_cancels_and_needs_a_person_to_clear(env):
 
 def test_stop_during_an_action_is_settled_by_reading(env):
     def body(core, e):
-        def press():
-            time.sleep(0.1)
+        def press():                              # once the application has the request
+            while not e.truth("ATTEMPT"):
+                time.sleep(0.005)
             e.stop()
         threading.Thread(target=press).start()
         r = core.propose(e.customer())
