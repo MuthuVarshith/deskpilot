@@ -7,3 +7,4 @@ evals/results/runs.jsonl
 evals/results/plan.json
 *.zip
 .env*
+src/deskpilot/core/db/bin/

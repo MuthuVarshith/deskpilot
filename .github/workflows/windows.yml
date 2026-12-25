@@ -12,13 +12,16 @@ jobs:
     env:
       PYTHONPATH: src;.
     steps:
-      - uses: actions/checkout@v4
-      - uses: actions/setup-python@v5
+      - uses: actions/checkout@v5
+      - uses: actions/setup-python@v6
         with:
           python-version: "3.13"
       - run: pip install --require-hashes -r requirements.lock
+      - run: python tools/get_sqlite.py
       - name: Versions
-        run: python -c "import platform,sqlite3,sys;print(platform.platform(),sys.version,'SQLite',sqlite3.sqlite_version)"
+        run: |
+          python -c "import platform,sqlite3,sys;print(platform.platform(),sys.version,'shipped SQLite',sqlite3.sqlite_version)"
+          python -c "import deskpilot.core.db.engine as e;print('SQLite in use',e.sqlite3.sqlite_version)"
       - name: W-1 and W-2
         run: python -m pytest -v -rs tests/windows
       - name: Results

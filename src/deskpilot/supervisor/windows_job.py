@@ -1,4 +1,4 @@
-"""Windows process control with Job Objects. NOT TESTED: written on Linux, waiting for W-1."""
+"""Windows process control with Job Objects. Checked by tests/windows/test_w1_jobs.py."""
 
 import subprocess
 

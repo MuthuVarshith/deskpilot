@@ -3,7 +3,6 @@
 import itertools
 import json
 import re
-import sqlite3
 import uuid
 from datetime import UTC, datetime, timedelta
 from pathlib import Path
@@ -57,7 +56,7 @@ def test_bad_proposals_are_rejected(field, value):
 
 
 def test_transition_table_matches_the_document():
-    doc = (DOCS / "ACTION_EXECUTION_CONTRACT.md").read_text().split("## 3.")[1].split("## 4.")[0]
+    doc = (DOCS / "ACTION_EXECUTION_CONTRACT.md").read_text(encoding="utf-8").split("## 3.")[1].split("## 4.")[0]
     rows = set(re.findall(r"^\| ([A-Z_]+) \| ([A-Z_]+) \| ", doc, re.M))
     assert rows == {(a.value, b.value) for a, b in transitions.ALLOWED}
 
@@ -74,8 +73,8 @@ def test_every_unlisted_transition_is_refused():
 
 def test_schema_sql_matches_the_document():
     import deskpilot.core.db.engine as eng
-    doc = (DOCS / "DATABASE_SCHEMA.md").read_text()
-    assert (eng.HERE / "schema.sql").read_text() == re.search(r"```sql\n(.*?)```", doc, re.S)[1]
+    doc = (DOCS / "DATABASE_SCHEMA.md").read_text(encoding="utf-8")
+    assert (eng.HERE / "schema.sql").read_text(encoding="utf-8") == re.search(r"```sql\n(.*?)```", doc, re.S)[1]
 
 
 # -- fingerprint -----------------------------------------------------------------

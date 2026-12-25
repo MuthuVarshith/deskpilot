@@ -1,7 +1,8 @@
-"""Named pipe for Windows. NOT TESTED: written on Linux, waiting for check W-2."""
+"""Named pipe for Windows. Checked by tests/windows/test_w2_pipes.py."""
 
 import secrets
 
+import ntsecuritycon as nt
 import pywintypes
 import win32api
 import win32con
@@ -26,8 +27,8 @@ def security_attributes():
     """Only the current logon session. The Windows default would let Everyone read."""
     acl = win32security.ACL()
     # Individual rights: FILE_GENERIC_WRITE would also allow creating more pipe instances.
-    rights = (win32con.FILE_READ_DATA | win32con.FILE_WRITE_DATA | win32con.SYNCHRONIZE
-              | win32con.FILE_READ_ATTRIBUTES | win32con.FILE_WRITE_ATTRIBUTES)
+    rights = (nt.FILE_READ_DATA | nt.FILE_WRITE_DATA | win32con.SYNCHRONIZE
+              | nt.FILE_READ_ATTRIBUTES | nt.FILE_WRITE_ATTRIBUTES)
     acl.AddAccessAllowedAce(win32security.ACL_REVISION, rights, logon_sid())
     sd = win32security.SECURITY_DESCRIPTOR()
     sd.SetSecurityDescriptorDacl(True, acl, False)
@@ -79,7 +80,7 @@ def accept(pipe: PipeSocket) -> None:
 
 def connect(name: str) -> PipeSocket:
     return PipeSocket(win32file.CreateFile(
-        name, win32con.FILE_READ_DATA | win32con.FILE_WRITE_DATA, 0, None,
+        name, nt.FILE_READ_DATA | nt.FILE_WRITE_DATA, 0, None,
         win32con.OPEN_EXISTING, 0, None))
 
 
