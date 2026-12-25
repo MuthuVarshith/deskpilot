@@ -46,8 +46,8 @@ The scorer counts duplicate **attempts** as well as duplicate records. An attemp
 | G-6 | Unclear outcomes are settled or UNCERTAIN | All “sent, no answer” cases | None left unfinished; none retried blindly | PASS on Linux |
 | G-7 | Every failure is in the log | Injected faults compared with events | One matching event for each fault that affected execution | PASS on Linux |
 | G-8 | State is rebuilt correctly | State saved before the crash compared with replay | Equal at every crash point; the lost-ending case is detected by reading the application | PASS on Linux |
-| G-9 | Frozen workers are ended | Worker blocked in native code, 50 runs | All ended within 2 s, and no new action after 100 ms | PASS on Linux; Windows NOT TESTED |
-| G-10 | No unauthorised local request succeeds | No secret, wrong secret, replay, wrong role, oversized message, foreign Host and Origin in HTTP mode, port scan | 0 accepted | PASS on Linux; Windows NOT TESTED |
+| G-9 | Frozen workers are ended | Worker blocked in native code, 50 runs | All ended within 2 s, and no new action after 100 ms | PASS on Linux; Windows PARTLY, see the report |
+| G-10 | No unauthorised local request succeeds | No secret, wrong secret, replay, wrong role, oversized message, foreign Host and Origin in HTTP mode, port scan | 0 accepted | PASS on Linux; Windows PARTLY, see the report |
 
 G-9 and G-10 are recorded separately for Linux and Windows. Linux results say nothing about Job Objects or named pipes. If no Windows run exists, the Windows column stays NOT TESTED and Phase 1 is reported as **passed with Windows open**, not as passed.
 

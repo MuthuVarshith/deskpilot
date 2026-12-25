@@ -78,7 +78,7 @@ Versions are the latest on PyPI and npm on 25 December 2026. The Phase 1 rows we
 
 **Known points to check**
 
-- Which SQLite the Windows build of Python includes. If it is older than 3.51.3, DeskPilot must ship a newer one.
+- Python 3.13.17 for Windows includes SQLite 3.50.4, which is too old. `tools/get_sqlite.py` fetches the official 3.55.0 library, and `core/db/sqlite_dll.py` loads it first.
 - NVIDIA's endpoint uses the OpenAI request format. The client library is free, and using it needs no OpenAI account.
 - rfc8785's last release was in September 2024. It is small, so its published test vectors go into our tests.
 

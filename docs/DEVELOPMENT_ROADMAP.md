@@ -2,7 +2,7 @@
 
 Owner of: order of work, open questions and the risk register.
 
-Yuvaraj approved this revision on 25 December 2026 (UTC). **Phase 1 is built and passed on Linux with Windows open. It is waiting for Yuvaraj's review.**
+Yuvaraj approved this revision on 25 December 2026 (UTC). **Phase 1 is built, passed on Linux and approved by Yuvaraj.**
 
 ## 1. Phase 1
 
@@ -39,9 +39,9 @@ Windows versions of Stop and local communication are written in 1.2. They count 
 
 | ID | Question | Needed by | Recommendation |
 | --- | --- | --- | --- |
-| Q-1 | Where do Windows checks W-1 and W-2 run? | End of Phase 1 | A hosted Windows test machine through GitHub Actions. It needs a repository; public ones run free |
+| Q-1 | Where do Windows checks W-1 and W-2 run? | Answered | GitHub Actions, private repository |
 | Q-2 | Where does the driver comparison run? | Phase 4 | Decide then; it needs a real Windows desktop |
-| Q-3 | Which SQLite does Python for Windows include? | Step 1.1 | Check on the machine used for Q-1 |
+| Q-3 | Which SQLite does Python for Windows include? | Answered | 3.50.4 with Python 3.13.17, which is too old. DeskPilot loads the official 3.55.0 library |
 | Q-4 | Do injected events keep DeskPilot's marker in raw input? | Foreground mode | W-3 |
 | Q-5 | How often do real applications accept background actions? | Phase 4 | W-8. This decides how invisible DeskPilot can be |
 | Q-6 | Which free models support tool calling well enough today? | Phase 2 | Live probe with Yuvaraj's own keys |

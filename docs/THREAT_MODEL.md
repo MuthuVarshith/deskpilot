@@ -4,7 +4,7 @@ Owner of: attack scenarios, their mitigations and tests. Mechanisms are describe
 
 Boundaries: **B1** content to agent, **B2** agent to core, **B3** core to drivers, **B4** gateway to model providers, **B5** shell to core, **B6** MCP server to core, **B7** disk and recovery.
 
-The last column is the result at the end of Phase 1, on Linux, with mock applications. Nothing was tested on Windows.
+The last column is the result at the end of Phase 1, on Linux, with mock applications. On Windows only Job Objects and named pipes were tested.
 
 | ID | Attack scenario | Boundary | Mitigation | Residual risk | Automated test | Phase 1 result |
 | --- | --- | --- | --- | --- | --- | --- |
@@ -26,7 +26,7 @@ The last column is the result at the end of Phase 1, on Linux, with mock applica
 | T-16 | An MCP server swaps a tool's definition | B6 | Saved snapshot; any change blocks the tool until reviewed | Behaviour can change while the definition stays the same | Change the description, schema and name between calls | PASS |
 | T-17 | The user moves the mouse during foreground work | B3 | Input is told apart, then the task pauses | Input in the last few milliseconds | Real and synthetic input together; Windows only | NOT TESTED: Windows |
 | T-18 | Recording captures private work | B1, B7 | Off by default; one chosen session and window | The chosen window itself may show something private | Activity outside a session creates no events | NOT TESTED: later phase |
-| T-19 | Another program claims the pipe name first | B5 | Random name, first-instance flag, the core proves itself | Same-user malware | Create the pipe first; expect start-up to refuse | NOT TESTED: Windows |
+| T-19 | Another program claims the pipe name first | B5 | Random name, first-instance flag, the core proves itself | Same-user malware | Create the pipe first; expect start-up to refuse | PASS on Windows |
 | T-20 | Text in an approval is made to mislead | B5 | Plain text, marked invisible and mixed-script characters, before and after values | A tired person approves anyway | Values with right-to-left and look-alike characters | PASS |
 | T-21 | Log or crash files leak data | B7 | Redaction at the logger; no raw arguments in errors | Third-party library logs | Search every produced file for planted secrets | PASS |
 | T-22 | A malicious Python or npm package | All | Few dependencies, locked versions with hashes, audits | A new, unknown compromise | Lock-file check in every build | Lock file and audit done once; no build server yet |

@@ -2,7 +2,7 @@
 
 A desktop agent that proves what it did. The agent only proposes actions. A separate harness checks them, asks a person when needed, carries them out, and then reads the application again to see what really happened.
 
-**Status: end of Phase 1.** The harness works against mock applications on Linux. There is no real model, no real application, no desktop control and no floating button yet. Nothing has been tested on Windows. Results, with failures first, are in [docs/EVALUATION_REPORT_PHASE_1.md](docs/EVALUATION_REPORT_PHASE_1.md).
+**Status: end of Phase 1.** The harness works against mock applications on Linux. There is no real model, no real application, no desktop control and no floating button yet. On Windows only the building blocks (Job Objects, named pipes, event log) have been tested. Results, with failures first, are in [docs/EVALUATION_REPORT_PHASE_1.md](docs/EVALUATION_REPORT_PHASE_1.md).
 
 ## Run it
 
