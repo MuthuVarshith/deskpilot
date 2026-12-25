@@ -16,7 +16,7 @@ from . import framing
 from .auth import AuthError, Role, Session, server_side
 
 log = logging.getLogger("deskpilot.ipc")
-MAX_CONNECTIONS = 7
+MAX_CONNECTIONS = 8
 
 
 class Server:
@@ -31,8 +31,7 @@ class Server:
         self.slots = threading.BoundedSemaphore(MAX_CONNECTIONS)
         if sys.platform == "win32":
             from . import pipe_windows
-            self.pw = pipe_windows
-            self.next = self.pw.create(str(path), first=True)   # fails if the name is claimed
+            self.pipes = pipe_windows.create_all(str(path), MAX_CONNECTIONS)
             return
         self.sock = socket.socket(socket.AF_UNIX)
         old = os.umask(0o177)
@@ -42,21 +41,25 @@ class Server:
             os.umask(old)
         self.sock.listen(8)
 
-    def _serve_pipes(self) -> None:
+    def _serve_pipe(self, pipe) -> None:
+        from . import pipe_windows as pw
         while not self.closing:
-            pipe = self.next
-            if not self.pw.accept_or_reset(pipe):     # the client left at once
-                continue
-            if self.closing:
-                pipe.close()
-                return
-            self.slots.acquire()                  # one instance stays free for the next client
-            self.next = self.pw.create(str(self.path), first=False)
-            threading.Thread(target=self._client, args=(pipe,), daemon=True).start()
+            try:
+                pw.accept(pipe)
+                self._client(pipe)
+            except pw.pywintypes.error as exc:    # the client left at once
+                log.warning("connection lost error=%s", exc.winerror)
+            pw.disconnect(pipe)
 
     def serve_forever(self) -> None:
         if sys.platform == "win32":
-            return self._serve_pipes()
+            threads = [threading.Thread(target=self._serve_pipe, args=(p,), daemon=True)
+                       for p in self.pipes]
+            for t in threads:
+                t.start()
+            for t in threads:
+                t.join()
+            return
         while True:
             try:
                 conn, _ = self.sock.accept()
@@ -65,9 +68,16 @@ class Server:
             if not self.slots.acquire(blocking=False):
                 conn.close()
                 continue
-            threading.Thread(target=self._client, args=(conn,), daemon=True).start()
+            threading.Thread(target=self._serve_socket, args=(conn,), daemon=True).start()
 
-    def _client(self, conn: socket.socket) -> None:
+    def _serve_socket(self, conn: socket.socket) -> None:
+        try:
+            self._client(conn)
+        finally:
+            conn.close()
+            self.slots.release()
+
+    def _client(self, conn) -> None:
         role = None
         try:
             conn.settimeout(5)
@@ -87,9 +97,6 @@ class Server:
         except (AuthError, framing.BadMessage, TimeoutError, OSError) as exc:
             self.refused += 1
             log.warning("connection refused role=%s reason=%s", role, exc)
-        finally:
-            conn.close()
-            self.slots.release()
 
     def _handle(self, role: Role, method: str, params: dict[str, Any]) -> dict[str, Any]:
         if method == "session.renew":
@@ -111,8 +118,7 @@ class Server:
     def close(self) -> None:
         self.closing = True
         if sys.platform == "win32":
-            self.pw.connect(str(self.path)).close()       # wakes the waiting accept
-            return
+            return                    # the pipes end with this process, so the name stays ours
         self.sock.close()
         Path(self.path).unlink(missing_ok=True)
 

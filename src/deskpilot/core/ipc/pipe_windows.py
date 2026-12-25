@@ -18,7 +18,9 @@ from .framing import Closed
 FIRST_PIPE_INSTANCE = 0x00080000
 REJECT_REMOTE_CLIENTS = 0x00000008
 SE_GROUP_LOGON_ID = 0xC0000000
-INSTANCES = 8
+# Individual rights: FILE_GENERIC_WRITE would also allow creating more pipe instances.
+CLIENT_RIGHTS = (nt.FILE_READ_DATA | nt.FILE_WRITE_DATA | win32con.SYNCHRONIZE
+                 | nt.FILE_READ_ATTRIBUTES | nt.FILE_WRITE_ATTRIBUTES)
 GONE = (winerror.ERROR_BROKEN_PIPE, winerror.ERROR_NO_DATA, winerror.ERROR_PIPE_NOT_CONNECTED,
         winerror.ERROR_INVALID_HANDLE, winerror.ERROR_OPERATION_ABORTED)
 
@@ -31,13 +33,9 @@ def logon_sid():
     raise RuntimeError("this process has no logon session")
 
 
-def security_attributes(rights: int | None = None):
+def security_attributes(rights: int):
     """Only the current logon session. The Windows default would let Everyone read."""
     acl = win32security.ACL()
-    if rights is None:
-        # Individual rights: FILE_GENERIC_WRITE would also allow creating more pipe instances.
-        rights = (nt.FILE_READ_DATA | nt.FILE_WRITE_DATA | win32con.SYNCHRONIZE
-                  | nt.FILE_READ_ATTRIBUTES | nt.FILE_WRITE_ATTRIBUTES)
     acl.AddAccessAllowedAce(win32security.ACL_REVISION, rights, logon_sid())
     sd = win32security.SECURITY_DESCRIPTOR()
     sd.SetSecurityDescriptorDacl(True, acl, False)
@@ -107,15 +105,22 @@ def new_name() -> str:
     return rf"\\.\pipe\deskpilot-{secrets.token_hex(16)}"
 
 
-def create(name: str, first: bool) -> PipeSocket:
+def create(name: str, first: bool = True, instances: int = 1) -> PipeSocket:
     """Raises if `first` and another program has already claimed the name."""
     mode = (win32pipe.PIPE_ACCESS_DUPLEX | win32file.FILE_FLAG_OVERLAPPED
             | (FIRST_PIPE_INSTANCE if first else 0))
+    rights = CLIENT_RIGHTS | (nt.FILE_CREATE_PIPE_INSTANCE if instances > 1 else 0)
     return PipeSocket(win32pipe.CreateNamedPipe(
         name, mode,
         win32pipe.PIPE_TYPE_BYTE | win32pipe.PIPE_READMODE_BYTE | win32pipe.PIPE_WAIT
         | REJECT_REMOTE_CLIENTS,
-        INSTANCES, 65536, 65536, 0, security_attributes()))
+        instances, 65536, 65536, 0, security_attributes(rights)))
+
+
+def create_all(name: str, instances: int) -> list[PipeSocket]:
+    """Every instance the name may ever have, at once. Nobody can add one later, and if somebody
+    got in between, the last one fails and the server does not start."""
+    return [create(name, i == 0, instances) for i in range(instances)]
 
 
 def accept(pipe: PipeSocket, timeout: float | None = None) -> None:
@@ -129,14 +134,9 @@ def accept(pipe: PipeSocket, timeout: float | None = None) -> None:
         pipe.settimeout(None)
 
 
-def accept_or_reset(pipe: PipeSocket) -> bool:
-    """A client that connects and leaves must not stop the server. The name stays ours."""
-    try:
-        accept(pipe)
-        return True
-    except pywintypes.error:
-        win32pipe.DisconnectNamedPipe(pipe.handle)
-        return False
+def disconnect(pipe: PipeSocket) -> None:
+    """Drop this client. The instance stays ours and can accept the next one."""
+    win32pipe.DisconnectNamedPipe(pipe.handle)
 
 
 def connect(name: str, wait: float = 5.0) -> PipeSocket:

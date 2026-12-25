@@ -97,8 +97,8 @@ def test_recorded_conversation_cannot_be_replayed(server):
     assert server.calls == [True]
     again = connect(server.path)
     again.sendall(tap.sent)
-    framing.recv(again)
     with pytest.raises(framing.Closed):
+        framing.recv(again)                       # the server's answer may or may not arrive
         framing.recv(again)
     assert server.calls == [True]
 

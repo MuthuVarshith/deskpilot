@@ -36,7 +36,7 @@ def entries(handle):
 
 
 def test_only_this_logon_session_is_on_the_access_list():
-    pipe = pw.create(pw.new_name(), first=True)
+    pipe = pw.create(pw.new_name())
     found = entries(pipe.handle)
     assert len(found) == 1 and found[0][0].startswith("S-1-5-5-")
     assert not found[0][1] & 0x4                  # may not create more pipe instances
@@ -55,14 +55,36 @@ def test_a_name_that_is_already_claimed_is_refused():
     squatter = win32pipe.CreateNamedPipe(name, win32pipe.PIPE_ACCESS_DUPLEX, 0, 8, 512, 512, 0,
                                          None)
     with pytest.raises(pywintypes.error) as e:
-        pw.create(name, first=True)
+        pw.create(name)
     assert e.value.winerror == ACCESS_DENIED
     squatter.Close()
 
 
+def test_nobody_can_add_an_instance_to_the_server():
+    """The server makes every instance at once. One more is refused, also with its rights."""
+    name = pw.new_name()
+    pipes = pw.create_all(name, 3)
+    for n in (3, 8, 255):
+        with pytest.raises(pywintypes.error):
+            win32pipe.CreateNamedPipe(name, win32pipe.PIPE_ACCESS_DUPLEX, 0, n, 512, 512, 0, None)
+    for p in pipes:
+        p.close()
+
+
+def test_a_server_does_not_start_if_someone_got_in_between():
+    name = pw.new_name()
+    first = pw.create(name, True, 3)
+    other = pw.create(name, False, 3)
+    with pytest.raises(pywintypes.error):
+        for _ in range(2):
+            pw.create(name, False, 3)
+    first.close()
+    other.close()
+
+
 def test_someone_else_cannot_open_it():
     name = pw.new_name()
-    pipe = pw.create(name, first=True)
+    pipe = pw.create(name)
     win32security.ImpersonateAnonymousToken(win32api.GetCurrentThread())
     try:
         with pytest.raises(pywintypes.error) as e:
@@ -76,7 +98,7 @@ def test_someone_else_cannot_open_it():
 
 def test_the_network_path_is_refused():
     name = pw.new_name()
-    pipe = pw.create(name, first=True)
+    pipe = pw.create(name)
     # A name of this computer that Windows treats as remote. Errors differ between set-ups.
     with pytest.raises(pywintypes.error):
         win32file.CreateFile(name.replace("\\\\.", "\\\\127.0.0.1"), win32con.GENERIC_READ, 0,
@@ -88,7 +110,7 @@ def test_the_network_path_is_refused():
 def serve(seen):
     """One connection, served with the real authentication and session code."""
     name = pw.new_name()
-    pipe = pw.create(name, first=True)
+    pipe = pw.create(name)
 
     def run():
         try:
@@ -152,7 +174,7 @@ def test_bad_clients_are_refused(attack):
 
 def test_a_false_server_is_noticed():
     name = pw.new_name()
-    pipe = pw.create(name, first=True)
+    pipe = pw.create(name)
 
     def impostor():
         pw.accept(pipe)

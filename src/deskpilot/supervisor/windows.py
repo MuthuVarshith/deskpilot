@@ -58,7 +58,7 @@ class WindowsSupervisor:
             pw.security_attributes(win32event.EVENT_ALL_ACCESS), False, False,
             stop_event_name(os.getpid()))
         name, key = pw.new_name(), new_key()
-        pipe = pw.create(name, first=True)
+        pipe = pw.create(name)
         core_job = Job()
         core, core_pid = core_job.start(self.python(self.core_module), self.outer,
                                  {"supervisor": name, "supervisor_key": key.hex(),

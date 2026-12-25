@@ -80,7 +80,7 @@ class WorkerPool:
         from ..ipc import pipe_windows as pw
         from ..ipc.auth import AuthError, Role, new_key, server_side
         name, key = pw.new_name(), new_key()
-        pipe = pw.create(name, first=True)
+        pipe = pw.create(name)
         reply, _ = self._ask({"cmd": "start_worker", "kind": kind, "pipe": name,
                               "key": key.hex()})
         if reply.get("reply") != "started":

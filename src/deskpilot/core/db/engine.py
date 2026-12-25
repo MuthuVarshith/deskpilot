@@ -1,7 +1,6 @@
 """SQLite connection rules. Mirrors docs/EVENT_LOG_AND_RECOVERY.md section 4."""
 
 # isort: off
-from . import sqlite_dll  # noqa: F401  (must come before sqlite3)
 import sqlite3
 # isort: on
 from pathlib import Path
