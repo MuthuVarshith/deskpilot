@@ -79,7 +79,7 @@ class WorkerPool:
         """The core makes a private pipe, and the supervisor gives its name and key to the worker."""
         from ..ipc import pipe_windows as pw
         from ..ipc.auth import AuthError, Role, new_key, server_side
-        name, key = pw.new_name(), new_key()
+        name, key, stop = pw.new_name(), new_key(), self.control.stop_number
         pipe = pw.create(name)
         reply, _ = self._ask({"cmd": "start_worker", "kind": kind, "pipe": name,
                               "key": key.hex()})
@@ -91,8 +91,8 @@ class WorkerPool:
                 try:
                     pw.accept(pipe, 0.1)
                     break
-                except TimeoutError:              # Stop may have ended it before it connected
-                    if self.control.stopped or time.monotonic() > limit:
+                except TimeoutError:              # a new Stop may have ended it already
+                    if self.control.stop_number != stop or time.monotonic() > limit:
                         raise
             if pw.client_pid(pipe) != reply["worker"]:
                 raise AuthError("not the worker the supervisor started")
@@ -110,6 +110,8 @@ class WorkerPool:
             try:
                 pid, sock = self._worker(kind)
             except WorkerNotStarted:
+                if attempt == 1:                    # nothing was sent, so trying again is safe
+                    continue
                 return {"outcome": "NOT_SENT", "detail_code": "NO_WORKER"}
             sock.settimeout(timeout)
             try:

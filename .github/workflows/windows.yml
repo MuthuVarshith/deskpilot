@@ -43,13 +43,43 @@ jobs:
           done
           bad=0; for p in $pids; do wait $p || bad=1; done
           cat test_*.log; exit $bad
-      # Slow, so only when the commit message asks for it.
-      - name: Stop timing and speed
-        if: contains(github.event.head_commit.message, '[sweep]')
-        run: python -m evals.measure
+  # Slow, so only when the commit message asks for it.
+  sweep:
+    if: contains(github.event.head_commit.message, '[sweep]')
+    runs-on: windows-latest
+    timeout-minutes: 40
+    strategy:
+      fail-fast: false
+      matrix:
+        mode: [M1, M2, M3, M4]
+    env:
+      PYTHONPATH: src;.
+    steps:
+      - uses: actions/checkout@v5
+      - uses: actions/setup-python@v6
+        with:
+          python-version: "3.13"
+      - run: pip install --require-hashes -r requirements.lock
+      - run: python tools/get_sqlite.py
       - name: Crash and fault sweep, one seed
-        if: contains(github.event.head_commit.message, '[sweep]')
         shell: bash
         run: |
-          python -m evals.sweep --seeds 1 --out sweep-out; code=$?
-          cat sweep-out/summary.json; exit $code
+          code=0; python -X utf8 -m evals.sweep --seeds 1 --modes ${{ matrix.mode }} --out sweep-out || code=$?
+          echo "SUMMARY ${{ matrix.mode }} $(python -c "import json;print(json.dumps(json.load(open('sweep-out/summary.json'))))")"
+          grep -v '"error": null' sweep-out/runs.jsonl | grep '"error"' | head -3 | cut -c1-3000 || true
+          exit $code
+  measure:
+    if: contains(github.event.head_commit.message, '[sweep]')
+    runs-on: windows-latest
+    timeout-minutes: 30
+    env:
+      PYTHONPATH: src;.
+    steps:
+      - uses: actions/checkout@v5
+      - uses: actions/setup-python@v6
+        with:
+          python-version: "3.13"
+      - run: pip install --require-hashes -r requirements.lock
+      - run: python tools/get_sqlite.py
+      - name: Stop timing and speed
+        run: python -X utf8 -m evals.measure

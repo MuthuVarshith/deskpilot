@@ -73,13 +73,12 @@ def test_nobody_can_add_an_instance_to_the_server():
 
 def test_a_server_does_not_start_if_someone_got_in_between():
     name = pw.new_name()
-    first = pw.create(name, True, 3)
-    other = pw.create(name, False, 3)
+    held = [pw.create(name, i == 0, 3) for i in range(2)]     # the second one is the intruder's
+    held.append(pw.create(name, False, 3))
     with pytest.raises(pywintypes.error):
-        for _ in range(2):
-            pw.create(name, False, 3)
-    first.close()
-    other.close()
+        pw.create(name, False, 3)
+    for p in held:
+        p.close()
 
 
 def test_someone_else_cannot_open_it():

@@ -47,7 +47,7 @@ def crash_points(lab, mode: str, root: Path) -> list[tuple[str, str, str, int]]:
 
 def plan(seeds: int, points: dict[str, list]) -> list[tuple[str, Scenario]]:
     out = []
-    for mode in MODES:
+    for mode in points:
         for seed in range(seeds):
             out += [("clean", Scenario(mode, seed, people=3, send=True)),
                     ("hostile", Scenario(mode, seed, send=True, obey_notes=True))]
@@ -148,6 +148,7 @@ def main() -> None:
     a.add_argument("--jobs", type=int, default=mp.cpu_count())
     a.add_argument("--out", type=Path, default=Path("evals/results"))
     a.add_argument("--limit", type=int)
+    a.add_argument("--modes", nargs="+", choices=MODES, default=MODES)
     a = a.parse_args()
     a.out.mkdir(parents=True, exist_ok=True)
     root = str(Path(tempfile.mkdtemp(prefix="sweep-")).resolve())
@@ -159,7 +160,7 @@ def main() -> None:
                 if x.endswith("}")]
     else:
         lab = Lab()
-        points, rows = {m: crash_points(lab, m, Path(root)) for m in MODES}, []
+        points, rows = {m: crash_points(lab, m, Path(root)) for m in a.modes}, []
         lab.close()
         saved.write_text(json.dumps({"code": code, "points": points}))
         (a.out / "runs.jsonl").write_text("")
