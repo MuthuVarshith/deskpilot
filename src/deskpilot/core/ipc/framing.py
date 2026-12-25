@@ -1,6 +1,7 @@
 """Length-prefixed JSON messages with a hard size limit."""
 
 import json
+import select
 import socket
 import struct
 from typing import Any
@@ -65,7 +66,15 @@ def recv(sock: socket.socket) -> dict[str, Any]:
     return decode(_exactly(sock, n))
 
 
+def readable(sock) -> bool:
+    if isinstance(sock, socket.socket):
+        return bool(select.select([sock], [], [], 0)[0])
+    return sock.readable()
+
+
 def recv_with_fd(sock: socket.socket) -> tuple[dict[str, Any], int | None]:
+    if not isinstance(sock, socket.socket):       # a Windows pipe carries no descriptors
+        return recv(sock), None
     head, fds, _, _ = socket.recv_fds(sock, 4, 1)
     if not head:
         raise Closed

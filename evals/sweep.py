@@ -150,7 +150,7 @@ def main() -> None:
     a.add_argument("--limit", type=int)
     a = a.parse_args()
     a.out.mkdir(parents=True, exist_ok=True)
-    root = tempfile.mkdtemp(prefix="sweep-")
+    root = str(Path(tempfile.mkdtemp(prefix="sweep-")).resolve())
     saved, code = a.out / "plan.json", code_hash()
     old = json.loads(saved.read_text()) if saved.exists() else {}
     if old.get("code") == code:                   # carry on after an interruption

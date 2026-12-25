@@ -7,6 +7,7 @@ import os
 import re
 import signal
 import socket
+import sys
 import tempfile
 import time
 import zipfile
@@ -118,6 +119,8 @@ def freeze(req: dict[str, Any]) -> dict[str, Any]:
     A sleep is not enough: a polite signal interrupts it, so the worker is not really stuck.
     """
     import ctypes
+    if sys.platform == "win32":
+        ctypes.PyDLL("kernel32").Sleep(-1)          # cannot be interrupted on Windows
     libc, mutex = ctypes.PyDLL(None), ctypes.create_string_buffer(64)
     libc.pthread_mutex_lock(mutex)
     libc.pthread_mutex_lock(mutex)

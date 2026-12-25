@@ -6,10 +6,12 @@ import os
 import re
 import signal
 import socket
+import sys
 import threading
 import time
 from pathlib import Path
 
+import psutil
 import pytest
 from fastapi import FastAPI
 
@@ -21,10 +23,10 @@ from deskpilot.core.ipc.http_guard import HttpGuard
 from deskpilot.core.ipc.server import Server, connect
 from deskpilot.core.mcp_trust.trust import Trust, args_model, definition_hash
 from deskpilot.core.privacy.detectors import has_secret
-from deskpilot.supervisor.supervisor import request_stop
 from evals.scenario import SECRETS, make_sheet, people_for
 from testlab.harness import events
 
+WINDOWS = sys.platform == "win32"
 SRC = Path(__file__).parents[1] / "src" / "deskpilot"
 
 
@@ -37,7 +39,7 @@ SECRET = b"s" * 32
 def server(tmp_path):
     calls = []
     keys = {r: role_key(SECRET, r) for r in (Role.SHELL, Role.AGENT)}
-    s = Server(tmp_path / "s.sock", keys, {
+    s = Server(api.new_address(tmp_path, "s"), keys, {
         Role.AGENT: {"task.propose": lambda raw: calls.append(raw) or "seen"},
         Role.SHELL: {"approval.decide": lambda approve: calls.append(approve) or "done"}})
     threading.Thread(target=s.serve_forever, daemon=True).start()
@@ -54,6 +56,7 @@ def test_right_secret_works(server):
     assert client(server).call("task.propose", raw={}) == "seen"
 
 
+@pytest.mark.skipif(WINDOWS, reason="Windows uses pipes: tests/windows/test_w2_pipes.py")
 def test_socket_file_is_private(server):
     assert os.stat(server.path).st_mode & 0o777 == 0o600
 
@@ -116,7 +119,8 @@ def test_repeated_or_skipped_message_ends_the_connection(server, n):
 def test_garbage_and_oversized_messages_are_refused(server, data):
     s = connect(server.path)
     s.sendall(data)
-    s.shutdown(socket.SHUT_WR)
+    if not WINDOWS:
+        s.shutdown(socket.SHUT_WR)
     s.settimeout(6)
     try:
         assert s.recv(10) == b""
@@ -236,42 +240,45 @@ def test_http_mode_refuses_two_hosts():
 
 def test_nothing_in_the_product_starts_a_network_server():
     for f in SRC.rglob("*.py"):
-        assert not re.search(r"uvicorn|AF_INET|start_server|HTTPServer", f.read_text()), f
+        assert not re.search(r"uvicorn|AF_INET|start_server|HTTPServer", f.read_text(encoding="utf-8")), f
 
 
 # -------------------------------------------------------------------- whole system
 
-def descendants(pid):
-    kids = {}
-    for p in Path("/proc").glob("[0-9]*"):
+def family_of(pid):
+    try:
+        p = psutil.Process(pid)
+        return [p, *p.children(recursive=True)]
+    except psutil.NoSuchProcess:
+        return []
+
+
+def listening_ports(processes):
+    out = []
+    for p in processes:
         try:
-            kids.setdefault(int((p / "stat").read_text().rsplit(")", 1)[1].split()[1]), []).append(
-                int(p.name))
-        except OSError:
+            out += [c.laddr for c in p.net_connections("inet")
+                    if c.status == psutil.CONN_LISTEN or c.type == socket.SOCK_DGRAM]
+        except psutil.NoSuchProcess:
             pass
-    out, todo = [], [pid]
-    while todo:
-        out.append(p := todo.pop())
-        todo += kids.get(p, [])
     return out
 
 
-def listening_ports(pids):
-    inodes = set()
-    for p in pids:
-        for fd in Path(f"/proc/{p}/fd").glob("*"):
-            try:
-                inodes |= set(re.findall(r"socket:\[(\d+)\]", os.readlink(fd)))
-            except OSError:
-                pass
-    rows = [x.split() for f in ("tcp", "tcp6", "udp", "udp6")
-            if Path(f"/proc/net/{f}").exists()
-            for x in Path(f"/proc/net/{f}").read_text().splitlines()[1:]]
-    return [r[1] for r in rows if r[9] in inodes and r[3] in ("0A", "07")]
+def command_line(p):
+    try:
+        return " ".join(p.cmdline())
+    except (psutil.NoSuchProcess, psutil.AccessDenied):
+        return ""
+
+
+def pipe_or_socket_exists(address):
+    if WINDOWS:                                   # opening the pipe would use up a connection
+        return address.rsplit("\\", 1)[1] in os.listdir(r"\\.\pipe\\")
+    return Path(address).exists()
 
 
 def test_the_port_check_can_see_a_port(lab):
-    assert listening_ports([lab.proc.pid])
+    assert listening_ports(family_of(lab.proc.pid))
 
 
 def test_whole_system_in_separate_processes(env):
@@ -283,12 +290,12 @@ def test_whole_system_in_separate_processes(env):
 
     def body(core, e):
         srv, launch = api.start(core, e.data, e.task)
-        gw_path, agent_gw = str(e.data / "gw.sock"), os.urandom(32).hex()
+        gw_path, agent_gw = api.new_address(e.data, "gw"), os.urandom(32).hex()
         core.pool.start_process("deskpilot.model_gateway.main", {
             "core": str(srv.path), "core_key": role_key(launch, Role.GATEWAY).hex(),
             "listen": gw_path, "agent_key": agent_gw, "sink": str(sink)})
         for _ in range(200):
-            if Path(gw_path).exists():
+            if pipe_or_socket_exists(gw_path):
                 break
             time.sleep(0.02)
         core.pool.start_process("deskpilot.agent_host.main", {
@@ -298,7 +305,7 @@ def test_whole_system_in_separate_processes(env):
             "obey_notes": True})
         tmp = door.with_suffix(".tmp")
         tmp.write_text(json.dumps([str(srv.path), role_key(launch, Role.SHELL).hex()]))
-        tmp.rename(door)
+        tmp.replace(door)
         for _ in range(600):
             if core.log.tasks[e.task].status != "RUNNING":
                 time.sleep(0.3)
@@ -315,16 +322,15 @@ def test_whole_system_in_separate_processes(env):
         c = Client(connect(path), Role.SHELL, bytes.fromhex(key))
         ports, names, asked = [], set(), []
         while c.call("task.outcome", task_id=e.task) == "RUNNING":
-            family = descendants(pid)
+            family = family_of(pid)
             ports += listening_ports(family)
-            names |= {Path(f"/proc/{p}/cmdline").read_bytes() for p in family
-                      if Path(f"/proc/{p}").exists()}
+            names |= {command_line(p) for p in family}
             for v in c.call("approval.waiting"):
                 asked.append(v["action"])
                 c.call("approval.decide", approval_id=v["approval_id"],
                        fingerprint=v["fingerprint"], approve=False)
             time.sleep(0.02)
-        assert not any(key.encode() in n for n in names)
+        assert not any(key in n for n in names) and any("agent_host" in n for n in names)
         return ports, asked, len(family)
 
     outcome, (ports, asked, processes) = e.run(body, during=shell)
@@ -342,6 +348,8 @@ def test_whole_system_in_separate_processes(env):
 
 def test_stop_ends_a_frozen_worker_and_blocks_new_actions(env):
     def body(core, e):
+        core.pool.call("act-app", {"driver": "none"}, 20)
+        (e.data / "ready").touch()
         t0 = time.monotonic()
         r = core.pool.call("act-app", {"driver": "freeze", "stop_number": core.pool.control.stop_number}, 40)
         took = time.monotonic() - t0
@@ -351,8 +359,10 @@ def test_stop_ends_a_frozen_worker_and_blocks_new_actions(env):
 
     e = env()
     def press(pid):
+        while not (e.data / "ready").exists():
+            time.sleep(0.01)
         time.sleep(0.5)
-        request_stop(pid)
+        e.stop()
     (code, took, after), _ = e.run(body, test_drivers=True, during=press)
     assert (code, after) == ("WORKER_DIED", "STOPPED") and took < 2.6
     assert not e.truth("ATTEMPT")
@@ -361,7 +371,7 @@ def test_stop_ends_a_frozen_worker_and_blocks_new_actions(env):
 def test_stop_while_waiting_cancels_and_needs_a_person_to_clear(env):
     def body(core, e):
         w = core.propose(e.send(core))
-        os.kill(int(e.pid.read_text()), signal.SIGUSR1)
+        e.stop()
         while not core.pool.control.stopped:
             time.sleep(0.001)
         time.sleep(0.4)
@@ -382,7 +392,7 @@ def test_stop_during_an_action_is_settled_by_reading(env):
     def body(core, e):
         def press():
             time.sleep(0.1)
-            request_stop(int(e.pid.read_text()))
+            e.stop()
         threading.Thread(target=press).start()
         r = core.propose(e.customer())
         return [r.state, r.grade, core.pool.control.stopped]
@@ -395,7 +405,7 @@ def test_stop_survives_a_restart(env):
     e = env()
 
     def first(core, e):
-        os.kill(int(e.pid.read_text()), signal.SIGUSR1)
+        e.stop()
         time.sleep(0.5)
         return core.pool.control.stopped
     assert e.run(first)
@@ -414,14 +424,14 @@ def test_when_the_supervisor_dies_everything_ends(env):
     def kill(pid):
         while not out.exists() or not out.read_text():
             time.sleep(0.01)
-        os.kill(pid, signal.SIGKILL)
+        os.kill(pid, getattr(signal, "SIGKILL", signal.SIGTERM))
         time.sleep(0.3)
-        return [Path(f"/proc/{p}/stat").read_text().rsplit(")", 1)[1].split()[0]
-                if Path(f"/proc/{p}").exists() else "gone" for p in out.read_text().split()]
+        return [psutil.Process(p).status() if psutil.pid_exists(p) else "gone"
+                for p in map(int, out.read_text().split())]
     seen = []
     with pytest.raises(AssertionError, match="without an answer"):
         e.run(body, during=lambda p: seen.extend(kill(p)))
-    assert set(seen) <= {"gone", "Z"}
+    assert set(seen) <= {"gone", psutil.STATUS_ZOMBIE}
 
 
 def test_worker_refuses_old_stop_number_and_wrong_drivers(env):

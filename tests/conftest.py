@@ -7,7 +7,7 @@ from testlab.harness import Env
 from testlab.server import Lab
 
 ROOT = Path(__file__).parents[1]
-os.environ["PYTHONPATH"] = f"{ROOT / 'src'}{os.pathsep}{ROOT}"      # for child processes
+os.environ["PYTHONPATH"] = f"{ROOT / 'src'}{os.pathsep}{ROOT}{os.pathsep}{ROOT / 'tests'}"      # for child processes
 
 
 @pytest.fixture(scope="session")

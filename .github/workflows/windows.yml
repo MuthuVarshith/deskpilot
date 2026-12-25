@@ -8,7 +8,7 @@ permissions:
 jobs:
   windows:
     runs-on: windows-latest
-    timeout-minutes: 15
+    timeout-minutes: 60
     env:
       PYTHONPATH: src;.
     steps:
@@ -28,6 +28,17 @@ jobs:
         if: always()
         shell: bash
         run: cat evals/results/windows_stop.json || true
-      - name: Contracts on Windows
+      - name: The whole test suite in real Windows processes
         if: always()
-        run: python -m pytest -q tests/test_11_contracts.py
+        timeout-minutes: 20
+        run: python -m pytest -q -rs --durations=8 --ignore=tests/windows
+      # Slow, so only when the commit message asks for it.
+      - name: Stop timing and speed
+        if: contains(github.event.head_commit.message, '[sweep]')
+        run: python -m evals.measure
+      - name: Crash and fault sweep, one seed
+        if: contains(github.event.head_commit.message, '[sweep]')
+        shell: bash
+        run: |
+          python -m evals.sweep --seeds 1 --out sweep-out; code=$?
+          cat sweep-out/summary.json; exit $code

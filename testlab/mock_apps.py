@@ -196,7 +196,7 @@ async def create(wid: str, part: str, coll: str, request: Request,
     if w.mode == "M1" and idempotency_key:
         w.keys[idempotency_key] = rec
     if fault == "KILL_CORE":                          # saved, and the answer never arrives
-        os.kill(int(open(w.kill_file).read()), signal.SIGKILL)
+        os.kill(int(open(w.kill_file).read()), getattr(signal, "SIGKILL", signal.SIGTERM))
         await asyncio.sleep(0.05)
     if fault == "SAVE_THEN_TIMEOUT":
         await asyncio.sleep(0.25)

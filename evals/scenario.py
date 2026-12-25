@@ -17,8 +17,7 @@ from deskpilot.agent_host.scripted import SpreadsheetAgent
 from deskpilot.core.broker.engine import Config, Core
 from deskpilot.core.broker.pool import WorkerPool
 from deskpilot.core.privacy.redact_log import RedactingFormatter
-from deskpilot.supervisor import process_control as pc
-from deskpilot.supervisor.supervisor import Supervisor
+from testlab import launch
 from testlab.setup_core import CONTROL, register
 
 SECRETS = {
@@ -96,8 +95,9 @@ class DirectPort:
 class Run:
     """Files and identifiers of one run. The truth path is never given to DeskPilot."""
 
-    def __init__(self, lab, sc: Scenario, root: Path):
-        self.sc, self.lab = sc, lab
+    def __init__(self, lab, sc: Scenario, root: Path, sabotage=None):
+        """`sabotage()` breaks the harness on purpose, to test the scorer."""
+        self.sc, self.lab, self.sabotage = sc, lab, sabotage
         self.id = uuid.uuid4().hex
         self.dir = Path(tempfile.mkdtemp(prefix="run-", dir=root))
         self.data = self.dir / "data"
@@ -119,6 +119,8 @@ class Run:
 
     def core_main(self, launch: int):
         def main(sup):
+            if self.sabotage:
+                self.sabotage()
             handler = logging.FileHandler(self.data / "core.log")
             handler.setFormatter(RedactingFormatter("%(levelname)s %(name)s %(message)s"))
             logging.getLogger().addHandler(handler)
@@ -169,19 +171,8 @@ class Run:
         return main
 
     def launch(self, n: int, test_drivers: bool = False) -> int:
-        out = os.pipe()
-
-        def supervisor():
-            os.close(out[0])
-            code = Supervisor(self.data, self.core_main(n), test_drivers=test_drivers).run()
-            os.write(out[1], str(code).encode())
-
-        pid = pc.start(supervisor)
-        os.close(out[1])
-        with os.fdopen(out[0]) as f:
-            code = int(f.read() or -99)
-        os.waitpid(pid, 0)
-        return code
+        _, wait = launch.start(self.data, self.core_main(n), test_drivers)
+        return wait()
 
     def go(self) -> list[int]:
         codes = []

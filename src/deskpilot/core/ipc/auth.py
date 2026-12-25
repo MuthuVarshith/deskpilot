@@ -17,10 +17,16 @@ class Role(StrEnum):
     AGENT = "AGENT"
     GATEWAY = "GATEWAY"
     AGENT_TO_GATEWAY = "AGENT_TO_GATEWAY"
+    CORE = "CORE"                       # core to supervisor, Windows only
+    WORKER = "WORKER"                   # worker to core, Windows only
 
 
 class AuthError(Exception):
     pass
+
+
+def new_key() -> bytes:
+    return secrets.token_bytes(32)
 
 
 def role_key(launch_secret: bytes, role: Role) -> bytes:

@@ -1,6 +1,7 @@
 """The core's side of the worker channels. Workers are started and ended by the supervisor."""
 
 import socket
+import sys
 import time
 from pathlib import Path
 from typing import Any
@@ -8,9 +9,24 @@ from typing import Any
 from ...supervisor.control import Control
 from ..ipc import framing
 
+WORKER_START = 20.0
+
 
 class SupervisorLost(Exception):
     pass
+
+
+class WorkerNotStarted(Exception):
+    pass
+
+
+def supervisor_channel(cfg: dict[str, Any]):
+    """Windows: the core's private channel to the supervisor that started it."""
+    from ..ipc import pipe_windows as pw
+    from ..ipc.auth import Client, Role
+    sock = pw.connect(cfg["supervisor"])
+    Client(sock, Role.CORE, bytes.fromhex(cfg["supervisor_key"]))
+    return sock
 
 
 class WorkerPool:
@@ -34,18 +50,11 @@ class WorkerPool:
             raise SupervisorLost from exc
 
     def poll_stops(self) -> list[dict[str, Any]]:
-        self.sup.setblocking(False)
         try:
-            while self.sup.recv(1, socket.MSG_PEEK):
-                self.sup.setblocking(True)
-                msg, _ = framing.recv_with_fd(self.sup)
-                self.stops.append(msg)
-                self.sup.setblocking(False)
-            raise SupervisorLost
-        except BlockingIOError:
-            pass
-        finally:
-            self.sup.setblocking(True)
+            while framing.readable(self.sup):
+                self.stops.append(framing.recv_with_fd(self.sup)[0])
+        except (framing.Closed, OSError) as exc:
+            raise SupervisorLost from exc
         out, self.stops = self.stops, []
         return out
 
@@ -57,6 +66,8 @@ class WorkerPool:
         return self._ask({"cmd": "start_process", "module": module, "config": config})[0]["pid"]
 
     def _worker(self, kind: str) -> tuple[int, socket.socket]:
+        if kind not in self.workers and sys.platform == "win32":
+            self.workers[kind] = self._windows_worker(kind)
         if kind not in self.workers:
             reply, fd = self._ask({"cmd": "start_worker", "kind": kind})
             if fd is None:
@@ -64,10 +75,42 @@ class WorkerPool:
             self.workers[kind] = (reply["worker"], socket.socket(fileno=fd))
         return self.workers[kind]
 
+    def _windows_worker(self, kind: str) -> tuple[int, Any]:
+        """The core makes a private pipe, and the supervisor gives its name and key to the worker."""
+        from ..ipc import pipe_windows as pw
+        from ..ipc.auth import AuthError, Role, new_key, server_side
+        name, key = pw.new_name(), new_key()
+        pipe = pw.create(name, first=True)
+        reply, _ = self._ask({"cmd": "start_worker", "kind": kind, "pipe": name,
+                              "key": key.hex()})
+        if reply.get("reply") != "started":
+            raise SupervisorLost
+        limit = time.monotonic() + WORKER_START
+        try:
+            while True:
+                try:
+                    pw.accept(pipe, 0.1)
+                    break
+                except TimeoutError:              # Stop may have ended it before it connected
+                    if self.control.stopped or time.monotonic() > limit:
+                        raise
+            if pw.client_pid(pipe) != reply["worker"]:
+                raise AuthError("not the worker the supervisor started")
+            pipe.settimeout(WORKER_START)
+            server_side(pipe, {Role.WORKER: key})
+        except (OSError, framing.Closed, framing.BadMessage, AuthError) as exc:
+            pipe.close()
+            self._ask({"cmd": "end_worker", "worker": reply["worker"]})
+            raise WorkerNotStarted from exc
+        return reply["worker"], pipe
+
     def call(self, kind: str, req: dict[str, Any], timeout: float) -> dict[str, Any]:
         """One request to one worker. A worker that does not answer in time is ended."""
         for attempt in (1, 2):
-            pid, sock = self._worker(kind)
+            try:
+                pid, sock = self._worker(kind)
+            except WorkerNotStarted:
+                return {"outcome": "NOT_SENT", "detail_code": "NO_WORKER"}
             sock.settimeout(timeout)
             try:
                 framing.send(sock, {**req, "id": time.monotonic_ns()})

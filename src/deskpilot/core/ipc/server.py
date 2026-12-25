@@ -1,9 +1,10 @@
-"""Local server. Linux version uses a Unix socket; Windows will use pipe_windows.py."""
+"""Local server: a Unix socket on Linux, a named pipe on Windows. Never a network port."""
 
 import logging
 import os
 import socket
 import struct
+import sys
 import threading
 from collections.abc import Callable
 from pathlib import Path
@@ -15,18 +16,24 @@ from . import framing
 from .auth import AuthError, Role, Session, server_side
 
 log = logging.getLogger("deskpilot.ipc")
-MAX_CONNECTIONS = 8
+MAX_CONNECTIONS = 7
 
 
 class Server:
     """`methods` maps a role to the only calls it may make."""
 
-    def __init__(self, path: Path, keys: dict[Role, bytes],
+    def __init__(self, path: str | Path, keys: dict[Role, bytes],
                  methods: dict[Role, dict[str, Callable[..., Any]]]):
         self.keys, self.methods, self.path = keys, methods, path
+        self.closing = False
         self.refused = 0
         self.lock = threading.Lock()              # one request at a time reaches the core
         self.slots = threading.BoundedSemaphore(MAX_CONNECTIONS)
+        if sys.platform == "win32":
+            from . import pipe_windows
+            self.pw = pipe_windows
+            self.next = self.pw.create(str(path), first=True)   # fails if the name is claimed
+            return
         self.sock = socket.socket(socket.AF_UNIX)
         old = os.umask(0o177)
         try:
@@ -35,7 +42,21 @@ class Server:
             os.umask(old)
         self.sock.listen(8)
 
+    def _serve_pipes(self) -> None:
+        while not self.closing:
+            pipe = self.next
+            if not self.pw.accept_or_reset(pipe):     # the client left at once
+                continue
+            if self.closing:
+                pipe.close()
+                return
+            self.slots.acquire()                  # one instance stays free for the next client
+            self.next = self.pw.create(str(self.path), first=False)
+            threading.Thread(target=self._client, args=(pipe,), daemon=True).start()
+
     def serve_forever(self) -> None:
+        if sys.platform == "win32":
+            return self._serve_pipes()
         while True:
             try:
                 conn, _ = self.sock.accept()
@@ -50,10 +71,11 @@ class Server:
         role = None
         try:
             conn.settimeout(5)
-            uid = struct.unpack("3i", conn.getsockopt(socket.SOL_SOCKET, socket.SO_PEERCRED,
-                                                      12))[1]
-            if uid != os.getuid():
-                raise AuthError("another user")
+            if sys.platform != "win32":       # on Windows the pipe's access list does this
+                uid = struct.unpack("3i", conn.getsockopt(
+                    socket.SOL_SOCKET, socket.SO_PEERCRED, 12))[1]
+                if uid != os.getuid():
+                    raise AuthError("another user")
             role = server_side(conn, self.keys)
             conn.settimeout(None)
             session = Session(role, self.keys[role])
@@ -87,11 +109,18 @@ class Server:
             return {"error": "INTERNAL"}
 
     def close(self) -> None:
+        self.closing = True
+        if sys.platform == "win32":
+            self.pw.connect(str(self.path)).close()       # wakes the waiting accept
+            return
         self.sock.close()
-        self.path.unlink(missing_ok=True)
+        Path(self.path).unlink(missing_ok=True)
 
 
-def connect(path: str | Path) -> socket.socket:
+def connect(path: str | Path):
+    if sys.platform == "win32":
+        from . import pipe_windows
+        return pipe_windows.connect(str(path))
     s = socket.socket(socket.AF_UNIX)
     s.connect(str(path))
     return s

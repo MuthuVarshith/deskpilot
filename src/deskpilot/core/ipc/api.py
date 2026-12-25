@@ -3,6 +3,7 @@
 import json
 import os
 import secrets
+import sys
 import threading
 from datetime import datetime
 from pathlib import Path
@@ -76,10 +77,17 @@ def methods(core: Core, agent_task: str | None) -> dict[Role, dict[str, Any]]:
     }
 
 
+def new_address(directory: Path, what: str) -> str:
+    if sys.platform == "win32":
+        from .pipe_windows import new_name
+        return new_name()
+    return str(directory / f"{what}-{secrets.token_hex(8)}.sock")
+
+
 def start(core: Core, directory: Path, agent_task: str | None) -> tuple[Server, bytes]:
     """Returns the server and the launch secret, which never leaves this process whole."""
     launch_secret = secrets.token_bytes(32)
-    name = directory / f"core-{secrets.token_hex(8)}.sock"
+    name = new_address(directory, "core")
     keys = {r: role_key(launch_secret, r) for r in (Role.SHELL, Role.AGENT, Role.GATEWAY)}
     os.chmod(directory, 0o700)
     server = Server(name, keys, methods(core, agent_task))

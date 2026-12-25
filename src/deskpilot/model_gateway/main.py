@@ -16,7 +16,7 @@ def main() -> None:
     gw = Gateway({"fake": FakeProvider(Path(cfg["sink"]))}, {"fake"},
                  lambda row: core.call("audit.reserve", row=row),
                  lambda rid, o: core.call("audit.outcome", request_id=rid, outcome=o))
-    Server(Path(cfg["listen"]), {Role.AGENT_TO_GATEWAY: bytes.fromhex(cfg["agent_key"])},
+    Server(cfg["listen"], {Role.AGENT_TO_GATEWAY: bytes.fromhex(cfg["agent_key"])},
            {Role.AGENT_TO_GATEWAY: {"model.ask": lambda request: gw.ask(request)}}
            ).serve_forever()
 

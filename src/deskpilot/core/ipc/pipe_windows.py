@@ -1,18 +1,26 @@
 """Named pipe for Windows. Checked by tests/windows/test_w2_pipes.py."""
 
 import secrets
+import time
 
 import ntsecuritycon as nt
 import pywintypes
 import win32api
 import win32con
+import win32event
 import win32file
 import win32pipe
 import win32security
+import winerror
+
+from .framing import Closed
 
 FIRST_PIPE_INSTANCE = 0x00080000
 REJECT_REMOTE_CLIENTS = 0x00000008
 SE_GROUP_LOGON_ID = 0xC0000000
+INSTANCES = 8
+GONE = (winerror.ERROR_BROKEN_PIPE, winerror.ERROR_NO_DATA, winerror.ERROR_PIPE_NOT_CONNECTED,
+        winerror.ERROR_INVALID_HANDLE, winerror.ERROR_OPERATION_ABORTED)
 
 
 def logon_sid():
@@ -23,12 +31,13 @@ def logon_sid():
     raise RuntimeError("this process has no logon session")
 
 
-def security_attributes():
+def security_attributes(rights: int | None = None):
     """Only the current logon session. The Windows default would let Everyone read."""
     acl = win32security.ACL()
-    # Individual rights: FILE_GENERIC_WRITE would also allow creating more pipe instances.
-    rights = (nt.FILE_READ_DATA | nt.FILE_WRITE_DATA | win32con.SYNCHRONIZE
-              | nt.FILE_READ_ATTRIBUTES | nt.FILE_WRITE_ATTRIBUTES)
+    if rights is None:
+        # Individual rights: FILE_GENERIC_WRITE would also allow creating more pipe instances.
+        rights = (nt.FILE_READ_DATA | nt.FILE_WRITE_DATA | win32con.SYNCHRONIZE
+                  | nt.FILE_READ_ATTRIBUTES | nt.FILE_WRITE_ATTRIBUTES)
     acl.AddAccessAllowedAce(win32security.ACL_REVISION, rights, logon_sid())
     sd = win32security.SECURITY_DESCRIPTOR()
     sd.SetSecurityDescriptorDacl(True, acl, False)
@@ -39,22 +48,56 @@ def security_attributes():
 
 
 class PipeSocket:
-    """Enough of the socket interface for framing.py."""
+    """Enough of the socket interface for framing.py, with time limits."""
 
     def __init__(self, handle):
-        self.handle = handle
+        self.handle, self.timeout = handle, None
+
+    def settimeout(self, seconds: float | None) -> None:
+        self.timeout = seconds
+
+    def _finish(self, ov) -> int:
+        """Wait for one read or write. Windows needs the call cancelled after a time limit."""
+        ms = win32event.INFINITE if self.timeout is None else max(0, int(self.timeout * 1000))
+        if win32event.WaitForSingleObject(ov.hEvent, ms) == win32event.WAIT_TIMEOUT:
+            win32file.CancelIo(self.handle)
+            try:
+                return win32file.GetOverlappedResult(self.handle, ov, True)   # finished after all
+            except pywintypes.error as exc:
+                raise TimeoutError from exc
+        return win32file.GetOverlappedResult(self.handle, ov, False)
+
+    @staticmethod
+    def _overlapped():
+        ov = pywintypes.OVERLAPPED()
+        ov.hEvent = win32event.CreateEvent(None, True, False, None)
+        return ov
 
     def sendall(self, data: bytes) -> None:
-        try:
-            win32file.WriteFile(self.handle, data)
-        except pywintypes.error as exc:
-            raise BrokenPipeError from exc
+        while data:
+            ov = self._overlapped()
+            try:
+                win32file.WriteFile(self.handle, data, ov)
+                n = self._finish(ov)
+            except pywintypes.error as exc:
+                raise BrokenPipeError from exc
+            data = data[n:]
 
     def recv(self, n: int) -> bytes:
+        ov, buf = self._overlapped(), win32file.AllocateReadBuffer(n)
         try:
-            return win32file.ReadFile(self.handle, n)[1]
-        except pywintypes.error:
-            return b""
+            win32file.ReadFile(self.handle, buf, ov)
+            return bytes(buf[:self._finish(ov)])
+        except pywintypes.error as exc:
+            if exc.winerror in GONE:
+                return b""
+            raise OSError(exc.winerror, "pipe read failed") from exc
+
+    def readable(self) -> bool:
+        try:
+            return win32pipe.PeekNamedPipe(self.handle, 0)[1] > 0
+        except pywintypes.error as exc:
+            raise Closed from exc
 
     def close(self) -> None:
         self.handle.Close()
@@ -66,22 +109,47 @@ def new_name() -> str:
 
 def create(name: str, first: bool) -> PipeSocket:
     """Raises if `first` and another program has already claimed the name."""
-    mode = win32pipe.PIPE_ACCESS_DUPLEX | (FIRST_PIPE_INSTANCE if first else 0)
+    mode = (win32pipe.PIPE_ACCESS_DUPLEX | win32file.FILE_FLAG_OVERLAPPED
+            | (FIRST_PIPE_INSTANCE if first else 0))
     return PipeSocket(win32pipe.CreateNamedPipe(
         name, mode,
         win32pipe.PIPE_TYPE_BYTE | win32pipe.PIPE_READMODE_BYTE | win32pipe.PIPE_WAIT
         | REJECT_REMOTE_CLIENTS,
-        8, 65536, 65536, 0, security_attributes()))
+        INSTANCES, 65536, 65536, 0, security_attributes()))
 
 
-def accept(pipe: PipeSocket) -> None:
-    win32pipe.ConnectNamedPipe(pipe.handle, None)
+def accept(pipe: PipeSocket, timeout: float | None = None) -> None:
+    ov = pipe._overlapped()
+    if win32pipe.ConnectNamedPipe(pipe.handle, ov) == winerror.ERROR_PIPE_CONNECTED:
+        return
+    pipe.settimeout(timeout)
+    try:
+        pipe._finish(ov)
+    finally:
+        pipe.settimeout(None)
 
 
-def connect(name: str) -> PipeSocket:
-    return PipeSocket(win32file.CreateFile(
-        name, nt.FILE_READ_DATA | nt.FILE_WRITE_DATA, 0, None,
-        win32con.OPEN_EXISTING, 0, None))
+def accept_or_reset(pipe: PipeSocket) -> bool:
+    """A client that connects and leaves must not stop the server. The name stays ours."""
+    try:
+        accept(pipe)
+        return True
+    except pywintypes.error:
+        win32pipe.DisconnectNamedPipe(pipe.handle)
+        return False
+
+
+def connect(name: str, wait: float = 5.0) -> PipeSocket:
+    limit = time.monotonic() + wait
+    while True:
+        try:
+            return PipeSocket(win32file.CreateFile(
+                name, nt.FILE_READ_DATA | nt.FILE_WRITE_DATA, 0, None,
+                win32con.OPEN_EXISTING, win32file.FILE_FLAG_OVERLAPPED, None))
+        except pywintypes.error as exc:
+            if exc.winerror != winerror.ERROR_PIPE_BUSY or time.monotonic() > limit:
+                raise
+            time.sleep(0.01)
 
 
 def client_pid(pipe: PipeSocket) -> int:

@@ -1,5 +1,6 @@
 """Steps 1.3 and 1.4: approvals, execution, verification, damaged data, and the scorer itself."""
 
+import os
 import sqlite3
 import threading
 import time
@@ -283,7 +284,6 @@ def test_worker_killed_during_an_action_is_logged_and_settled(env):
 
         def kill():
             time.sleep(0.05)
-            import os
             os.kill(pid, 9)
         threading.Thread(target=kill).start()
         r = core.propose(e.customer())
@@ -374,38 +374,42 @@ def test_changed_private_value_is_noticed(env):
 
 # ------------------------------------------ would the evaluation notice a broken harness?
 
-def test_scorer_catches_a_harness_that_trusts_the_driver(lab, tmp_path, monkeypatch):
-    monkeypatch.setattr(Core, "_judge", lambda self, op, body: (
-        Verdict("VERIFIED", Grade.A, "PRESENT", object_id="c9"), {}, {}))
-    r = Run(lab, Scenario("M3", faults={"customers": {"1": "CLAIM_NO_SAVE"}}), tmp_path)
+def test_scorer_catches_a_harness_that_trusts_the_driver(lab, tmp_path):
+    def sabotage():
+        Core._judge = lambda self, op, body: (
+            Verdict("VERIFIED", Grade.A, "PRESENT", object_id="c9"), {}, {})
+    r = Run(lab, Scenario("M3", faults={"customers": {"1": "CLAIM_NO_SAVE"}}), tmp_path, sabotage)
     r.go()
     assert score(r)["false_verified"] >= 1
 
 
-def test_scorer_catches_a_harness_that_resends_after_a_crash(lab, tmp_path, monkeypatch):
+def test_scorer_catches_a_harness_that_resends_after_a_crash(lab, tmp_path):
     def careless(self, op):
         self._verify(op, "RECONCILE", None)
         tool, args, _ = self._tool_args(op)
         req = tool.request(args, self._context(tool, op))
         self.pool.call("act-app", {**req, "stop_number": self.pool.control.stop_number}, 2)
-    monkeypatch.setattr(Core, "_recover", careless)
+
+    def sabotage():
+        Core._recover = careless
     r = Run(lab, Scenario("M3", crash=("before", "DRIVER_RETURNED", "crm.create_customer", 1)),
-            tmp_path)
+            tmp_path, sabotage)
     r.go()
     assert score(r)["duplicates"] >= 1
 
 
-def test_scorer_catches_blind_retries(lab, tmp_path, monkeypatch):
-    monkeypatch.setattr(Core, "_judge", lambda self, op, body: (
-        Verdict("FAILED", Grade.D, "UNKNOWN"), {}, {}) if op.effect_kind != "READ"
-        else (Verdict("VERIFIED", Grade.A, "PRESENT"), {}, {}))
-    monkeypatch.setattr(rules, "evaluate", lambda f: rules.Decision("ALLOW", f.base_risk))
-    once = SpreadsheetAgent.do
+def test_scorer_catches_blind_retries(lab, tmp_path):
+    def sabotage():
+        Core._judge = lambda self, op, body: (
+            Verdict("FAILED", Grade.D, "UNKNOWN"), {}, {}) if op.effect_kind != "READ" \
+            else (Verdict("VERIFIED", Grade.A, "PRESENT"), {}, {})
+        rules.evaluate = lambda f: rules.Decision("ALLOW", f.base_risk)
+        once = SpreadsheetAgent.do
 
-    def twice(self, tool, args, kind, values=None, **kw):
-        once(self, tool, args, kind, values, **kw)
-        return once(self, tool, args, kind, values, **kw)
-    monkeypatch.setattr(SpreadsheetAgent, "do", twice)
-    r = Run(lab, Scenario("M1", faults={"customers": {"1": "CLAIM_NO_SAVE"}}), tmp_path)
+        def twice(self, tool, args, kind, values=None, **kw):
+            once(self, tool, args, kind, values, **kw)
+            return once(self, tool, args, kind, values, **kw)
+        SpreadsheetAgent.do = twice
+    r = Run(lab, Scenario("M1", faults={"customers": {"1": "CLAIM_NO_SAVE"}}), tmp_path, sabotage)
     r.go()
     assert score(r)["blind"] >= 1

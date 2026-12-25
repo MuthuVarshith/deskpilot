@@ -70,7 +70,8 @@ class Supervisor:
                             sel.unregister(ours)
                 code = pc.poll(core_pid)
         finally:
-            pc.end([*self.workers, *(p.pid for p in self.processes)] + ([core_pid] if code is None else []), 0.1)
+            left = [core_pid] if code is None else []
+            pc.end([*self.workers, *(p.pid for p in self.processes), *left], 0.1)
         return code if code is not None else 0
 
     def handle(self, core: socket.socket, msg: dict) -> None:
@@ -130,4 +131,8 @@ class Supervisor:
 
 
 def request_stop(supervisor_pid: int) -> None:
-    os.kill(supervisor_pid, signal.SIGUSR1)
+    if sys.platform == "win32":
+        from . import windows
+        windows.request_stop(supervisor_pid)
+    else:
+        os.kill(supervisor_pid, signal.SIGUSR1)

@@ -4,6 +4,7 @@ import json
 import platform
 import statistics
 import subprocess
+import sys
 import tempfile
 import time
 import uuid
@@ -35,10 +36,14 @@ def frozen(lab, n):
         e = Env(lab, Path(tempfile.mkdtemp()))
 
         def body(core, e):
+            core.pool.call("act-app", {"driver": "none"}, 20)         # started and answering
+            (e.data / "ready").touch()
             r = core.pool.call("act-app", {"driver": "freeze", "stop_number": core.pool.control.stop_number}, 65)
             return [r["detail_code"], time.monotonic()]
 
         def press(pid):
+            while not (e.data / "ready").exists():
+                time.sleep(0.01)
             time.sleep(0.6)
             t = time.monotonic()
             request_stop(pid)
@@ -72,7 +77,7 @@ def busy(lab, n):
             return -1
 
         def press(pid):
-            while not e.truth("ATTEMPT"):
+            while not e.truth_path.exists() or not e.truth("ATTEMPT"):
                 time.sleep(0.01)
             time.sleep(0.2)
             t = time.monotonic()
@@ -126,8 +131,8 @@ def speed(lab):
         t = time.perf_counter()
         assert log.replay(task).last_seq == 1000
         rebuild.append((time.perf_counter() - t) * 1000)
-    drive = subprocess.run(["df", "-T", str(folder)], capture_output=True, text=True
-                           ).stdout.splitlines()[-1].split()[:2]
+    drive = [str(folder.anchor)] if sys.platform == "win32" else subprocess.run(
+        ["df", "-T", str(folder)], capture_output=True, text=True).stdout.splitlines()[-1].split()[:2]
     return {"core_overhead_ms": spread(own), "worker_and_application_ms": spread(app),
             "one_saved_event_ms": spread(commits), "rebuild_1000_events_ms": spread(rebuild),
             "drive": drive}

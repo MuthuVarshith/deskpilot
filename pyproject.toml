@@ -13,7 +13,8 @@ dependencies = [
 ]
 
 [project.optional-dependencies]
-dev = ["fastapi>=0.168", "uvicorn>=0.58", "pytest>=9", "hypothesis>=6.179"]
+dev = ["fastapi>=0.168", "uvicorn>=0.58", "pytest>=9", "hypothesis>=6.179", "psutil>=7",
+  "cloudpickle>=3.1; sys_platform == 'win32'"]
 
 [build-system]
 requires = ["setuptools>=80"]

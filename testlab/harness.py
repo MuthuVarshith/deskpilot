@@ -1,7 +1,7 @@
 """Run a test body inside a real core process, under a real supervisor."""
 
 import json
-import os
+import time
 import traceback
 import uuid
 from pathlib import Path
@@ -9,8 +9,8 @@ from pathlib import Path
 from deskpilot.agent_host.scripted import make
 from deskpilot.core.broker.engine import Config, Core
 from deskpilot.core.broker.pool import WorkerPool
-from deskpilot.supervisor import process_control as pc
-from deskpilot.supervisor.supervisor import Supervisor
+from deskpilot.supervisor.supervisor import request_stop
+from testlab import launch
 from testlab.setup_core import CONTROL, register
 
 
@@ -29,12 +29,12 @@ class Env:
             mcp=mcp or {}, customers=[
                 {"name": "Control", "email": CONTROL, "company": "", "account_ref": ""}])
 
-    def run(self, body, test_drivers=False, during=None, wait=True):
+    def run(self, body, test_drivers=False, during=None):
         """`body(core, env)` runs in the core. Its result comes back; its failure is raised."""
-        r, w = os.pipe()
+        result = self.data.parent / "result.json"
+        result.unlink(missing_ok=True)
 
         def core_main(sup):
-            os.close(r)
             try:
                 core = Core(Config(self.data, [str(self.docs)], **self.cfg),
                             WorkerPool(sup, self.data / "control.bin"))
@@ -44,23 +44,24 @@ class Env:
                 out = {"ok": body(core, self)}
             except BaseException:
                 out = {"error": traceback.format_exc()}
-            with os.fdopen(w, "w") as f:
-                json.dump(out, f)
+            result.write_text(json.dumps(out))
 
-        def supervisor():
-            self.pid.write_text(str(os.getpid()))
-            Supervisor(self.data, core_main, test_drivers=test_drivers).run()
-
-        pid = pc.start(supervisor)
-        os.close(w)
-        seen = during(pid) if during else None
-        with os.fdopen(r) as f:
-            raw = f.read()
-        if wait:
-            os.waitpid(pid, 0)
-        out = json.loads(raw) if raw else {"error": "the core ended without an answer"}
+        self.supervisor, wait = launch.start(self.data, core_main, test_drivers)
+        self.pid.write_text(str(self.supervisor))
+        seen = during(self.supervisor) if during else None
+        wait()
+        out = json.loads(result.read_text()) if result.exists() else {
+            "error": "the core ended without an answer"}
         assert "error" not in out, out["error"]
         return out["ok"] if during is None else (out["ok"], seen)
+
+    def stop(self):
+        """Press Stop, from any process."""
+        limit = time.monotonic() + 5
+        while not self.pid.exists() or not self.pid.read_text():
+            assert time.monotonic() < limit
+            time.sleep(0.005)
+        request_stop(int(self.pid.read_text()))
 
     def truth(self, event=None, **match):
         rows = [json.loads(x) for x in self.truth_path.read_text().splitlines()]
