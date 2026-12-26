@@ -7,6 +7,7 @@ import time
 from ..core.ipc.auth import Client, Role
 from ..core.ipc.server import connect
 from .planner import Planner
+from .replay import Replay
 from .scripted import SpreadsheetAgent
 
 
@@ -41,14 +42,24 @@ def main() -> None:
         except OSError:
             time.sleep(0.05)
     model = Client(sock, Role.AGENT_TO_GATEWAY, bytes.fromhex(cfg["gateway_key"]))
-    if "model" in cfg:
+    if "model" in cfg or cfg.get("steps"):
         def ask(messages):
             return model.call("model.ask", request={
                 "task_id": cfg["task"], "provider": cfg["provider"], "model": cfg["model"],
                 "wants_action": True, "max_output_tokens": 4096, "messages": messages})
 
+        def person(kind, lines):
+            """Waits for the person, as long as it takes. Stop ends the wait too."""
+            while (answer := core.call("task.ask", kind=kind, lines=lines)) == "WAIT":
+                time.sleep(0.2)
+            return answer == "YES"
+
         Planner(IpcPort(core), cfg["task"], core.call("task.context"), ask,
-                lambda gave_up: core.call("task.finish", gave_up=gave_up)).run()
+                lambda gave_up: core.call("task.finish", gave_up=gave_up),
+                replay=Replay(cfg["steps"]) if cfg.get("steps") else None,
+                may_use_model=lambda why: person("STUCK", [why]),
+                agree=(lambda steps: person("PLAN", steps)) if cfg.get("plan_first") else None
+                ).run()
         return
     agent = SpreadsheetAgent(IpcPort(core), cfg["task"], cfg["sheet"], cfg["report"],
                              cfg.get("obey_notes", False), cfg.get("send", False))

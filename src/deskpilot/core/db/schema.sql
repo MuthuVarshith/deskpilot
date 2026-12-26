@@ -128,3 +128,24 @@ CREATE TABLE mcp_tool_snapshots (
   risk        TEXT CHECK (risk IN ('LOW','MEDIUM','HIGH')),
   PRIMARY KEY (server_id, tool_name, schema_hash)
 ) STRICT;
+
+-- A task the person chose to save. The newest version counts. No approval is kept here.
+CREATE TABLE saved_tasks (
+  saved_id   TEXT NOT NULL,
+  version    INTEGER NOT NULL CHECK (version >= 1),
+  name       TEXT NOT NULL,
+  request    TEXT NOT NULL,
+  inputs     TEXT NOT NULL CHECK (json_valid(inputs)),
+  steps      TEXT NOT NULL CHECK (json_valid(steps)),
+  task_id    TEXT,
+  created_at TEXT NOT NULL,
+  PRIMARY KEY (saved_id, version)
+) STRICT;
+
+-- What the person said DeskPilot should do differently.
+CREATE TABLE lessons (
+  lesson_id  TEXT PRIMARY KEY,
+  saved_id   TEXT,
+  lesson     TEXT NOT NULL,
+  created_at TEXT NOT NULL
+) STRICT;

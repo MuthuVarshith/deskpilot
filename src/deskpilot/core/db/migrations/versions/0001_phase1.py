@@ -1,21 +1,13 @@
 """Phase 1 tables. The SQL is the same text as docs/DATABASE_SCHEMA.md."""
 
-import sqlite3
 from pathlib import Path
 
 from alembic import op
 
+from deskpilot.core.db.engine import statements
+
 revision = "0001"
 down_revision = None
-
-
-def statements(sql: str):
-    buf = ""
-    for line in sql.splitlines(keepends=True):
-        buf += line
-        if sqlite3.complete_statement(buf):
-            yield buf
-            buf = ""
 
 
 def upgrade():

@@ -171,6 +171,27 @@ CREATE TABLE mcp_tool_snapshots (
   risk        TEXT CHECK (risk IN ('LOW','MEDIUM','HIGH')),
   PRIMARY KEY (server_id, tool_name, schema_hash)
 ) STRICT;
+
+-- A task the person chose to save. The newest version counts. No approval is kept here.
+CREATE TABLE saved_tasks (
+  saved_id   TEXT NOT NULL,
+  version    INTEGER NOT NULL CHECK (version >= 1),
+  name       TEXT NOT NULL,
+  request    TEXT NOT NULL,
+  inputs     TEXT NOT NULL CHECK (json_valid(inputs)),
+  steps      TEXT NOT NULL CHECK (json_valid(steps)),
+  task_id    TEXT,
+  created_at TEXT NOT NULL,
+  PRIMARY KEY (saved_id, version)
+) STRICT;
+
+-- What the person said DeskPilot should do differently.
+CREATE TABLE lessons (
+  lesson_id  TEXT PRIMARY KEY,
+  saved_id   TEXT,
+  lesson     TEXT NOT NULL,
+  created_at TEXT NOT NULL
+) STRICT;
 ```
 
 The unique index and `approval_uses` make two safety rules hold in the database, even if the Python code has a mistake. The hash covers every event field except `position` and `hash`.
@@ -179,7 +200,7 @@ The core writes the outbound audit row when the gateway asks, so there is still 
 
 ## 3. Later tables
 
-Workflows, versions, corrections and app notes come with Phase 5; provider settings, probe results and usage with Phase 2; the screen-capture audit with the first use of vision. They are named now and defined when built.
+App notes come with the later rounds; provider settings, probe results and usage with Phase 2; the screen-capture audit with the first use of vision. They are named now and defined when built.
 
 ## 4. Test lab data
 

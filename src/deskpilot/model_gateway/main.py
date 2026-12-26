@@ -16,7 +16,8 @@ def main() -> None:
     cfg = json.loads(sys.stdin.readline())
     core = Client(connect(cfg["core"]), Role.GATEWAY, bytes.fromhex(cfg["core_key"]))
     if "sink" in cfg:                          # tests: nothing leaves this computer
-        providers, allowed = {"fake": FakeProvider(Path(cfg["sink"]))}, {"fake"}
+        providers, allowed = \
+            {"fake": FakeProvider(Path(cfg["sink"]), cfg.get("script"))}, {"fake"}
     else:
         from . import keys
         providers = {n: P(partial(keys.read, n)) for n, P in PROVIDERS.items()}

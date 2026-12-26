@@ -132,7 +132,8 @@ class Desktop:
         return bool(win32gui.IsWindow(h)) \
             and win32process.GetWindowThreadProcessId(h)[1] == req["pid"]
 
-    def group(self, req: dict[str, Any]) -> list[int]:
+    @staticmethod
+    def group(req: dict[str, Any]) -> list[int]:
         """The window, its dialogs and its open menus, front first. A window that a dialog blocks
         is left out."""
         main, found = req["hwnd"], []

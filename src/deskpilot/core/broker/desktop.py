@@ -147,6 +147,27 @@ def element(s: dict[str, Any], n: int) -> dict[str, Any] | None:
     return next((e for e in s["elements"] if e["n"] == n), None)
 
 
+def described(s: dict[str, Any], n: int, mask: Any) -> dict[str, Any]:
+    """How to find the same element another time: by what it is called, not by its number."""
+    alike = [(e["n"], e["role"], mask(e["name"]) if e["name"] else "") for e in s["elements"]]
+    role, name = next(x[1:] for x in alike if x[0] == n)
+    same = [x[0] for x in alike if x[1:] == (role, name)]
+    return {"role": role, "name": name, "nth": same.index(n), "of": len(same)}
+
+
+CUT_NAME, CUT_VALUE, CUT_LIST = 300, 4000, 250    # where the driver cuts what it reads
+
+
+def to_cover(s: dict[str, Any], mask: Any) -> list[list[int]] | None:
+    """Places a film must not show: password fields and everything with a secret in it. None: no
+    picture at all, because something on the screen could not be checked."""
+    if len(s["elements"]) >= CUT_LIST or mask(s["title"]) != s["title"]:
+        return None
+    return [e["rect"] for e in s["elements"] if "password" in e["state"]
+            or len(e["name"]) >= CUT_NAME or len(e["value"]) >= CUT_VALUE
+            or any(mask(plain(t)) != plain(t) for t in (e["name"], e["value"]) if t)]
+
+
 # -- when a person must be asked ----------------------------------------------------------
 
 def cautions(a: Any, ctx: Context) -> tuple[str, ...]:

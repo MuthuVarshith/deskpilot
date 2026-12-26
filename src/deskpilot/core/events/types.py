@@ -43,6 +43,7 @@ class E(StrEnum):
 class TaskCreated(Strict):
     request_ref: str
     limits: dict[str, int]
+    saved_id: str | None = None         # the saved task it came from
 
 
 class ProposalRefused(Strict):

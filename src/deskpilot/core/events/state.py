@@ -61,6 +61,7 @@ class TaskState:
     approvals: dict[str, Approval] = field(default_factory=dict)
     used_approvals: dict[str, str] = field(default_factory=dict)
     secret_sources: dict[str, Any] = field(default_factory=dict)
+    saved_id: str | None = None
     refused: dict[str, int] = field(default_factory=dict)   # refused and not yet put right
 
 
@@ -88,7 +89,7 @@ def apply(t: TaskState, seq: int, event: E, op_id: str | None, launch_id: str,
 
     match event:
         case E.TASK_CREATED:
-            t.request_ref, t.limits = p.request_ref, dict(p.limits)
+            t.request_ref, t.limits, t.saved_id = p.request_ref, dict(p.limits), p.saved_id
         case E.PROPOSAL_REFUSED:
             if p.reason not in ("DUPLICATE_EFFECT", "DUPLICATE_OPERATION_ID"):
                 t.refused[p.tool] = seq

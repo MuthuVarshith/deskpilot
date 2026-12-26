@@ -7,19 +7,34 @@ export type Approval = {
   approval_id: string; fingerprint: string; action: string; application: string; record: string;
   values: Value[]; can_be_undone: string; why_asked: string[]; warnings: string[];
 };
+export type Saved = {
+  saved_id: string; name: string; request: string; inputs: string[]; steps: number;
+  needs_model: boolean;
+};
+export type Answer = { refused?: string };
 export type View = {
   stopped: boolean;
   model: string | null;
   shortcut: string | null;
   waiting: Approval[];
-  task: { task_id: string; status: string; request: string; steps: Step[] } | null;
+  task: { task_id: string; status: string; request: string; steps: Step[]; saved_id: string | null;
+    film?: string | null; declined: boolean } | null;
+  question: { task_id: string; kind: "PLAN" | "STUCK"; lines: string[] } | null;
+  saved: Saved[];
+  lessons: { lesson_id: string; saved_id: string | null; lesson: string }[];
 };
 export type Bridge = {
   onView(f: (v: View | null) => void): void;      // null: the core cannot be reached
   onOpen(f: (open: boolean) => void): void;
   setOpen(open: boolean): void;
   setSize(width: number, height: number): void;
-  start(request: string): Promise<{ task_id?: string; refused?: string }>;
+  start(request: string, plan: boolean, film: boolean): Promise<Answer>;
+  save(taskId: string, name: string): Promise<Answer>;
+  runSaved(savedId: string, values: string[], film: boolean): Promise<Answer>;
+  forget(savedId: string): Promise<unknown>;
+  goOn(taskId: string, kind: string, yes: boolean): Promise<unknown>;
+  teach(lesson: string, taskId: string | null): Promise<Answer>;
+  unteach(lessonId: string): Promise<unknown>;
   listen(on: boolean): Promise<unknown>;          // the microphone is refused at all other times
   hear(pcm: string, more: boolean): Promise<{ text?: string; refused?: string }>;
   decide(approvalId: string, fingerprint: string, approve: boolean): Promise<unknown>;

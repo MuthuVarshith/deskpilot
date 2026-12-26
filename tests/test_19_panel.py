@@ -74,14 +74,14 @@ def hears(real):
 class Running:
     """DeskPilot as a person sees it: a page to look at and press."""
 
-    def __init__(self, e, tool, agent):
+    def __init__(self, e, tool, agent, script=None):
         self.e = e
         data, base, mode, docs = e.data, e.base, e.mode, str(e.docs)
         sink = str(data.parent / "sent.jsonl")
 
         def core_main(sup):
             p = Program(sup, data, {"folders": [docs]}, agent=agent,
-                        gateway={"sink": sink})
+                        gateway={"sink": sink, "script": script or []})
             register(p.core, base, mode)
             p.core.pool.call = hears(p.core.pool.call)
             p.run()
@@ -159,12 +159,14 @@ class Running:
 def desk(env, browser_tool):
     made = []
 
-    def new(count=2, mode="M1", agent="", **kw):
+    def new(count=2, mode="M1", agent="", script=None, **kw):
         e = env(mode, **kw)
         make_sheet(e.docs / "in.xlsx", people_for(1, count))
         what = {"sheet": str(e.docs / "in.xlsx"), "report": str(e.docs / "out.csv"),
                 "send": agent == "send"}
-        d = Running(e, browser_tool, {"dies": {"test": 1}, "none": {}}.get(agent, what))
+        d = Running(e, browser_tool, {
+            "dies": {"test": 1}, "none": {}, "model": {"provider": "fake", "model": "fake-1"}
+            }.get(agent, what), script)
         made.append(d)
         return d
     yield new
@@ -225,6 +227,79 @@ def test_speaking_fills_the_line_and_starts_nothing(desk):
     d.quit()
 
 
+def says(action, arguments=None, expected=None):
+    """What a pretend model answers."""
+    return {"text": json.dumps({"action": action, "arguments": arguments or {}, "reason": "test",
+                                "expected_effect": expected or {}}), "wants_action": True}
+
+
+def adds(name, email):
+    return says("crm.create_customer", {"name": name, "email": email, "company": "Blue Sky"},
+                {"email": email})
+
+
+def test_plan_save_repeat_without_a_model_and_correct(desk):
+    """The whole learning cycle, as a person does it in the panel."""
+    d = desk(agent="model", script=[
+        says("plan", {"steps": ["Add Asha Rao to the CRM", "Check that she is saved"]}),
+        adds("Asha Rao", "asha@one.example"), says("finish"),
+        adds("Meena Das", "meena@three.example"), says("finish")])
+    asked = lambda: len((d.e.data.parent / "sent.jsonl").read_text().splitlines())  # noqa: E731
+    page = d.page
+    d.open()
+    line = page.get_by_label("What should DeskPilot do?")
+    line.fill('Add the customer "Asha Rao" with asha@one.example from "Blue Sky"')
+    page.get_by_label("Show me the plan first").check()
+    d.shot("options")
+    page.get_by_role("button", name="Start").click()
+    page.get_by_role("button", name="DeskPilot needs your answer").wait_for()
+    assert d.e.truth("SAVED", collection="customers") == []           # nothing before the yes
+    page.get_by_role("button", name="DeskPilot needs your answer").click()
+    page.get_by_text("Start with this plan?").wait_for()
+    d.shot("plan")
+    page.get_by_role("button", name="Start", exact=True).click()
+    page.get_by_text("Done, every action proven").wait_for(timeout=30_000)
+    before = asked()
+    d.open()
+    page.get_by_role("button", name="Save this task").click()
+    page.get_by_text("Saved. You can run it again").wait_for()
+
+    page.get_by_role("button", name="Saved").click()              # again, with other words
+    page.get_by_text("No AI model").click()
+    for i, x in enumerate(("Ravi Iyer", "Red Hill", "ravi@two.example"), 1):
+        page.get_by_label(f"Value {i}").fill(x)
+    d.shot("saved")
+    page.get_by_role("button", name="Run").click()
+    d.until(lambda: len(d.e.truth("SAVED", collection="customers")) == 2)
+    page.get_by_text("Done, every action proven").wait_for(timeout=30_000)
+    assert asked() == before                                      # no model was asked
+    assert {x["record"]["email"] for x in d.e.truth("SAVED", collection="customers")} == {
+        "asha@one.example", "ravi@two.example"}
+
+    d.open()                                                      # and a correction
+    page.get_by_role("button", name="Correct it").click()
+    page.get_by_label("What should it do differently next time?").fill("Use capital letters")
+    page.get_by_role("button", name="Remember").click()
+    page.get_by_text("It will do that next time").wait_for()
+    page.get_by_role("button", name="Saved").click()
+    page.get_by_text("Uses the AI model").wait_for()
+    d.shot("taught")
+    d.quit()
+
+
+def test_a_plan_that_is_not_wanted_starts_nothing(desk):
+    d = desk(agent="model", script=[says("plan", {"steps": ["Delete everything"]})])
+    d.open()
+    d.page.get_by_label("What should DeskPilot do?").fill("Tidy up")
+    d.page.get_by_label("Show me the plan first").check()
+    d.page.get_by_role("button", name="Start").click()
+    d.page.get_by_role("button", name="DeskPilot needs your answer").click()
+    d.page.get_by_role("button", name="Don’t start").click()
+    d.page.get_by_text("Stopped, as you said").wait_for()
+    assert d.e.truth("SAVED", collection="customers") == []
+    d.quit()
+
+
 def test_nothing_is_sent_until_the_person_allows_it(desk):
     d = desk(agent="send")
     d.ask_open()
@@ -264,8 +339,9 @@ def test_the_page_has_no_power_of_its_own(desk):
     d = desk()
     assert d.page.evaluate("[typeof require, typeof process, typeof module]") == ["undefined"] * 3
     names = d.page.evaluate("Object.keys(window.deskpilot).sort()")
-    assert names == ["checkAgain", "clearStop", "decide", "onOpen", "onView", "quit", "setOpen",
-                     "setSize", "start", "stop"]
+    assert names == ["checkAgain", "clearStop", "decide", "forget", "goOn", "hear", "listen",
+                     "onOpen", "onView", "quit", "runSaved", "save", "setOpen", "setSize", "start",
+                     "stop", "teach", "unteach"]
     assert d.page.evaluate(
         "fetch('http://127.0.0.1:1/').then(() => 'ok', e => e.name)") == "TypeError"
     assert d.page.evaluate("""() => { const s = document.createElement('script');

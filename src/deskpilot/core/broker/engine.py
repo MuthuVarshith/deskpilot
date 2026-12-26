@@ -25,6 +25,7 @@ from ..events.state import Operation, TaskState
 from ..events.types import E
 from ..policy import approval_view, rules
 from ..privacy.detectors import has_secret
+from ..learning.saved import Learning
 from ..privacy.vault import PLACEHOLDER, Vault
 from ..verify.grade import Finding, Verdict, grade
 from . import desktop
@@ -92,18 +93,23 @@ class Core:
         self.origins: dict[str, dict[str, str]] = {}
         self.identified: set[str] = set()
         self.screens: dict[str, desktop.Screens] = {}
+        self.touched: dict[str, dict[str, Any]] = {}      # operation: the element it used
+        self.filming: set[str] = set()        # tasks the person wants a film of
+        self.learning = Learning(self)
         self.mcp = None                       # set by mcp_trust.Trust.attach
         self.ready = False
 
     # ---------------------------------------------------------------- tasks
 
-    def create_task(self, request: str, task_id: str | None = None) -> str:
+    def create_task(self, request: str, task_id: str | None = None,
+                    saved_id: str | None = None) -> str:
         task_id = task_id or str(uuid.uuid4())
         if task_id in self.log.tasks:
             return task_id
         ref, value = self._ref(self.vault(task_id).mask(request))
         self.log.append(task_id, (E.TASK_CREATED, None, T.TaskCreated(
-            request_ref=ref["$ref"], limits={"operations": self.cfg.max_operations})),
+            request_ref=ref["$ref"], limits={"operations": self.cfg.max_operations},
+            saved_id=saved_id)),
             values=[value])
         for word in re.findall(r"[^\s,;]+", request):
             self.origins.setdefault(task_id, {})[word] = Origin.USER.value
@@ -479,6 +485,9 @@ class Core:
             return self._cancel(op, "CHANGED", "SECRET_UNAVAILABLE")
         if self.pool.control.stopped or self.pool.control.stop_number != stop_number:
             return self._cancel(op, "STOP")
+        if tool.worker == "desktop" and hasattr(args, "element"):
+            self.touched[op_id] = desktop.described(
+                self._screens(task_id).last[args.app], args.element, self.vault(task_id).mask)
         self.log.append(task_id, (E.DISPATCH_STARTED, op_id, T.DispatchStarted(
             worker=f"act-{tool.worker_for(op.route)}", stop_number=stop_number,
             approval_id=op.approval_id if op.needs_person else None)))
@@ -522,12 +531,34 @@ class Core:
 
     def _show_screen(self, op: Operation, tool: Tool) -> Any:
         """After every desktop action the agent sees the window again, masked."""
-        app = self._tool_args(op)[1].app
+        args = self._tool_args(op)[1]
+        app, before = args.app, self._screens(op.task_id).last.get(args.app)
         now = desktop.read_screen(self._context(tool, op), self._reader(tool), app)
         if now is None:
             return {"app": app, "window": "It is closed, or it cannot be read."}
+        if op.task_id in self.filming:
+            used = desktop.element(before, args.element) if before and hasattr(
+                args, "element") else None
+            self._picture(op, tool, app, now, used and used["rect"])
         return self._observe(op.task_id, tool, desktop.for_model(
             self._screens(op.task_id).add(app, now)), "app")
+
+    def _picture(self, op: Operation, tool: Tool, app: str, now: dict[str, Any],
+                 mark: list[int] | None) -> None:
+        """One picture for the film. The work never depends on it, and nothing here is evidence."""
+        ctx, mask = self._context(tool, op), self.vault(op.task_id).mask
+        hide = desktop.to_cover(now, mask)
+        if hide is None:
+            return
+        r = self.pool.call("read-film", {
+            "driver": "film_shot", **ctx.screens.windows[app], "hide": hide, "mark": mark,
+            "caption": f"{tool.name.split('.')[-1].capitalize()} in {app}"}, 10.0)
+        if r["outcome"] == "RESPONDED":
+            again = desktop.read_screen(ctx, self._reader(tool), app)
+            same = again is not None and desktop.look_of(again) == desktop.look_of(now) and \
+                desktop.to_cover(again, mask) == hide
+            self.pool.call("read-film", {"driver": "film_keep", "keep": same}, 5.0)
+        self.pool.terminated[:] = [w for w in self.pool.terminated if w["kind"] != "read-film"]
 
     def _note_workers(self, op: Operation) -> None:
         for w in self.pool.terminated:
@@ -753,6 +784,7 @@ class Core:
         """The task and the tools, for a planner. Secrets in the request are already hidden."""
         t = self.log.tasks[task_id]
         return {"request": json.loads(self.log.value(t.request_ref) or '""'),
+                "taught": self.learning.for_task(task_id),
                 "folders": list(self.cfg.folders),
                 "desktop_apps": [a for r in self.registry.routes("desktop").values()
                                  for a in r["detail"]["apps"]],

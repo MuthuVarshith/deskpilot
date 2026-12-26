@@ -9,6 +9,7 @@ from collections import Counter
 from collections.abc import Callable
 from typing import Any
 
+from .replay import Replay
 from .scripted import Port, make
 
 MAX_STEPS = 60
@@ -65,6 +66,10 @@ Mouse and keyboard: the desktop tools work in real applications on the user's sc
   "replace": true, because something is often written there already.
 - Double-click with desktop.click and "double": true.
 """
+TAUGHT = "\n\nI told you this earlier, for tasks where it fits:\n"
+PLAN = """Do not do anything yet. First show me your plan. Answer once with
+{"action": "plan", "arguments": {"steps": ["...", "..."]}, "reason": "", "expected_effect": {}}
+with 1 to 8 short steps in plain words, in the language of my request. No tool names, no code."""
 CHECK_FIRST = "Not finished yet. Use desktop.check first, as the last desktop action."
 
 
@@ -73,9 +78,13 @@ class Planner:
 
     def __init__(self, port: Port, task_id: str, context: dict[str, Any],
                  ask: Callable[[list[dict[str, str]]], dict[str, Any]],
-                 finish: Callable[[bool], str], max_steps: int = MAX_STEPS):
+                 finish: Callable[[bool], str], max_steps: int = MAX_STEPS,
+                 replay: Replay | None = None,
+                 may_use_model: Callable[[str], bool] = lambda why: True,
+                 agree: Callable[[list[str]], bool] | None = None):
         self.port, self.task, self.ask, self.finish = port, task_id, ask, finish
-        self.max_steps = max_steps
+        self.max_steps, self.replay, self.may_use_model = max_steps, replay, may_use_model
+        self.agree = agree                         # shows the person the plan first
         self.tools = {t["tool"]: t for t in context["tools"]}
         self.start = [
             {"role": "system", "text": RULES + "\nTools:\n" + "\n".join(
@@ -83,7 +92,8 @@ class Planner:
                 + (DESKTOP_RULES.replace("APPS", ", ".join(context.get("desktop_apps", [])))
                    if "desktop.open" in self.tools else "")
                 + "\nFolders you may use: " + json.dumps(context["folders"])},
-            {"role": "user", "text": context["request"]}]
+            {"role": "user", "text": context["request"] + (TAUGHT + "\n".join(
+                f"- {x}" for x in context["taught"]) if context.get("taught") else "")}]
         self.steps: list[tuple[str, dict[str, Any]]] = []
         self.failed: Counter[str] = Counter()
         self.why = ""                              # why it ended, for the user and the report
@@ -103,9 +113,14 @@ class Planner:
         if done:
             self.steps.append(("(DeskPilot was restarted.)", {"already_done": [
                 {k: h[k] for k in ("tool", "arguments", "state", "object_id")} for h in done]}))
+        if self.agree and not done and not self.planned():
+            return self.finish(True)
         reminders = 2
         for _ in range(self.max_steps):
-            answer = self.ask(self.messages())
+            answer = self.next()
+            if answer is None:                     # the person did not want the model to go on
+                self.why = "SAVED_STEPS_" + self.replay.why
+                return self.finish(True)
             if "action" not in answer:
                 self.why = "MODEL_" + answer.get("error", "GAVE_NO_ACTION")
                 return self.finish(True)
@@ -134,10 +149,37 @@ class Planner:
         self.why = "TOO_MANY_STEPS"
         return self.finish(True)
 
+    def planned(self) -> bool:
+        """The plan is shown, never carried out as such: each step is still proposed alone."""
+        for _ in range(2):
+            a = self.ask([*self.start, {"role": "user", "text": PLAN}]).get("action") or {}
+            steps = a.get("arguments", {}).get("steps") if a.get("action") == "plan" else None
+            if isinstance(steps, list) and steps and all(isinstance(s, str) for s in steps):
+                break
+        else:
+            self.why = "NO_PLAN"
+            return False
+        if not self.agree([" ".join(s.split())[:200] for s in steps[:8]]):
+            self.why = "PLAN_NOT_WANTED"
+            return False
+        self.steps.append((json.dumps(a, ensure_ascii=False), {
+            "state": "AGREED", "detail": "The user agrees to this plan. Now carry it out."}))
+        return True
+
+    def next(self) -> dict[str, Any] | None:
+        """The next saved step while there is one, and after that the model's answer."""
+        if self.replay:
+            if a := self.replay.next(self.steps):
+                return {"action": a}
+            if not self.may_use_model(self.replay.why):
+                return None
+            self.replay = None
+        return self.ask(self.messages())
+
     def unchecked(self) -> bool:
         """The core decides what counts. This only saves the model from forgetting."""
         done = [(json.loads(s)["action"], r["state"]) for s, r in self.steps
-                if s.startswith("{") and '"desktop.' in s]
+                if s.startswith('{"action": "desktop.')]
         return any(x != "desktop.check" for x, _ in done) \
             and done[-1] != ("desktop.check", "VERIFIED")
 

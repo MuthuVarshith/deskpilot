@@ -49,6 +49,15 @@ def open_engine(path: Path) -> Engine:
     return engine
 
 
+def statements(sql: str):
+    buf = ""
+    for line in sql.splitlines(keepends=True):
+        buf += line
+        if sqlite3.complete_statement(buf):
+            yield buf
+            buf = ""
+
+
 def migrate(engine: Engine) -> None:
     cfg = Config()
     cfg.set_main_option("script_location", str(HERE / "migrations"))

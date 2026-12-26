@@ -110,7 +110,16 @@ async function start(): Promise<void> {
 
   ipcMain.on("open", (e, wanted: unknown) => { if (ours(e)) place(wanted === true); });
   ipcMain.on("size", (e, w: unknown, h: unknown) => { if (ours(e)) resize(w, h); });
-  answer("start", (request) => core.call("task.start", { request }));
+  answer("start", (request, plan, film) =>
+    core.call("task.start", { request, plan: plan === true, film: film === true }));
+  answer("save", (task_id, name) => core.call("saved.save", { task_id, name }));
+  answer("runSaved", (saved_id, values, film) =>
+    core.call("saved.run", { saved_id, values, film: film === true }));
+  answer("forget", (saved_id) => core.call("saved.forget", { saved_id }));
+  answer("goOn", (task_id, kind, yes) =>
+    core.call("saved.go_on", { task_id, kind, yes: yes === true }));
+  answer("teach", (lesson, task_id) => core.call("lesson.add", { lesson, task_id }));
+  answer("unteach", (lesson_id) => core.call("lesson.forget", { lesson_id }));
   let limit: NodeJS.Timeout | undefined;
   answer("listen", async (on) => {
     listening = on === true;

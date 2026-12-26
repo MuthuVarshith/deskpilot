@@ -14,6 +14,7 @@ from .broker.pool import WorkerPool, supervisor_channel
 from .contract.models import Route
 from .ipc import api
 from .ipc.auth import Role, role_key
+from .learning.saved import NotSaved
 
 SHELL_RESTARTS = 3
 AGENT_START = 30.0
@@ -37,6 +38,8 @@ class Program:
                                           "local_only": config.get("local_only", False)}
         self.lock, self.quit = threading.Lock(), threading.Event()
         self.current: str | None = None
+        self.question: dict[str, Any] | None = None        # what the agent waits for
+        self.films: dict[str, str] = {}           # task: where its film is
         self.restarts = 0
 
     # -- processes ---------------------------------------------------------------
@@ -71,16 +74,20 @@ class Program:
                                     "data": str(self.data / "shell"),
                                     **self.core.pool.stop_door()})
 
-    def start_agent(self, task_id: str) -> None:
+    def start_agent(self, task_id: str, steps: list[dict[str, Any]] | None = None,
+                    plan: bool = False) -> None:
         """Each task gets its own channel and key, so an old agent cannot touch a new task."""
         core = self.core
         server, secret = api.serve(
-            self.data, "agent", {Role.AGENT: api.methods(core, task_id)[Role.AGENT]},
+            self.data, "agent", {Role.AGENT: {
+                **api.methods(core, task_id)[Role.AGENT],
+                "task.ask": lambda kind, lines: self.ask_person(task_id, kind, lines),
+                "task.finish": lambda gave_up=False: self.finished(task_id, gave_up)}},
             lock=self.lock, connections=1, gone=lambda role: self.agent_left(task_id, server))
         core.pool.start_process("deskpilot.agent_host.main", {
             "core": str(server.path), "core_key": role_key(secret, Role.AGENT).hex(),
             "gateway": self.gateway_address, "gateway_key": self.gateway_key,
-            "task": task_id, **self.agent_config})
+            "task": task_id, "steps": steps or [], "plan_first": plan, **self.agent_config})
 
         def never_came() -> None:
             if not server.proven:
@@ -111,13 +118,65 @@ class Program:
                 if o.state.value == "AWAITING_APPROVAL":
                     v = self.core.approval_view(o.operation_id)
                     self.core.decide(v["approval_id"], v["fingerprint"], False)
-            self.core.complete(task_id, gave_up=True)
+            self.finished(task_id, gave_up=True)
 
     # -- what the shell may ask ----------------------------------------------------
 
     def shell_calls(self) -> dict[str, Any]:
-        return {"task.start": self.start_task, "app.view": self.view, "app.quit": self.quit.set,
-                "voice.hear": self.hear}
+        return {"task.start": lambda request, plan=False, film=False: self.start_task(
+                    request, plan, film), "app.view": self.view, "app.quit": self.quit.set,
+                "voice.hear": self.hear, "saved.save": self.save, "saved.run": self.run_saved,
+                "saved.forget": self.core.learning.forget, "saved.go_on": self.go_on,
+                "lesson.add": self.teach, "lesson.forget": self.core.learning.unteach}
+
+    def ask_person(self, task_id: str, kind: str, lines: list[str]) -> str:
+        """The agent waits here: may the model go on, or is this plan right? A yes to either
+        starts work. It approves no action: those are asked about one by one, as always."""
+        self.core.handle_stops()
+        if self.core.pool.control.stopped or kind not in ("PLAN", "STUCK") \
+                or kind == "STUCK" and "model" not in self.agent_config:
+            return "NO"
+        q = self.question
+        if q is None or (q["task_id"], q["kind"]) != (task_id, kind):
+            mask = self.core.vault(task_id).mask
+            q = self.question = {"task_id": task_id, "kind": kind, "answer": "WAIT", "lines": [
+                mask(str(x))[:200] for x in lines[:10]]}
+        return q["answer"]
+
+    def go_on(self, task_id: str, kind: str, yes: bool) -> None:
+        q = self.question
+        if q and (q["task_id"], q["kind"], q["answer"]) == (task_id, kind, "WAIT"):
+            q["answer"] = "YES" if yes is True else "NO"
+
+    def save(self, task_id: str, name: str) -> dict[str, Any]:
+        try:
+            return self.core.learning.save(task_id, name)
+        except NotSaved as why:
+            return {"refused": str(why)}
+
+    def teach(self, lesson: str, task_id: str | None = None) -> dict[str, Any]:
+        t = self.core.log.tasks.get(task_id) if task_id else None
+        try:
+            self.core.learning.teach(lesson, t.saved_id if t else None)
+        except NotSaved as why:
+            return {"refused": str(why)}
+        return {}
+
+    def finished(self, task_id: str, gave_up: bool = False) -> str:
+        outcome = self.core.complete(task_id, gave_up)
+        if task_id in self.core.filming and self.core.log.tasks[task_id].status != "RUNNING":
+            self.core.filming.discard(task_id)
+            r = self.core.pool.call("read-film", {
+                "driver": "film_save", "folder": str(self.data.parent / "recordings")}, 60.0)
+            self.films[task_id] = r["body"]["path"] if r["outcome"] == "RESPONDED" else ""
+        return outcome
+
+    def run_saved(self, saved_id: str, values: list[str], film: bool = False) -> dict[str, Any]:
+        try:
+            s = self.core.learning.prepare(saved_id, values)
+        except NotSaved as why:
+            return {"refused": str(why)}
+        return self.start_task(s["request"], film=film, saved_id=saved_id, steps=s["steps"])
 
     def hear(self, pcm: str, more: bool) -> dict[str, Any]:
         """The person's own voice from the panel, as text for the panel. It starts nothing, and
@@ -131,17 +190,22 @@ class Program:
             return {"refused": r["detail_code"]}
         return {"text": r["body"]["text"]} if r["body"] else {}
 
-    def start_task(self, request: str) -> dict[str, Any]:
+    def start_task(self, request: str, plan: bool = False, film: bool = False,
+                   saved_id: str | None = None,
+                   steps: list[dict[str, Any]] | None = None) -> dict[str, Any]:
         if not isinstance(request, str) or not request.strip() or len(request) > 10_000:
             return {"refused": "EMPTY_OR_TOO_LONG"}
         if self.core.pool.control.stopped:
             return {"refused": "STOPPED"}
         if self.current and self.core.log.tasks[self.current].status == "RUNNING":
             return {"refused": "BUSY"}
-        if not self.agent_config:
+        if not self.agent_config and not steps:
             return {"refused": "NO_MODEL"}
-        self.current = self.core.create_task(request.strip())
-        self.start_agent(self.current)
+        self.current = self.core.create_task(request.strip(), saved_id=saved_id)
+        hide = self.core.vault(self.current).mask_all            # as in every other proposal
+        if film is True:
+            self.core.filming.add(self.current)
+        self.start_agent(self.current, hide(steps) if steps else None, plan is True)
         return {"task_id": self.current}
 
     def view(self) -> dict[str, Any]:
@@ -149,15 +213,26 @@ class Program:
         core = self.core
         core.handle_stops()
         out: dict[str, Any] = {"stopped": core.pool.control.stopped, "task": None,
-                               "model": self.agent_config.get("model"), "waiting": []}
+                               "model": self.agent_config.get("model"), "waiting": [],
+                               "question": None, "saved": [
+            {**{k: s[k] for k in ("saved_id", "name", "request", "inputs")},
+             "steps": len(s["steps"]), "needs_model": not s["steps"] or any(
+                 x["model"] == "ALWAYS" for x in s["steps"])}
+            for s in core.learning.all()], "lessons": core.learning.lessons()}
         if self.current:
             t = core.log.tasks[self.current]
             out["task"] = {
-                "task_id": t.task_id, "status": t.status,
+                "task_id": t.task_id, "status": t.status, "saved_id": t.saved_id,
+                "film": self.films.get(t.task_id),
+                "declined": bool(self.question and self.question["task_id"] == t.task_id
+                                 and self.question["answer"] == "NO"),
                 "request": json.loads(core.log.value(t.request_ref) or '""'),
                 "steps": [{"operation_id": o.operation_id, "tool": o.tool, "state": o.state.value,
                            "grade": o.grade, "detail": o.detail}
                           for o in t.operations.values()]}
+            q = self.question
+            if q and (q["task_id"], q["answer"]) == (t.task_id, "WAIT") and t.status == "RUNNING":
+                out["question"] = {k: q[k] for k in ("task_id", "kind", "lines")}
             out["waiting"] = api.methods(core, None)[Role.SHELL]["approval.waiting"]()
         return out
 
