@@ -78,6 +78,10 @@ def test_notepad_types_and_saves(lab, tmp_path):
         assert r.state == "VERIFIED", r
         print(r.observation)
         a = do("type", app="notepad", element=find(r, "Text Editor"), text=text)
+        if a.state != "VERIFIED":                  # was it lost, or only slow to show?
+            time.sleep(2)
+            later = do("look", app="notepad").observation
+            print("LATER", [x for x in later["elements"] if x["role"] in ("Edit", "Document")])
         assert a.state == "VERIFIED", (a.state, a.detail, a.observation)
         b = do("press", app="notepad", keys=["Ctrl+S"])
         c = do("check", app="notepad", shows=["Tea, 2 boxes"])
