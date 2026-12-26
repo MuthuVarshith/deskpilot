@@ -2,9 +2,9 @@
 
     python -m evals.demo_cut FOLDER docs/media
 
-Nothing is staged here: parts are left out or played faster, and the line below the picture says how
-much faster. A part that did not pass is not shown at all, and is named in the output. Needs ffmpeg
-and Pillow.
+Nothing is staged here: parts are left out or played faster without sound, and the line below the
+picture says how much faster. A part that did not pass is not shown at all, and is named in the
+output. Needs ffmpeg and Pillow.
 """
 
 import json
@@ -30,17 +30,19 @@ def cuts(marks: list[dict], passed: set[str], length: float) -> list[tuple]:
     def at(name: str, what: str) -> float:
         return next(m["at"] for m in part[name] if m["what"] == what)
     out = []
-    if "speak" in passed:
-        out.append((at("speak", "begin"), at("speak", "end"), 1,
-                    "Say it. A made Telugu voice: “open Notepad and write namaskaram”"))
+    if "talk" in passed:
+        go, done = at("talk", "started"), at("talk", "done")
+        out += [(at("talk", "begin"), go, 1,
+                 "Talk to it, here in Telugu: “open Notepad and write namaskaram”"),
+                (go, done, 2, "A real AI model works with mouse and keyboard"),
+                (done, at("talk", "end"), 1, "It reads Notepad again, then answers aloud")]
     if "plan" in passed:
-        a, b, c = at("plan", "begin"), at("plan", "model"), at("plan", "shown")
-        out += [(a, b, 1, "Ask for the plan first"), (b, c, 4, "A real AI model makes a plan"),
-                (c, at("plan", "end"), 1, "Nothing starts before the yes")]
-    if "work" in passed:
-        done = at("work", "done")
-        out += [(at("work", "begin"), done, 2, "It opens Notepad and types, where you can see it"),
-                (done, at("work", "end"), 1, "Then it reads Notepad again to prove the result")]
+        a, b, yes, done = (at("plan", x) for x in ("model", "shown", "yes", "done"))
+        out += [(at("plan", "begin"), a, 1, "Or type, and ask for the plan first"),
+                (a, b, 4, "The AI model makes a plan"),
+                (b, yes, 1, "Nothing starts before the yes"),
+                (yes, done, 4, "A sum in Calculator"),
+                (done, at("plan", "end"), 1, "Every step has its proof")]
     if "again" in passed:
         out.append((at("again", "begin"), at("again", "end"), 1,
                     "Ask again: the saved steps run without any AI model"))
@@ -69,6 +71,17 @@ def bar(words: str, speed: int, path: Path) -> None:
     p.save(path)
 
 
+def sound(got: Path, marks: list[dict], length: float, out: Path) -> None:
+    """Everything that was heard, each at its own second. Without any, silence."""
+    heard = [m for m in marks if m["what"] == "sound"]
+    into = [x for m in heard for x in ("-i", got / m["file"])]
+    each = "".join(f"[{i + 1}]aresample=48000,adelay={max(0, round(m['at'] * 1000))}:all=1[a{i}];"
+                   for i, m in enumerate(heard))
+    names = "".join(f"[a{i}]" for i in range(len(heard)))
+    run("-f", "lavfi", "-t", length, "-i", "anullsrc=r=48000:cl=mono", *into, "-filter_complex",
+        f"{each}[0]{names}amix={len(heard) + 1}:duration=first:normalize=0", out)
+
+
 def run(*args: object) -> None:
     subprocess.run(["ffmpeg", "-v", "error", "-y", *map(str, args)], check=True)
 
@@ -86,13 +99,18 @@ def main() -> int:
     out.mkdir(parents=True, exist_ok=True)
     with tempfile.TemporaryDirectory() as t:
         folder = Path(t)
+        sound(got, told["marks"], length, folder / "all.wav")
 
         def piece(i: int) -> None:
             a, b, speed, words = pieces[i]
             bar(words, speed, folder / f"{i}.png")
-            run("-ss", a, "-t", b - a, "-i", film, "-i", folder / f"{i}.png", "-filter_complex",
+            long = (b - a) / speed
+            run("-ss", a, "-t", b - a, "-i", film, "-i", folder / f"{i}.png",
+                "-ss", a, "-t", long, "-i", folder / "all.wav", "-filter_complex",
                 f"[0]setpts=(PTS-STARTPTS)/{speed},fps={FPS},scale={W}:{H},"
-                f"pad={W}:{H + BAR}[v];[v][1]overlay=0:{H}", "-an", "-c:v", "libx264", "-crf", 21,
+                f"pad={W}:{H + BAR}[v];[v][1]overlay=0:{H}[o];"
+                f"[2]volume={int(speed == 1)},apad[s]", "-map", "[o]", "-map", "[s]", "-t", long,
+                "-c:a", "aac", "-c:v", "libx264", "-crf", 21,
                 "-preset", "slow", "-threads", 2, "-pix_fmt", "yuv420p", folder / f"{i:03}.mp4")
         with ThreadPoolExecutor(2) as pool:
             list(pool.map(piece, range(len(pieces))))
@@ -103,7 +121,7 @@ def main() -> int:
     # The short moving picture at the top of the page: up to the proof, smaller and without sound.
     first = sum((b - a) / s for a, b, s, w in pieces if "bus booking" not in w and "asks" not in w
                 and w not in ASKED.values() and "payment" not in w)
-    run("-t", first, "-i", out / "demo.mp4", "-filter_complex",
+    run("-an", "-t", first, "-i", out / "demo.mp4", "-filter_complex",
         "setpts=PTS/1.5,fps=8,scale=800:-1:flags=lanczos,split[a][b];[a]palettegen=128:"
         "stats_mode=diff[p];[b][p]paletteuse=dither=none:diff_mode=rectangle", out / "demo.gif")
     print("seconds", round(sum((b - a) / s for a, b, s, _ in pieces)), "| left out:",

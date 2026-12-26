@@ -7,8 +7,9 @@ the place of a person, slowly enough to read. The speech is a made voice, the bu
 the AI model is a real one at NVIDIA. Two things differ from normal use: the panel may be seen in
 pictures (testlab/show_panel.js), and the invented site has colours.
 
-screen.mp4 is the whole, uncut film. marks.json says what happened at which second, also when a part
-failed; evals/demo_cut.py makes the short film from both.
+screen.mp4 is the whole, uncut film without sound. said-*.wav is what DeskPilot's own panel played,
+taken from that panel, and voice.wav is what its microphone heard. marks.json says what happened at
+which second, also when a part failed. evals/demo_cut.py makes the short film from all of them.
 """
 
 import argparse
@@ -20,12 +21,26 @@ import tempfile
 import time
 import uuid
 import wave
+from array import array
 from pathlib import Path
 
-from evals.whole import Site, Whole, tidy, until
+from evals.whole import GREETING, NotTested, Site, Whole, notepad_texts, until
 
 SIZE = (1280, 720)
 SHOW = Path(__file__).parents[1] / "testlab" / "show_panel.js"
+
+
+SUM, RESULT = "Open the calculator and work out 1234 times 56.", "69104"
+# Remembers when the page opened the microphone and what it played. It changes nothing.
+LISTEN = """() => { window.heard = { mic: 0, said: [] };
+  const mic = navigator.mediaDevices.getUserMedia.bind(navigator.mediaDevices);
+  navigator.mediaDevices.getUserMedia = async (x) => { const r = await mic(x);
+    window.heard.mic = Date.now(); return r; };
+  const start = AudioBufferSourceNode.prototype.start;
+  AudioBufferSourceNode.prototype.start = function (...x) {
+    window.heard.said.push({ at: Date.now(), rate: this.buffer.sampleRate,
+      sound: Array.from(this.buffer.getChannelData(0), (v) => Math.round(v * 32767)) });
+    return start.apply(this, x); }; }"""
 
 
 def serve(sound: str) -> int:
@@ -47,11 +62,21 @@ def smaller_screen() -> None:
     print("SCREEN", SIZE, "answer", win32api.ChangeDisplaySettings(mode, 0), flush=True)
 
 
+def with_silence(sound: str, out: Path) -> float:
+    """The microphone hears the room for a moment before the sentence and after it."""
+    with wave.open(sound) as r, wave.open(str(out), "wb") as w:
+        w.setparams(r.getparams())
+        second = b"\0" * r.getframerate() * r.getsampwidth() * r.getnchannels()
+        w.writeframes(second * 2 + r.readframes(r.getnframes()) + second * 3)
+        return r.getnframes() / r.getframerate()
+
+
 def windows(show: int, wanted) -> None:
     import win32gui
 
     def each(h, _):
-        if win32gui.IsWindowVisible(h) and wanted(win32gui.GetClassName(h), win32gui.GetWindowText(h)):
+        if win32gui.IsWindowVisible(h) and wanted(win32gui.GetClassName(h),
+                                                  win32gui.GetWindowText(h)):
             win32gui.ShowWindow(h, show)
     win32gui.EnumWindows(each, None)
 
@@ -60,6 +85,11 @@ def chrome(shown: bool) -> None:
     import win32con
     windows(win32con.SW_RESTORE if shown else win32con.SW_MINIMIZE,
             lambda kind, title: kind == "Chrome_WidgetWin_1" and "Chrome" in title)
+
+
+def tidy() -> None:
+    from evals.desktop import tidy as all_programs
+    all_programs()
 
 
 class Screen:
@@ -74,10 +104,10 @@ class Screen:
              "-crf", "22", "-pix_fmt", "yuv420p", "-g", "30", "-movflags",
              "+frag_keyframe+empty_moov+default_base_moof", str(path)], stdin=subprocess.PIPE)
         until(lambda: path.exists() and path.stat().st_size > 0, 20)
-        self.begun = time.monotonic()
+        self.begun = time.time()
 
     def now(self) -> float:
-        return round(time.monotonic() - self.begun, 2)
+        return round(time.time() - self.begun, 2)
 
     def end(self) -> None:
         self.p.communicate(b"q", timeout=60)
@@ -88,6 +118,7 @@ class Demo(Whole):
         super().__init__(page, home, docs, seconds, tool, site)
         self.screen, self.out, self.marks = screen, out, []
         self.lens = page.context.new_cdp_session(page)
+        page.evaluate(LISTEN)
 
     def mark(self, what: str, **more) -> None:
         self.marks.append({"at": self.screen.now(), "what": what, **more})
@@ -124,62 +155,111 @@ class Demo(Whole):
 
     # -- the parts ----------------------------------------------------------------------
 
-    def speak(self):
-        right, detail = super().speak()
+    def talk(self):
+        """One spoken sentence: read back, done, and answered aloud."""
+        self.open()
+        before = self.tasks()
+        self.button("Talk with DeskPilot").click()
+        said = self.page.get_by_label("Talk", exact=True).locator("p")
+        until(lambda: said.count() > 2, 60)        # both lines, and what it does now
+        self.picture("panel-talk")
+        until(lambda: self.tasks() > before, 60)
+        self.mark("started")
+        says, found = self.ended(300), notepad_texts()
+        self.mark("done")
+        self.open()
+        quiet = self.page.get_by_text("Listening")
         time.sleep(2)
-        self.picture("panel-heard")
-        return right, detail
+        until(lambda: quiet.count(), 60)           # it has said what it had to say
+        time.sleep(1)
+        lines = said.all_inner_texts()
+        self.picture("panel-answer")
+        self.button("End the talk").click()
+        return says == "COMPLETE" and [x.strip() for x in found] == [GREETING], {
+            "deskpilot_says": says, "in_notepad": found, "talk": lines}
+
+    def sum_shown(self) -> bool:
+        from evals.desktop import shown
+        return shown(RESULT)(self.docs)
 
     def plan(self):
+        calls = self.model_calls()
+        self.ready()
+        self.line.press_sequentially(SUM, delay=45)
         self.page.get_by_label("Show me the plan first").check()
-        self.first = self.line.input_value()
         time.sleep(1)
-        self.button("Start").click()
+        self.button("Start", exact=True).click()
         self.mark("model")
         self.button("DeskPilot needs your answer").click(timeout=90_000)
         self.card.wait_for()
         self.mark("shown")
         time.sleep(3)
         self.picture("panel-plan")
-        steps = self.card.locator("li").all_inner_texts()
+        steps, early = self.card.locator("li").all_inner_texts(), self.sum_shown()
         self.card.get_by_role("button", name="Start", exact=True).click()
         self.closed()
-        return bool(steps), {"plan": steps}
+        self.mark("yes")
+        says, right = self.ended(300), self.sum_shown()
+        self.mark("done")
+        time.sleep(1.5)
+        self.proof("work")
+        return bool(steps) and not early and says == "COMPLETE" and right, {
+            "plan": steps, "deskpilot_says": says, "right_sum_in_calculator": right,
+            "model_calls": self.model_calls() - calls}
 
-    def proof(self) -> None:
+    def proof(self, of: str) -> None:
         """What the panel says at the end, with every step."""
         self.open()
         time.sleep(1)
         self.button("Details").click()
         time.sleep(3)
-        self.picture("panel-proof")
+        self.picture(f"panel-proof-{of}")
         self.button("Details").click()
 
-    def work(self):
-        r = super().work()
-        self.mark("done")
-        time.sleep(1.5)
-        self.proof()
-        return r
-
     def again(self):
-        r = super().again()
+        """The same words again: from the saved steps."""
+        if self.status() != "COMPLETE":
+            raise NotTested("only a proven task is saved")
+        tidy()
+        calls = self.model_calls()
+        self.ready()
+        self.line.press_sequentially(SUM, delay=45)
+        self.page.get_by_label("Show me the plan first").uncheck()
+        before = self.tasks()
+        self.button("Start", exact=True).click()
+        until(lambda: self.tasks() > before, 20)
+        self.closed()
+        says, right, calls = self.ended(90), self.sum_shown(), self.model_calls() - calls
         self.mark("done")
         time.sleep(2)
         self.open()
         time.sleep(2)
         self.picture("panel-again")
         self.close()
-        return r
+        return says == "COMPLETE" and right and not calls, {
+            "deskpilot_says": says, "right_sum_in_calculator": right, "model_calls": calls}
 
     def book(self, number: int = 1):
         chrome(True)
         r = super().book(number)
         self.mark("done")
         time.sleep(2)
-        self.proof()
+        self.proof("book")
         self.close()
         return r
+
+    def sounds(self) -> None:
+        got = self.page.evaluate("() => window.heard")
+        if got["mic"]:
+            self.marks.append({"at": round(got["mic"] / 1000 - self.screen.begun, 2),
+                               "what": "sound", "file": "voice.wav"})
+        for i, x in enumerate(got["said"]):
+            name = f"said-{i}.wav"
+            with wave.open(str(self.out / name), "wb") as w:
+                w.setparams((1, 2, x["rate"], 0, "NONE", ""))
+                w.writeframes(array("h", x["sound"]).tobytes())
+            self.marks.append({"at": round(x["at"] / 1000 - self.screen.begun, 2),
+                               "what": "sound", "file": name})
 
 
 def main() -> int:
@@ -213,10 +293,10 @@ def main() -> int:
         "provider": "nvidia", "model": o.model, "allowed_providers": ["nvidia"],
         "folders": [str(docs)],
         "web": {"browser": site.chrome.browser, "local_sites": ["127.0.0.1"]}}), "utf-8")
-    with wave.open(o.sound) as w:
-        seconds = w.getnframes() / w.getframerate()
+    voice = out / "voice.wav"
+    seconds = with_silence(o.sound, voice)
     t = None
-    p = subprocess.Popen([sys.executable, "-X", "utf8", "-m", "evals.demo", o.sound, "--serve"],
+    p = subprocess.Popen([sys.executable, "-X", "utf8", "-m", "evals.demo", str(voice), "--serve"],
                          creationflags=subprocess.CREATE_NO_WINDOW)
     screen = None
     try:
@@ -230,12 +310,13 @@ def main() -> int:
             screen = Screen(out / "screen.mp4")
             t = Demo(page, folder, docs, seconds, tool, site, screen, out)
             time.sleep(2)
-            t.part("speak", t.speak)
+            t.part("talk", t.talk)
+            tidy()
             t.part("plan", t.plan)
-            t.part("work", t.work)
             t.part("again", t.again)
             tidy()
             t.part("book", t.book)
+            t.sounds()
             t.part("quit", t.end)
             time.sleep(1)
     finally:
@@ -249,7 +330,7 @@ def main() -> int:
         if t:
             (out / "marks.json").write_text(json.dumps(
                 {"marks": t.marks, "results": t.results}, ensure_ascii=False, indent=1), "utf-8")
-        for file in [*out.glob("*.mp4"), *out.glob("*.png"), *out.glob("*.json")]:
+        for file in sorted(x for x in out.iterdir() if x.is_file()):
             send(file)                             # the log is the only way out
     return any(r["result"] != "PASSED" for r in t.results)
 
