@@ -142,7 +142,7 @@ def test_stop_ends_typing_and_leaves_notepad_open(lab, tmp_path):
         register_desktop(core)
         do = Hand(core, e)
         r = do("open", app="notepad")
-        r = do("type", app="notepad", element=find(r, "Text Editor"), text="a" * 1500)
+        r = do("type", app="notepad", element=find(r, "Text Editor"), text="one two three " * 107)
         return f"{r.state} {r.detail}"
 
     def during(supervisor):
