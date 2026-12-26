@@ -1,7 +1,7 @@
 // A conversation: the microphone stays on from one press to the next. It lives beside the page's
 // parts, so it goes on while the panel is closed. Only pieces with speech in them leave this file.
 import { Finder, RATE } from "./finder";
-import type { Bridge, Said, View } from "./types";
+import type { Bridge, Heard, Said, View } from "./types";
 
 const PIECE = 480_000;                                      // bytes; one message is limited to 1 MB
 const OBJECT = 1200;                                        // ms to object before a task starts
@@ -37,6 +37,7 @@ type Session = {
   mic: MediaStream; ears: AudioContext; mouth: AudioContext; finder: Finder;
   hearing: boolean;                                         // the person speaks now
   asked: number;                                            // pieces the core is still working on
+  early: Promise<Heard> | null;                             // the words up to the last pause
   begun: number;                                            // how often the person began to speak
   turn: number;                                             // goes up when the rest is not wanted
   playing: AudioBufferSourceNode | null;
@@ -104,7 +105,7 @@ export class Talk {
       throw e;
     }
     const s: Session = { mic, ears, mouth, finder: new Finder(), hearing: false, asked: 0, begun: 0,
-      turn: 0, playing: null, pumping: false, seen: false };
+      early: null, turn: 0, playing: null, pumping: false, seen: false };
     const node = new AudioWorkletNode(ears, "ears", { numberOfOutputs: 0 });
     node.port.onmessage = (e: MessageEvent<Float32Array>) => { if (this.s === s) this.frame(s, e.data); };
     ears.createMediaStreamSource(mic).connect(node);
@@ -154,26 +155,53 @@ export class Talk {
     if (!found) return;
     if (found.kind === "begin") {
       s.hearing = true;
+      s.early = null;
       s.begun += 1;
       void s.mouth.suspend();
       return this.tell();
     }
+    if (found.kind === "pause") {
+      // One after the other, so that the parts of two pieces never mix.
+      const before = s.early ?? Promise.resolve();
+      s.early = before.catch(() => undefined).then(() => this.dp.talkPause(base64(pcm16(found.sound))));
+      s.early.then((r) => { if (this.s === s) void this.act(s, r); }, () => undefined);
+      return;
+    }
     s.hearing = false;
-    if (found.kind === "end") void this.heard(s, found.sound);
+    if (found.kind === "end") void this.heard(s, found.sound, found.same);
     else this.settle(s);
   }
 
-  private async heard(s: Session, sound: Float32Array): Promise<void> {
+  /** What counts at once: a stop, or a simple command that the core has started. */
+  private async act(s: Session, r: Heard): Promise<string> {
+    if (r.started) this.dp.setOpen(false);                  // out of the way while it works
+    if (!r.stop) return "";
+    this.drop(s);
+    if (await this.dp.stop().catch(() => false)) return "";
+    this.tell("STOP");
+    return "STOP";
+  }
+
+  /** The whole sentence. If nothing came after the last pause, the core knows the words already. */
+  private async words(s: Session, sound: Float32Array, same: boolean): Promise<Heard> {
+    const early = await s.early?.catch(() => null);
+    if (same && early?.refused === "NOTHING_HEARD") return early;
+    if (same && early?.id) {
+      const r = await this.dp.talkHeard("", false, early.id);
+      if (r.refused !== "OLD_PAUSE") return r;
+    }
+    return inParts(pcm16(sound), this.dp.talkHeard);
+  }
+
+  private async heard(s: Session, sound: Float32Array, same: boolean): Promise<void> {
     s.asked += 1;
     this.tell("");
     let problem = "";
     try {
-      const r = await inParts(pcm16(sound), this.dp.talkHeard);
+      const r = await this.words(s, sound, same);
       if (this.s !== s) return;
-      if (r.stop) {
-        this.drop(s);
-        if (!await this.dp.stop().catch(() => false)) problem = "STOP";
-      } else if (r.refused === undefined) this.drop(s);
+      problem = await this.act(s, r);
+      if (r.stop) { /* done */ } else if (r.refused === undefined) this.drop(s);
       else if (r.refused !== "NOTHING_HEARD") problem = r.refused;
       if (r.refused === undefined) this.awake(s);
     } catch { problem = "TALK"; }
@@ -264,7 +292,12 @@ export class Talk {
       if (this.s !== s || turn !== s.turn) return;
       if (begun === s.begun) break;
     }
-    const r = await this.dp.talkGo(id);
+    let r = await this.dp.talkGo(id);
+    for (let i = 0; i < 40 && r?.refused === "BUSY"; i++) { // the beginning of it still runs
+      await wait(250);
+      if (this.s !== s || turn !== s.turn) return;
+      r = await this.dp.talkGo(id);
+    }
     if (this.s !== s) return;
     if (r?.refused !== undefined) this.tell(r.refused);
     else this.dp.setOpen(false);                            // out of the way while it works

@@ -42,8 +42,10 @@ def main() -> None:
         except OSError:
             time.sleep(0.05)
     model = Client(sock, Role.AGENT_TO_GATEWAY, bytes.fromhex(cfg["gateway_key"]))
-    if "model" in cfg or cfg.get("steps"):
+    if "model" in cfg or cfg.get("steps") or cfg.get("quick"):
         def ask(messages):
+            if "model" not in cfg:
+                return {"error": "NOT_CHOSEN"}
             return model.call("model.ask", request={
                 "task_id": cfg["task"], "provider": cfg["provider"], "model": cfg["model"],
                 "wants_action": True, "max_output_tokens": 4096, "messages": messages})
@@ -57,6 +59,7 @@ def main() -> None:
         Planner(IpcPort(core), cfg["task"], core.call("task.context"), ask,
                 lambda gave_up, says="": core.call("task.finish", gave_up=gave_up, says=says),
                 replay=Replay(cfg["steps"]) if cfg.get("steps") else None,
+                quick=cfg.get("quick"),
                 may_use_model=lambda why: person("STUCK", [why]),
                 news=lambda: core.call("task.words"),
                 agree=(lambda steps: person("PLAN", steps)) if cfg.get("plan_first") else None

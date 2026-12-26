@@ -55,6 +55,7 @@ const REFUSED: Record<string, string> = {
   TOO_LONG: "That was longer than 30 seconds. Say it in a shorter way.",
   NO_MICROPHONE: "No microphone could be used. Check the Windows microphone setting.",
   NOT_PROVEN: "Only a task with every action proven can be saved.",
+  KNOWN_ALREADY: "DeskPilot knows this command already.",
   HOLDS_A_SECRET: "It holds a secret, such as a card number, so it is not kept.",
   LESSON_LENGTH: "Write between 1 and 300 characters.",
   INPUTS: "Fill in every field.",
@@ -79,7 +80,8 @@ const ACTIONS: Record<string, string> = {
   "web.open": "Open website", "web.look": "Read the page", "web.click": "Press",
   "web.type": "Fill in", "web.choose": "Choose", "web.back": "Go back",
   "web.accept_site": "Continue on this website", "web.your_turn": "Your turn",
-  "web.check": "Check the page",
+  "web.check": "Check the page", "command.scroll": "Scroll", "command.window": "Move the window",
+  "command.tab": "Change the tab", "command.start": "Open", "command.site": "Open website",
 };
 const SOURCES: Record<string, string> = {
   USER: "you", FILE: "a file", APP: "an application", WEB: "a web page", EMAIL: "an email",

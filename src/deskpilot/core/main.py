@@ -15,6 +15,7 @@ from .broker.pool import WorkerPool, supervisor_channel
 from .contract.models import Risk, Route
 from .ipc import api
 from .ipc.auth import Role, role_key
+from .learning.quick import steps as quick_steps
 from .learning.saved import NotSaved, points_back
 from .mcp_trust.trust import NotAllowed, Trust
 from .schedule import NotPlanned
@@ -25,7 +26,9 @@ SHELL_START = 45.0                                # seconds for the panel to con
 NO_PANEL = 3                                      # exit code: the panel does not stay open
 AGENT_START = 30.0
 LOOK_EVERY = 5.0                                  # seconds between looks at the planned tasks
-WITHOUT_LOCK = frozenset({"voice.hear", "talk.heard", "talk.next"})        # speech takes seconds
+WITHOUT_LOCK = frozenset({"voice.hear", "talk.heard", "talk.pause", "talk.next"})   # speech takes seconds
+AT_ONCE = frozenset({"command.start", "command.site", "command.scroll", "command.window",
+                     "command.tab", "desktop.open"})     # spoken, these need no read-back
 HEAR_LIMIT = 45.0                                 # the first time, the speech model is loaded too
 
 
@@ -129,7 +132,9 @@ class Program:
         for t in self.core.log.tasks.values():
             if t.status == "RUNNING":
                 self.current = t.task_id
-                if not self.core.pool.control.stopped:
+                if self.core.one_command(t.task_id) or not (self.agent_config or t.saved_id):
+                    self.finished(t.task_id, True)           # nobody can or may go on
+                elif not self.core.pool.control.stopped:
                     self.start_agent(t.task_id, [{"model": True}] if t.saved_id else None)
                 break
 
@@ -157,7 +162,7 @@ class Program:
             return self.left(Role.SHELL)
 
     def start_agent(self, task_id: str, steps: list[dict[str, Any]] | None = None,
-                    plan: bool = False) -> None:
+                    plan: bool = False, quick: list[dict[str, Any]] | None = None) -> None:
         """Each task gets its own channel and key, so an old agent cannot touch a new task."""
         core = self.core
         server, secret = api.serve(
@@ -171,7 +176,8 @@ class Program:
         core.pool.start_process("deskpilot.agent_host.main", {
             "core": str(server.path), "core_key": role_key(secret, Role.AGENT).hex(),
             "gateway": self.gateway_address, "gateway_key": self.gateway_key,
-            "task": task_id, "steps": steps or [], "plan_first": plan, **self.agent_config})
+            "task": task_id, "steps": steps or [], "quick": quick or [],
+            "plan_first": plan, **self.agent_config})
 
         def never_came() -> None:
             if not server.proven:
@@ -212,6 +218,7 @@ class Program:
                     request, plan, film), "app.view": self.view, "app.quit": self.quit.set,
                 "voice.hear": self.hear, "talk.on": self.talk.switch_on,
                 "talk.off": self.talk.switch_off, "talk.heard": self.talk.heard,
+                "talk.pause": self.talk.pause,
                 "talk.next": self.talk.next, "talk.go": self.talk.go, "saved.save": self.save, "saved.run": self.run_saved,
                 "saved.forget": self.core.learning.forget, "saved.go_on": self.go_on,
                 "saved.by_itself": self.save_by_itself,
@@ -321,6 +328,11 @@ class Program:
         return {"text": r["body"]["text"],
                 "doubtful": r["body"].get("doubtful") is True} if r["body"] else {}
 
+    def simple(self, text: str) -> bool:
+        """A whole command that needs no model and only opens, looks or scrolls."""
+        steps = quick_steps(text, self.core.desktop_apps())
+        return bool(steps) and all(s["action"] in AT_ONCE for s in steps)
+
     def start_task(self, request: str, plan: bool = False, film: bool = False,
                    saved_id: str | None = None,
                    steps: list[dict[str, Any]] | None = None,
@@ -331,11 +343,20 @@ class Program:
             return {"refused": "STOPPED"}
         if self.busy():
             return {"refused": "BUSY"}
-        found = False
-        if saved_id is None and steps is None and not (earlier and points_back(request)):  # typed, spoken or planned: done before?
-            saved_id, steps = self.core.learning.look_up(request)
-            found = bool(steps)
-        if not self.agent_config and not steps:
+        found, quick = False, None
+        # Typed, spoken or planned: a plain command, or done before?
+        if saved_id is None and steps is None:
+            quick = quick_steps(request, self.core.desktop_apps())
+            if quick and quick[0]["action"].startswith("command."):
+                pass                               # "this window" is the one in front
+            elif earlier and points_back(request):
+                quick = None
+            else:
+                saved_id, steps = self.core.learning.look_up(request)
+                found = bool(steps)
+                if saved_id or self.core.learning.lessons():               # for the model
+                    quick = None
+        if not self.agent_config and not steps and not quick:
             return {"refused": "NO_MODEL"}
         self.current = self.core.create_task(request.strip(), saved_id=saved_id)
         if found:
@@ -347,7 +368,8 @@ class Program:
             self.talk.knows[self.current] = earlier
         if film is True:
             self.core.filming[self.current] = True
-        self.start_agent(self.current, hide(steps) if steps else None, plan is True)
+        self.start_agent(self.current, hide(steps) if steps else None, plan is True,
+                         **({"quick": hide(quick)} if quick else {}))
         return {"task_id": self.current}
 
     def view(self) -> dict[str, Any]:

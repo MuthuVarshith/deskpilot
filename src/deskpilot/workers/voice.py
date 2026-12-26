@@ -121,6 +121,13 @@ class Ear:
         def done(outcome, code, **kw):
             self.sound.clear()
             return {"outcome": outcome, "detail_code": code, **kw}
+        folder = Path(req["folder"])
+        if req.get("load") is True:               # so that the first sentence need not wait for it
+            try:
+                self.program = self.program or self.load(folder)
+            except Exception:
+                return {"outcome": "NOT_SENT", "detail_code": "SPEECH_PROGRAM_FAILED"}
+            return {"outcome": "RESPONDED", "detail_code": "OK", "body": None}
         try:
             self.sound += base64.b64decode(req["pcm"], validate=True)
         except (binascii.Error, ValueError, TypeError):
@@ -131,7 +138,6 @@ class Ear:
             return {"outcome": "RESPONDED", "detail_code": "OK", "body": None}
         if len(self.sound) % 2 or len(self.sound) < RATE // 2:           # under a quarter second
             return done("NOT_SENT", "NOTHING_HEARD")
-        folder = Path(req["folder"])
         if not (folder / "tokens.txt").exists():
             return done("NOT_SENT", "NO_SPEECH_MODEL")
         import numpy as np

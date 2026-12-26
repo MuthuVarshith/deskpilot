@@ -20,7 +20,8 @@ export type Planned = {
   next: string | null; state: "WAITING" | "MISSED" | "DAMAGED";
 };
 export type Answer = { refused?: string };
-export type Heard = Answer & { text?: string; doubtful?: boolean; stop?: boolean };
+export type Heard = Answer & { text?: string; doubtful?: boolean; stop?: boolean;
+  started?: boolean; id?: string };
 /** One sentence to be spoken. After one that starts a task the person can still object. */
 export type Said = { id: string; text: string; pcm: string; rate: number; starts: boolean;
   refused?: undefined };
@@ -61,7 +62,8 @@ export type Bridge = {
   hear(pcm: string, more: boolean): Promise<{ text?: string; doubtful?: boolean; refused?: string }>;
   talkOn(): Promise<Answer | null>;
   talkOff(): Promise<unknown>;
-  talkHeard(pcm: string, more: boolean): Promise<Heard>;
+  talkHeard(pcm: string, more: boolean, same?: string): Promise<Heard>;
+  talkPause(pcm: string): Promise<Heard>;
   talkNext(): Promise<Said | { refused: string } | null>;
   talkGo(id: string): Promise<Answer | null>;
   decide(approvalId: string, fingerprint: string, approve: boolean): Promise<unknown>;

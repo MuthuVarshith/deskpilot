@@ -13,6 +13,7 @@ class FakeDesktop:
         self.files = files                         # shows a file name, and a star if not saved
         self.does = {}                             # name of a button: what a click on it does
         self.unlisted = []
+        self.front = None                          # a window that DeskPilot did not open
         self.film, self.film_calls, self.film_fails = None, [], ""
 
     def attach(self, core):
@@ -42,6 +43,38 @@ class FakeDesktop:
         self.film = self.film or Film(grab=self.picture)
         return getattr(self.film, req["driver"].removeprefix("film_"))(req)
 
+    # -- a window of the person ----------------------------------------------------------
+
+    def in_front(self, what, req):
+        ok, f = {"outcome": "RESPONDED", "detail_code": "OK"}, self.front
+        if what == "front":
+            if not f or req["programs"] and f["program"] not in req["programs"]:
+                return {"outcome": "UNKNOWN", "detail_code": "NO_WINDOW"}
+            return {**ok, "body": {
+                "hwnd": 9, "pid": 8, "reader": "r", "area": [0, 0, 1000, 800], "bars": [],
+                "tabs": [[str(i), i == f.get("on", 0)] for i in range(f.get("tabs", 1))],
+                "marks": [[str(i), 100 * i - f["at"]] for i in range(5)] if req["marks"] else [],
+                **{k: f[k] for k in ("program", "title", "state", "rect")},
+                "has_word": bool(req["word"]) and req["word"] in f["title"]}}
+        self.pressed.append((what, {k: v for k, v in req.items() if k in (
+            "notches", "do", "url", "start")}))
+        if self.lies:
+            return {**ok, "body": {"sent": True}}
+        if what == "scroll":
+            f["at"] -= 50 * req["notches"]
+        if what == "tab":
+            f["title"], f["tabs"], f["on"] = "New Tab", f.get("tabs", 1) + 1, f.get("tabs", 1)
+        if what == "site":
+            f["title"], f["tabs"], f["on"] = "YouTube", f.get("tabs", 1) + 1, f.get("tabs", 1)
+        if what == "open":
+            f["program"] = req["programs"][0]
+            return {**ok, "body": {"hwnd": 9, "pid": 8}}
+        if what == "place":
+            f["state"] = {"minimize": "minimized", "maximize": "maximized"}.get(req["do"], "normal")
+            if req["do"] in ("left", "right"):
+                f["rect"] = [500 if req["do"] == "right" else 0, 0, 500, 800]
+        return {**ok, "body": {"sent": True}}
+
     # -- the applications -----------------------------------------------------------------
 
     def elements(self):
@@ -54,6 +87,8 @@ class FakeDesktop:
     def call(self, kind, req):
         ok = {"outcome": "RESPONDED", "detail_code": "OK"}
         what = req["driver"].removeprefix("desktop_")
+        if what in ("front", "scroll", "place", "tab", "site") or what == "open" and self.front:
+            return self.in_front(what, req)
         if what == "screen":
             if not self.alive:
                 return {"outcome": "UNKNOWN", "detail_code": "WINDOW_IS_GONE"}

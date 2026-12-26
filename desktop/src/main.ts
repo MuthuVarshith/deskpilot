@@ -134,7 +134,9 @@ async function start(): Promise<void> {
   answer("hear", (pcm, more) => core.call("voice.hear", { pcm, more: more === true }));
   answer("talkOn", () => core.call("talk.on"));
   answer("talkOff", () => core.call("talk.off"));
-  answer("talkHeard", (pcm, more) => core.call("talk.heard", { pcm, more: more === true }));
+  answer("talkHeard", (pcm, more, same) => core.call("talk.heard", { pcm, more: more === true,
+    ...(typeof same === "string" ? { same } : {}) }));
+  answer("talkPause", (pcm) => core.call("talk.pause", { pcm }));
   answer("talkNext", () => core.call("talk.next"));
   answer("talkGo", (id) => core.call("talk.go", { id }));
   answer("decide", (approval_id, fingerprint, approve) =>

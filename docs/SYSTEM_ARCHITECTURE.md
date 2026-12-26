@@ -43,7 +43,7 @@ flowchart LR
 
 A scripted agent in Phase 1 and a model planner in Phase 2 use the same interface. Both receive the task, masked observations, the allowed tools and past results. Both return a proposal, a question or “finished”. A claim of “finished” does not complete the task. The core does that, from the evidence.
 
-The model planner (`agent_host/planner.py`) works one action at a time: the model sees the request, the tools and the masked results so far, and answers with one action. It ends when the model says so, also together with a last `desktop.check` or `web.check` that is then proven and shows nothing new, when the model gives no usable answer, when the same failed proposal comes 3 times, when Stop is pressed, or after 60 steps. An action that FAILED with the effect ABSENT may be proposed once more, as the contract allows. The core decides whether a person must approve that.
+The model planner (`agent_host/planner.py`) works one action at a time: the model sees the request, the tools and the masked results so far, and answers with one action. It may name up to 12 further steps in the same answer, and some exact commands need no model at all (section 9). It ends when the model says so, also together with a last `desktop.check` or `web.check` that is then proven and shows nothing new, when the model gives no usable answer, when the same failed proposal comes 3 times, when Stop is pressed, or after 60 steps. An action that FAILED with the effect ABSENT may be proposed once more, as the contract allows. The core decides whether a person must approve that.
 
 **What COMPLETE means.** Every action the agent took was proven, and it did not give up. It does not prove that the agent did everything the user asked: a model can finish too early. The user is therefore shown the list of what was done. How often a model finishes too early is measured in Phase 3.
 
@@ -204,15 +204,54 @@ The user switches it on and off in the panel. While it is on, every sentence the
 | When | What happens |
 | --- | --- |
 | No task runs | DeskPilot reads the sentence back. The panel waits a moment after the sound, and then asks the core to start. A new sentence replaces the first one, and “no”, “stop” or “wrong” drops it |
+| No task runs, and the whole sentence is a simple command (`core/learning/quick.py`) that only opens or scrolls something, or moves a window or tab | It starts at once, without a read-back, also at a short pause while the person may still go on. DeskPilot says “Okay”, and “Done” only when the task is COMPLETE. A wrongly heard one opens the wrong window and nothing worse |
+| The sentence goes on after such a start (“open Chrome … and search for buses”) | The whole sentence is a new wish with a read-back. It waits until the first part has ended, and the model is told what was said before |
 | A task runs | “Stop” makes the panel press the real Stop. Anything else is added to the request |
 | The plan is shown first | “Yes” or “no” counts, and “yes” only after the plan and the question were read aloud |
 | A website asks for a sign-in code | The person says it digit by digit. DeskPilot reads the digits back, and only a “yes” after that gives the code to that website, through the same door as the code field in the panel (SECURITY_MODEL.md, section 10) |
 | An approval, a sign-in or CAPTCHA, a payment or a saved task that no longer fits waits | **Nothing.** DeskPilot asks for the answer on the screen. The words go neither to the agent nor into the remembered talk, because they may be a code |
 
-- **Only what was read back can start.** The panel names the read-back it played. The core refuses one whose sound was never given out, that was replaced or dropped, or that is older than 60 seconds. If the words were not understood well, nothing starts and DeskPilot asks again.
+- **Only what was read back can start, except simple commands.** `Program.simple` decides from fixed lists, never a model. Everything that writes, presses, closes or sends keeps the read-back. The gateway checks each step of a simple command as every other step. The panel names the read-back it played. The core refuses one whose sound was never given out, that was replaced or dropped, or that is older than 60 seconds. If the words were not understood well, nothing starts and DeskPilot asks again.
 - **Words during a task count as the user's request does**, for example for the question whether an address came from the user. They are masked, saved like the request, and given to the agent between two steps. The agent cannot finish while there are words it has not read. If it gives up at that very moment, DeskPilot says that the words came too late.
 - **The evidence decides what is claimed.** The model's own sentence is spoken alone only when the task is COMPLETE. Otherwise a fixed sentence says first that the work is partly done, failed or uncertain, and the model's words follow only when it gave up, as its reason. An answer without any action is introduced as “only an answer”. A sentence of the model can still be wrong in its details, as COMPLETE has the limits of section 2.
 - The talk is kept in memory only, the last six sentences, and is forgotten when it is switched off. A new task gets them as data, never as a request, because an answer can repeat text from a page.
 - Secrets are hidden in what is spoken and shown.
 
 **Locks.** Everything in the core happens one at a time, except recognising and speaking, which can take seconds. Those two run without the core's lock, each with a lock of its own, and take the core's lock only to read or change the talk.
+
+## 9. Fewer questions to the model
+
+Owner of these rules. Code: `agent_host/ahead.py`, `agent_host/planner.py`, `core/learning/quick.py`, `core/broker/front.py`. The idea to do simple commands without a model and to take several steps from one answer comes from the open source project [Jiwa](https://github.com/AryaBandhu/jiwa); none of its code is used.
+
+### Steps named ahead
+
+A model may add `"then"` with at most 12 further steps to its answer. Each is a proposal like every other: it is sent alone, passes the gateway, is asked about if it is risky, and must be VERIFIED before the next one. The rest is dropped, and the model is told why and decides again, when:
+
+| Reason | When |
+| --- | --- |
+| STEP_NOT_PROVEN | The step before was not VERIFIED |
+| NEW_WORDS | The person said more |
+| SCREEN_LOOKS_DIFFERENT, ELEMENT_NOT_FOUND | The element that the model saw is not the same one on the newest screen, or keys would go to a window with other buttons and fields. A button such as “Continue” counts as the same only under the same question |
+| ANOTHER_WINDOW, ANOTHER_PAGE | A window came up, or the address changed |
+| FIELD_IS_NOT_EMPTY | The step writes into a window that was just opened, and there is text already, such as an older draft |
+| NEEDS_PERSON, NOT_AHEAD, OLD_SCREEN, SCREEN_NOT_READ | A person is needed, the tool must be decided on alone (outside tools, planned tasks, sites, the person's turn), or there is no fresh reading |
+
+A dropped step was never sent, so it is in no log and in no saved task. After the last step the model looks once more, except as in section 2.
+
+### Exact commands
+
+The core compares the whole request with a fixed list of sentences in English, Hindi, Telugu and Kannada. Only a request that is exactly one of them, without “not”, “if” or anything after it, is done without a model:
+
+- open a known application or one of seven known websites;
+- scroll down or up, also “a little”;
+- minimise, maximise, restore a window, or put it on the left or right half;
+- a new, the next or the previous browser tab;
+- open Notepad and write a quoted text;
+- a sum of two whole numbers in Calculator.
+
+No English word is guessed and no spelling is corrected. Everything else goes to the model as before. These steps pass the same gateway and need the same evidence.
+
+- **Order.** A command for the window in front comes first. Then a saved task. Then the other exact commands, but only if the person taught nothing that might matter. Then the model.
+- **They are not saved** as tasks, because they never need a model.
+- **A task that only opens an application** is COMPLETE when the new window is proven, without a `desktop.check`. The person's sentence decides that, not the agent, and later words end it.
+- **A command for the window in front is done or not done.** No model goes on, because no model may see that window. Words said during it are answered with “too late”. After a restart it is ended, not repeated.

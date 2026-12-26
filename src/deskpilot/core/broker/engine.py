@@ -25,12 +25,13 @@ from ..events.state import Operation, TaskState
 from ..events.types import E
 from ..policy import approval_view, rules
 from ..privacy.detectors import has_secret
+from ..learning import quick
 from ..learning.place import place, spot
 from ..learning.saved import Learning
 from ..privacy.vault import PLACEHOLDER, Vault
 from ..schedule import Schedule
 from ..verify.grade import Finding, Verdict, grade
-from . import desktop, web
+from . import desktop, front, web
 from .pool import WorkerPool
 from .registry import CapabilityRegistry
 from .tools import Context, Tool, ToolRegistry, phase1_tools
@@ -89,7 +90,7 @@ class Core:
         self.log = EventLog(self.db, self.launch_id, on_commit)
         self.registry = CapabilityRegistry(self.db)
         self.tools = ToolRegistry()
-        for t in (*phase1_tools(), *desktop.desktop_tools(), *web.web_tools()):
+        for t in (*phase1_tools(), *desktop.desktop_tools(), *front.front_tools(), *web.web_tools()):
             self.tools.add(t)
         self.schedule = Schedule(cfg.data_dir / "schedule", lambda: self.clock())
         self.tools.add(self.schedule.tool())
@@ -129,8 +130,8 @@ class Core:
         """What the person says while the task runs. It counts as their request does, and like the
         request it is saved without its secrets."""
         t = self.log.tasks[task_id]
-        if t.status != "RUNNING":
-            return False
+        if t.status != "RUNNING" or self.one_command(task_id):
+            return False                           # one command takes a moment, and no model hears
         ref, value = self._ref(self.vault(task_id).mask(words))
         self.log.append(task_id, (E.WORDS_ADDED, None, T.WordsAdded(words_ref=ref["$ref"])),
                         values=[value])
@@ -138,6 +139,11 @@ class Core:
         if task_id in self.webs:
             self.webs[task_id].request = self.asked(task_id)
         return True
+
+    def one_command(self, task_id: str) -> bool:
+        """Is the whole task one command about what is in front, such as "scroll down"?"""
+        made = quick.steps(self.asked(task_id), list(quick.DESKTOP))
+        return bool(made) and made[0]["action"].startswith("command.")
 
     def added(self, task_id: str) -> list[str]:
         refs = self.log.tasks[task_id].words
@@ -660,15 +666,15 @@ class Core:
             screens.add(app, now), self.vault(op.task_id)), "app")
         return screens.shown[app]
 
-    def _desktop_apps(self) -> list[str]:
+    def desktop_apps(self) -> list[str]:
         return [a for r in self.registry.routes("desktop").values() for a in r["detail"]["apps"]]
 
     def _right_names(self, tool: Tool | None, args: dict[str, Any]) -> dict[str, Any] | None:
         """For an application that is not registered: the names that are. The model may then choose
         one of them. Code never does, however close the names are."""
-        if tool is None or tool.worker != "desktop" or args.get("app") in self._desktop_apps():
+        if tool is None or tool.worker != "desktop" or args.get("app") in self.desktop_apps():
             return None
-        return {"no_such_app": True, "apps_you_may_open": self._desktop_apps()}
+        return {"no_such_app": True, "apps_you_may_open": self.desktop_apps()}
 
     def _picture(self, op: Operation, tool: Tool, app: str, now: dict[str, Any],
                  mark: list[int] | None) -> None:
@@ -920,13 +926,17 @@ class Core:
     def context(self, task_id: str) -> dict[str, Any]:
         """The task and the tools, for a planner. Secrets in the request are already hidden."""
         t = self.log.tasks[task_id]
+        own = {x["action"] for x in quick.steps(self._web(task_id).request, self.desktop_apps())
+               or ()}
         return {"request": json.loads(self.log.value(t.request_ref) or '""'),
                 "taught": self.learning.for_task(task_id),
                 "now": self.clock().astimezone().strftime("%A %Y-%m-%d %H:%M, UTC%:z"),
                 "folders": list(self.cfg.folders),
-                "desktop_apps": self._desktop_apps(),
+                "open_only": self._open_only(t),
+                "desktop_apps": self.desktop_apps(),
                 "tools": [x.describe() for x in self.tools.tools.values()
-                          if not (x.name.startswith("mcp.")       # not before the user allows it
+                          if (x.name in own or not x.name.startswith("command."))
+                          and not (x.name.startswith("mcp.")       # not before the user allows it
                                   and (self.mcp is None or self.mcp.blocked(x.name)))
                           and self.registry.identity(x.app_id) is not None]}
 
@@ -947,6 +957,23 @@ class Core:
         return [o for o in ops if o not in desk[:-1]
                 or o.state in (State.VERIFIED, State.UNCERTAIN) and o.effect_kind != "READ"
                 or o.state is State.DENIED and o.needs_person], False       # the person said no
+
+    def _open_only(self, t: TaskState) -> str | None:
+        """The application, if the person asked for nothing but opening it."""
+        return None if t.words else quick.opens(
+            json.loads(self.log.value(t.request_ref) or '""'), self.desktop_apps())
+
+    def _opened(self, t: TaskState) -> bool:
+        """Then the proven window is the whole result, and there is no text to check. The person's
+        own sentence decides this, never the agent."""
+        app = self._open_only(t)
+        desk = [o for o in t.operations.values() if o.tool.startswith("desktop.")]
+        try:
+            return app is not None and desk[-1].tool == "desktop.open" \
+                and desk[-1].state is State.VERIFIED \
+                and self.proposal(desk[-1]).arguments["app"] == app
+        except Exception:                         # the proposal can no longer be read
+            return False
 
     def _done_later(self, op: Operation, t: TaskState) -> bool:
         """An update that was stopped because of an old version number, and never sent. Did a later
@@ -978,7 +1005,7 @@ class Core:
         latest: dict[str, Operation] = {}
         steps, unchecked = self._settle_screens(list(t.operations.values()), "desktop")
         steps, web_unchecked = self._settle_screens(steps, "web")
-        unchecked = unchecked or web_unchecked
+        unchecked = unchecked and not self._opened(t) or web_unchecked
         for op in steps:
             key = op.effect_key
             if op.effect_kind == "READ":          # a later read of the same thing replaces it

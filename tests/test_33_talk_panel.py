@@ -13,6 +13,7 @@ import time
 from pathlib import Path
 
 import pytest
+from deskpilot.core.talk import SAY
 from test_19_panel import DESKTOP, browser_tool, desk, pytestmark, screen  # noqa: F401
 
 NODE = shutil.which("node")
@@ -23,11 +24,12 @@ NODE = shutil.which("node")
 def find(js):
     """`js` uses say(ms, loud) and gives back `out`: when things happened, and how long a piece is."""
     code = """import { Finder } from %s;
-      const f = new Finder(), out = []; let at = 0;
+      const f = new Finder(), out = [], pauses = []; let at = 0;
       const say = (ms, loud) => { for (let i = 0; i < ms / 20; i++) {
         const r = f.hear(new Float32Array(320).map((_, k) => loud * (k %% 2 ? 1 : -1)));
         at += 20;
-        if (r) out.push([r.kind, at, r.sound ? r.sound.length / 16 : 0]); } };
+        if (r) (r.kind === "pause" ? pauses : out).push(
+          [r.kind, at, r.sound ? r.sound.length / 16 : 0, r.same]); } };
       %s; console.log(JSON.stringify(out));""" % (
         json.dumps((DESKTOP / "src" / "finder.ts").as_uri()), js)
     r = subprocess.run([NODE, "--no-warnings", "--experimental-strip-types", "--input-type=module",
@@ -37,7 +39,7 @@ def find(js):
 
 
 def test_speech_is_found_with_a_little_before_and_after():
-    (a, begun, _), (b, ended, ms) = find("say(2000, .001); say(1000, .1); say(2000, .001)")
+    (a, begun, _, _), (b, ended, ms, _) = find("say(2000, .001); say(1000, .1); say(2000, .001)")
     assert (a, b) == ("begin", "end")
     assert begun == 2100 and ended == 3700
     assert ms == 300 + 1000 + 700
@@ -46,6 +48,20 @@ def test_speech_is_found_with_a_little_before_and_after():
 def test_a_pause_inside_a_sentence_does_not_end_it():
     got = find("say(500, .001); say(600, .1); say(500, .001); say(600, .1); say(900, .001)")
     assert [x[0] for x in got] == ["begin", "end"]
+
+
+def test_a_pause_is_told_once_and_known_at_the_end():
+    got = find("say(500, .001); say(600, .1); say(500, .001); say(600, .1); say(900, .001); "
+               "out.push(...pauses)")
+    assert got[1][0] == "end" and got[1][3] is True       # the last pause had all the words
+    assert [x[:2] for x in got[2:]] == [["pause", 1340], ["pause", 2440]]
+    assert find("say(500, .001); say(600, .1); say(300, .001); say(100, .1); say(900, .001); "
+                "out.push(...pauses)")[2:][0][1] == 1340
+    # cut because it is too long: the last words are not in any pause
+    assert find("say(500, .001); say(600, .1); say(300, .001); say(29000, .1)")[1][3] is False
+    assert find("say(500, .001); say(140, .5); say(2000, .001); out.push(...pauses)")[-1][0] == "drop"
+    assert find("say(500, .001); say(13000, .1); say(300, .001); out = pauses".replace(
+        "out = pauses", "out.length = 0; out.push(...pauses)")) == []
 
 
 def test_a_click_is_nothing_and_a_knock_is_dropped():
@@ -117,6 +133,18 @@ def pretend(p):
             state["lines"].append({"who": "YOU", "text": r["text"]})
         return r
 
+    def heard_all(pcm, more, same=None):
+        if same is None:
+            return heard(pcm, more)
+        note("same", id=same)
+        return heard("", False)
+
+    def pause(pcm):
+        """Nothing, unless the test says what counts already."""
+        r = take("pauses", {"refused": "SPEECH_PROGRAM_FAILED"})
+        note("pause", seconds=len(base64.b64decode(pcm)) / 32000, **r)
+        return r
+
     def following():
         x = take("says", None)
         if x:
@@ -133,7 +161,7 @@ def pretend(p):
 
     p.shell_calls = lambda: {
         **calls(), "talk.on": lambda: switch(True), "talk.off": lambda: switch(False),
-        "talk.heard": heard, "talk.next": following, "talk.go": lambda id: note("go", id=id)}
+        "talk.heard": heard_all, "talk.pause": pause, "talk.next": following, "talk.go": lambda id: note("go", id=id) or take("busy", None)}
     p.view = lambda: {**view(), "talk": {"on": state["on"], "waiting": waiting(),
                                          "lines": state["lines"][-6:]}}
 
@@ -228,7 +256,7 @@ def test_the_real_way_to_the_microphone(desk):  # noqa: F811
     d.until(lambda: t.live() == 1)
     assert d.page.evaluate("asked[0].audio.echoCancellation") is True
     assert d.page.get_by_role("button", name="Speak").is_disabled()          # one at a time
-    assert d.page.evaluate(ask.replace("m.getTracks", "m.getTracks")) == "NotAllowedError"
+    d.until(lambda: d.page.evaluate(ask) == "NotAllowedError")               # closed right after
     d.page.get_by_role("button", name="End the talk").click()
     d.until(lambda: t.live() == 0)
     d.until(lambda: t.log("off"))
@@ -348,6 +376,47 @@ def test_a_spoken_stop_is_the_real_stop(talk):
     t.d.quit()
 
 
+def test_a_simple_command_and_a_stop_count_at_the_first_pause(talk):
+    t = talk()
+    t.put("pauses", [{"id": "p1", "started": True}])
+    t.put("answers", [{"text": "open notepad"}])
+    t.start()
+    t.say(0.5)
+    at = t.count("pause", 1)[0][0]
+    t.d.until(lambda: t.page.evaluate("innerHeight") == 72)       # out of the way at once
+    t.count("heard", 1)
+    (same_at, _, same), = t.log("same")                   # not recognised a second time
+    assert same["id"] == "p1" and same_at - at > 0.3
+
+    t.put("pauses", [{"refused": "NOTHING_HEARD"}])       # a noise is a noise at the end too
+    t.say(0.5)
+    t.count("pause", 2)
+    time.sleep(1)
+    assert len(t.log("heard")) == 1
+
+    t.put("pauses", [{"id": "p3", "stop": True}])
+    t.page.evaluate("voice(.3)")
+    time.sleep(0.5)
+    t.page.evaluate("voice(0)")
+    t.count("pause", 3)
+    t.d.until(lambda: t.live() == 0)                      # stopped, so the talk is over
+    t.d.until(lambda: t.log("off"))
+    t.d.open()
+    t.d.quit()
+
+
+def test_what_starts_waits_for_the_simple_beginning_of_the_sentence(talk):
+    t = talk()
+    t.put("busy", [{"refused": "BUSY"}, {"refused": "BUSY"}])
+    t.put("says", [{"id": "a", "text": "You want: more.", "seconds": 0.3, "starts": True}])
+    t.start()
+    assert [x[2]["id"] for x in t.count("go", 3)] == ["a", "a", "a"]
+    time.sleep(0.6)
+    assert len(t.log("go")) == 3
+    t.d.open()
+    t.d.quit()
+
+
 def test_what_is_missing_is_said_and_the_microphone_stays_off(talk):
     t = talk()
     t.put("refuse", [{"refused": "NO_VOICE_MODEL"}, {"refused": "NO_SPEECH_MODEL"}])
@@ -397,6 +466,8 @@ def only_the_models(p):
     (speech / "rasa" / "tokens.txt").write_text("x")
 
     def call(kind, req, timeout):
+        if kind == "read-voice" and req.get("load"):
+            return {"outcome": "RESPONDED", "detail_code": "OK", "body": None}
         if kind == "read-voice":
             assert req["live"] is True
             sizes.append(len(req["pcm"]))
@@ -425,8 +496,9 @@ def test_a_spoken_wish_is_corrected_done_and_answered_aloud(desk):  # noqa: F811
         says("finish", "నేను సిద్ధంగా ఉన్నాను.")])
     t = Talking(d)
     t.put("words", ["నోట్‌ప్యాడ్ తెరువు", "", "కాదు, నువ్వు సిద్ధమా"])
+    ready = [SAY[x][y] for x in SAY for y in ("hello", "ok", "done")]        # made beforehand
     spoken = lambda: [json.loads(x) for x in (  # noqa: E731
-        d.e.data / "spoken").read_text("utf-8").splitlines()] \
+        d.e.data / "spoken").read_text("utf-8").splitlines() if json.loads(x)[1] not in ready] \
         if (d.e.data / "spoken").exists() else []
     t.start()
     t.say()

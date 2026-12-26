@@ -40,7 +40,8 @@ class Desk:
         p.agent_config = {"provider": "brain", "model": "m"} if model else {}
         p.servers, p.leaning, p.lock = {}, set(), threading.Lock()
         p.talk = Talk(p)
-        p.start_agent = lambda task, steps=None, plan=False: setattr(self, "begun", (steps, plan))
+        p.start_agent = lambda task, steps=None, plan=False, quick=None: setattr(
+            self, "begun", (steps, plan))          # exact commands: see test_33_fewer_questions.py
 
     def go(self, started, think=never, approve=True, agree=True):
         """What agent_host/main.py does."""
@@ -160,6 +161,23 @@ def test_the_second_time_no_model_is_asked(env):
     assert run(env, body, fake) == [
         "COMPLETE", True, False, False, [done, done], True, None, [],
         [[1, 1, ["notes.txt", "Milk"]]], "Milk\nMilk\nRice", "list.txt"]
+
+
+def test_a_check_that_came_too_early_is_left_out(env):
+    fake = FakeDesktop(files=True)
+
+    def body(d, e):
+        check = ("check", {"app": "notepad", "shows": ["Milk"]})
+        r = d.ask(NOTE, does(("open", {"app": "notepad", "path": str(e.docs / "notes.txt")}),
+                             ("type", {"app": "notepad", "element": "Text Editor", "text": "Milk",
+                                       "new_line": True}), check, ("look", {"app": "notepad"}),
+                             ("press", {"app": "notepad", "keys": ["Ctrl+S"]}), check))
+        steps = [x["tool"] for x in d.core.learning.all()[0]["steps"]]
+        again = d.ask(NOTE)
+        return [x for _, x in r["states"]], r["outcome"], steps, again["outcome"], again["calls"]
+    assert run(env, body, fake) == [
+        ["VERIFIED", "VERIFIED", "FAILED", "VERIFIED", "VERIFIED", "VERIFIED"], "COMPLETE",
+        ["desktop.open", "desktop.type", "desktop.press", "desktop.check"], "COMPLETE", 0]
 
 
 @pytest.mark.parametrize("other", [

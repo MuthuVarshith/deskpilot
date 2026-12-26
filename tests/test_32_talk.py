@@ -42,6 +42,8 @@ def test_long_answers_are_cut_between_sentences_and_nothing_is_lost():
 def speech(real, said):
     """In place of both speech models. The sound is the text itself."""
     def call(kind, req, timeout):
+        if kind == "read-voice" and req.get("load"):
+            return {"outcome": "RESPONDED", "detail_code": "OK", "body": None}
         if kind == "read-voice":
             text = base64.b64decode(req["pcm"]).decode()
             if not text or req["more"]:
@@ -72,6 +74,9 @@ class Panel:
     def hear(self, text):
         return self.p.talk.heard(base64.b64encode(text.encode()).decode(), False)
 
+    def pause(self, text):
+        return self.p.talk.pause(base64.b64encode(text.encode()).decode())
+
     def listen(self):
         """Everything it says now, and the id that may start something."""
         out, starts = [], None
@@ -92,10 +97,12 @@ def small(core, e):
     p.agent_config, p.lock, p.films, p.servers = {"model": "m"}, threading.Lock(), {}, {}
     p.begun, p.leaning = [], set()
     p.start_agent = lambda task_id, steps=None, plan=False: p.begun.append(core.asked(task_id))
+    p.simple = lambda text: text in ("open chrome", "నోట్‌ప్యాడ్")
     p.talk = Talk(p)
     core.complete(e.task, True)
     panel = Panel(p)
     assert p.talk.switch_on() == {}
+    assert panel.listen() == ("Hello, I am listening.", None)
     return p, panel
 
 
@@ -144,6 +151,101 @@ def test_nothing_starts_unheard_doubtful_late_or_when_the_talk_is_off(env):
     assert unheard == after == late == no and starts is None and begun == []
     assert off == [no, {"refused": "TALK_IS_OFF"}, None, {"on": False, "waiting": 0, "lines": []}]
     assert "say it again" in doubt and on == {"refused": "NO_VOICE_MODEL"}
+
+
+def test_a_simple_command_starts_at_a_pause_and_once(env):
+    def body(core, e):
+        p, x = small(core, e)
+        out = {"other": [x.pause("write hello"), x.pause("?open chrome"), len(p.begun)]}
+        r = x.pause("open chrome")
+        out["first"] = [r.pop("started"), list(p.begun), p.view()["task"]["status"]]
+        out["wrong"] = p.talk.heard("", False, "another")
+        out["end"] = p.talk.heard("", False, r["id"])
+        out["used"] = p.talk.heard("", False, r["id"])
+        out["okay"] = x.listen()
+        core.complete(p.current, True)
+        p.talk.ended(p.current, "COMPLETE", False, "")
+        out["done"] = x.listen()
+        # without a pause it starts at the end of the sentence
+        out["whole"] = [x.hear("open chrome"), len(p.begun), x.listen()]
+        out["busy"] = x.pause("open chrome")
+        out["knows"] = p.view()["talk"]["lines"]
+        core.complete(p.current, True)
+        out["stop"] = x.pause("stop")
+        return out
+    r = env().run(body)
+    assert "started" not in r["other"][0] and "started" not in r["other"][1] and not r["other"][2]
+    assert r["first"] == [True, ["open chrome"], "RUNNING"]
+    assert r["wrong"] == r["used"] == {"refused": "OLD_PAUSE"}
+    assert r["end"] == {"text": "open chrome", "doubtful": False}
+    assert r["okay"] == ["Okay.", None] or r["okay"] == ("Okay.", None)
+    assert r["done"][0] == "Done."
+    assert r["whole"][0]["started"] is True and r["whole"][1] == 2 and r["whole"][2][0] == "Okay."
+    assert "started" not in r["busy"] and "stop" not in r["stop"]
+    assert [x["text"] for x in r["knows"]] == ["open chrome", "Okay.", "Done.", "open chrome", "Okay."]
+
+
+def test_a_sentence_that_goes_on_is_a_wish_of_its_own(env):
+    def body(core, e):
+        p, x = small(core, e)
+        x.pause("open chrome")
+        x.hear("open chrome and search for buses")
+        text, id = x.listen()
+        early = p.talk.go(id)
+        words = core.asked(p.current)
+        core.complete(p.current, True)
+        p.talk.ended(p.current, "COMPLETE", False, "")
+        ran = p.talk.go(id)
+        core.complete(p.current, True)
+        x.pause("open chrome")
+        stop = x.hear("stop")
+        return text, early, words, ran, p.begun, p.talk.knows[p.current] if p.current in \
+            p.talk.knows else None, stop
+    text, early, words, ran, begun, _, stop = env().run(body)
+    assert text == "You said: open chrome and search for buses. I am starting."
+    assert early == {"refused": "BUSY"} and words == "open chrome"         # not added to it
+    assert ran == {} and begun[:2] == ["open chrome", "open chrome and search for buses"]
+    assert stop["stop"] is True
+
+
+def test_a_second_command_waits_for_the_first(env):
+    def body(core, e):
+        p, x = small(core, e)
+        x.hear("open chrome")
+        x.hear("open chrome")
+        p.view()
+        n = len(p.begun)
+        words = core.asked(p.current)
+        core.complete(p.current, True)
+        p.view()
+        after = len(p.begun)
+        p.talk.short[p.current] -= 60              # by now a model may work on it
+        x.hear("open chrome")
+        return n, words, after, len(p.begun), x.listen()[0]
+    n, words, after, last, said = env().run(body)
+    assert (n, words, after, last) == (1, "open chrome", 2, 2) and "too late" in said
+
+
+def test_only_what_opens_scrolls_or_moves_a_window_needs_no_read_back(env):
+    def body(core, e):
+        p, _ = small(core, e)
+        core.desktop_apps = lambda: ["notepad", "calculator"]
+        return [Program.simple(p, x) for x in (
+            "open notepad", "scroll down", "क्रोम खोलो", "మినిమైజ్", "open youtube", "new tab",
+            'open notepad and write "hello"', "what is 12 + 7", "open notepad and", "delete it")]
+    r = env().run(body)
+    assert r == [True, True, True, False, True, True, False, False, False, False]
+
+
+def test_a_stop_counts_at_a_pause_and_a_voice_that_is_off_hears_nothing(env):
+    def body(core, e):
+        p, x = small(core, e)
+        x.pause("open chrome")
+        r = x.pause("stop")
+        p.talk.switch_off()
+        return r, x.pause("open chrome"), len(p.begun), p.talk.so_far
+    r, off, n, kept = env().run(body)
+    assert r["stop"] is True and off == {"refused": "TALK_IS_OFF"} and n == 1 and kept is None
 
 
 def test_a_sentence_made_while_the_person_speaks_is_never_played(env):
@@ -335,8 +437,24 @@ def test_only_the_evidence_claims_success(env, done, gave_up, want, never):
         p.finished(e.task, gave_up, "Asha is in the list.")
         return about, x.listen()[0]
     about, said = env().run(body)
-    assert about == {"talk": True, "earlier": []} and said == want
+    assert about == {"talk": True, "language": "English", "earlier": []} and said == want
     assert never is None or never not in said
+
+
+@pytest.mark.parametrize(("answer", "want"), [
+    ("Notepad is open and contains the Telugu word నమస్కారం as requested.", "అయింది. Notepad is"),
+    ("Notepad లో Hello అని రాశాను.", "Notepad లో Hello")])
+def test_an_answer_in_another_language_follows_a_word_in_the_spoken_one(env, answer, want):
+    def body(core, e):
+        p, x = small(core, e)
+        x.say("ఆశాను చేర్చు")
+        p.current = e.task = core.create_task("Add asha@shop.example")
+        about = p.talk.about(e.task)["language"]
+        assert core.propose(e.customer()).state == "VERIFIED"
+        p.finished(e.task, False, answer)
+        return about, x.listen()[0]
+    about, said = env().run(body)
+    assert about == "Telugu" and said.startswith(want)
 
 
 def test_a_wrong_claim_is_replaced(env):
@@ -402,6 +520,7 @@ def test_a_whole_talk_with_the_real_agent_process(env):
                 time.sleep(0.5)
                 with p.lock:
                     seen.append(p.talk.switch_on())
+                seen.append(x.listen()[0])
                 for wish in ("write hello", "which file was that"):
                     _, id = x.say(wish)
                     with p.lock:
@@ -421,7 +540,7 @@ def test_a_whole_talk_with_the_real_agent_process(env):
     _, wait = launch.start(data, core_main)
     assert wait() == 0
     with open(out) as f:
-        assert json.load(f) == [{}, {}, "I wrote hello.", {},
+        assert json.load(f) == [{}, "Hello, I am listening.", {}, "I wrote hello.", {},
                                 "Only an answer: The file is out.txt."]
     assert (e.docs / "out.txt").read_text() == "hello"
     with open(out + ".sent") as f:

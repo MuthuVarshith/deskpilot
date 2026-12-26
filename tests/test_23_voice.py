@@ -53,6 +53,18 @@ def test_what_cannot_be_heard_is_said_so(ear, pcm, why):
     assert ear.ask(pcm)["detail_code"] == why and not ear.heard and not ear.sound
 
 
+def test_the_model_is_loaded_before_the_first_words(ear, tmp_path):
+    loads = []
+    ear.load = lambda folder: loads.append(folder) or (lambda sound: "hello")
+    ear.sound += b"xx"                             # the first part of a longer sentence
+    assert ear.hear({"load": True, "folder": str(tmp_path)})["outcome"] == "RESPONDED"
+    assert loads == [tmp_path] and ear.sound == b"xx" and not ear.heard
+    ear.sound.clear()
+    assert ear.ask(tone(1))["body"]["text"] == "hello" and len(loads) == 1
+    ear.program, ear.load = None, lambda folder: 1 / 0
+    assert ear.hear({"load": True, "folder": "x"})["detail_code"] == "SPEECH_PROGRAM_FAILED"
+
+
 def test_bad_sound_and_a_missing_model(ear, tmp_path):
     assert ear.hear({"pcm": "%%", "folder": "x"})["detail_code"] == "BAD_SOUND"
     assert ear.ask(tone(1), folder=tmp_path / "none")["detail_code"] == "NO_SPEECH_MODEL"
