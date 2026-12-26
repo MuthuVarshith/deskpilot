@@ -332,6 +332,22 @@ def test_a_seat_through_the_core(env, chrome):  # noqa: F811
     assert (seat["seat"], seat["note"]) == ("12A", "window")
 
 
+def test_a_click_into_a_field_is_proven_by_the_cursor(env, chrome):  # noqa: F811
+    e = env("M3", bus={})
+    browser = chrome.browser
+
+    def body(core, e):
+        web.register(core.registry, {"browser": browser, "local_sites": ["127.0.0.1"]})
+        t = Tab(core, "Book a bus")
+        t("open", url=f"{e.base}/bus/home")
+        out = [t.click("Travel date"), t.click("Travel date"), t.click("Offer code"),
+               t("type", element=t.n("Travel date"), text="2027-01-15")]
+        return [(r["state"], r["detail"]) for r in out]
+    assert e.run(body) == [
+        ["VERIFIED", ""], ["CANCELLED", "CHANGED:CURSOR_IS_THERE_USE_WEB_TYPE"],
+        ["VERIFIED", ""], ["VERIFIED", ""]]
+
+
 # -- the rules -----------------------------------------------------------------------------
 
 def framed(e, *origins, loader="A", n=7):

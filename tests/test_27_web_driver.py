@@ -125,11 +125,11 @@ def test_a_whole_booking_up_to_the_review_page(site):
     assert (field["kind"], field["length"]) == ("CODE", 0)
     s.well("code", field, code=code)
     field = s.find("Code sent")
-    assert (field["value"], field["length"], field["state"]) == ("", 6, ["filled"])
+    assert (field["value"], field["length"], field["state"]) == ("", 6, ["focused", "filled"])
     s.well("click", "Verify")
     assert s.truth("CODE_TRIED")[0]["ok"]
     s.well("click", "not a robot")                   # the test stands for the person here
-    assert s.find("not a robot")["state"] == ["checked"]
+    assert "checked" in s.find("not a robot")["state"]
     s.well("click", "Go on")
     s.well("type", "Passenger name", text="Asha रेड्डी", replace=False)
     s.well("type", "Age", text="34", replace=False)
