@@ -9,7 +9,7 @@ export type Approval = {
 };
 export type Saved = {
   saved_id: string; name: string; request: string; inputs: string[]; steps: number;
-  needs_model: boolean;
+  needs_model: boolean; by_itself: boolean;
 };
 export type ToolServer = {
   server: string; problem: string;
@@ -27,9 +27,12 @@ export type View = {
   tool_servers: number;
   waiting: Approval[];
   task: { task_id: string; status: string; request: string; steps: Step[]; saved_id: string | null;
-    film?: string | null; declined: boolean; your_turn: "PAYMENT" | null } | null;
+    film?: string | null; declined: boolean; your_turn: "PAYMENT" | null;
+    repeats: boolean;                             // steps that DeskPilot found itself
+    kept: Saved | null } | null;                  // what was saved by itself after this task
   question: { task_id: string; kind: "PLAN" | "STUCK"; lines: string[] } | null;
   saved: Saved[];
+  saves_by_itself: boolean;
   planned: Planned[];
   lessons: { lesson_id: string; saved_id: string | null; lesson: string }[];
 };
@@ -42,6 +45,7 @@ export type Bridge = {
   save(taskId: string, name: string): Promise<Answer>;
   runSaved(savedId: string, values: string[], film: boolean): Promise<Answer>;
   forget(savedId: string): Promise<unknown>;
+  saveByItself(on: boolean): Promise<unknown>;    // the switch, also for using them again
   goOn(taskId: string, kind: string, yes: boolean): Promise<unknown>;
   teach(lesson: string, taskId: string | null): Promise<Answer>;
   unteach(lessonId: string): Promise<unknown>;

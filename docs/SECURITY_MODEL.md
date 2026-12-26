@@ -239,6 +239,16 @@ Owner of these rules. Code: `core/broker/desktop.py` and `workers/desktop.py`.
 - Windows Explorer starts the programs, so they belong to the user. They stay open after Stop, with whatever was typed.
 - The ring with the label "DeskPilot" lets clicks through and never takes the keyboard.
 
+### Steps that are saved by themselves
+
+Since 26 December 2026 DeskPilot saves the steps of a finished task by itself, and uses them again for the same request (SYSTEM_ARCHITECTURE.md, section 6). For privacy and safety this means:
+
+- **Only DeskPilot's own steps.** Nothing that the user does with mouse or keyboard is recorded, and no picture is taken.
+- **What is kept:** the request, the text that DeskPilot typed, and the names of the buttons and fields it used, in the database on this computer. A task with a secret in its request or its steps is not saved by itself. Personal data that is not a secret, such as a name, is kept until the user presses Forget.
+- **No permission is kept.** Each repeated step passes the gateway again, and a risky one is asked about each time.
+- **A page or a file cannot start it.** Only a request from the user, or a plan they agreed to, is compared with the saved tasks.
+- **The user can switch it off,** and only the panel can reach the switch.
+
 ## 9. Recording a run
 
 Owner of these rules. Code: `workers/film.py`, `to_cover` in `core/broker/desktop.py`, `_picture` in `core/broker/engine.py`.

@@ -16,6 +16,7 @@
 | Smaller panel | Built: one line for a task, then the current step and Stop. Tested on Linux |
 | Voice in four languages | Built, on the computer only, see VOICE.md. NOT TESTED with a person's own voice or a real microphone |
 | Saved tasks, corrections, plan first, recording | Built. Notepad and Calculator tasks were repeated on Windows without a model |
+| Finished tasks saved by themselves and used again | Built. Tested on Linux with an invented desktop and invented models, also through the real panel. NOT TESTED on Windows and with a real model |
 | One outside tool (MCP) | Built for programs on this computer, see MCP_TRUST_MODEL.md. Tested with a small test server only |
 | Installer | Built with all parts inside, and tried again on 26 December 2026 on Windows Server 2025, see INSTALLER.md. Not signed. NOT TESTED on a normal laptop |
 | Success score | SCORE.md, made from the result files |

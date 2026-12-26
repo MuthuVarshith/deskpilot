@@ -199,7 +199,7 @@ class Planner:
         reminders = 2
         for _ in range(self.max_steps):
             answer = self.next()
-            if answer is None:                     # the person did not want the model to go on
+            if answer is None:                     # no model may go on
                 self.why = "SAVED_STEPS_" + self.replay.why
                 return self.finish(True)
             if "action" not in answer:
@@ -237,7 +237,13 @@ class Planner:
         return self.finish(True)
 
     def planned(self) -> bool:
-        """The plan is shown, never carried out as such: each step is still proposed alone."""
+        """The plan is shown, never carried out as such: each step is still proposed alone. Saved
+        steps are their own plan, and no model is asked for one."""
+        if self.replay and not self.replay.steps[0]["model"]:
+            if self.agree(self.replay.plan()):
+                return True
+            self.why = "PLAN_NOT_WANTED"
+            return False
         for _ in range(2):
             a = self.ask([*self.start, {"role": "user", "text": PLAN}]).get("action") or {}
             if a.get("action") == "give_up":

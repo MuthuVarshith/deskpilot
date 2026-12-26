@@ -621,7 +621,9 @@ def field_back(a: Any, ctx: Context, oid, reader: Reader, body) -> Finding:
         right = x["length"] == len(said) if a.replace else False
     else:
         right = tidy(have) == tidy(want)
-    return Finding(True, [{key: said if right else have}], authoritative=False,
+    # The same text can stand there from before. That is no proof that it was added now.
+    return Finding(True, [{key: said if right else have if have != said else None}],
+                   authoritative=False,
                    detail="" if right else "NOTHING_CHANGED" if have == old else "OTHER_TEXT")
 
 

@@ -1,10 +1,12 @@
 """Repeats the steps of a saved task without a model. Every step is an ordinary proposal.
 
 It goes on only while each step is proven and the screen offers exactly the element that was used
-before. Otherwise it ends, and the person decides whether the model may go on.
+before. Otherwise it ends. Then the core says whether a model goes on: the person is asked if they
+pressed Run on a saved task, and not if they only asked for the task.
 """
 
 import json
+import re
 from typing import Any
 
 from ..core.learning.place import found, place
@@ -17,10 +19,41 @@ def as_keys(line: str) -> list[str]:
     return [k for i, part in enumerate(line.split("\t")) for k in ([part] if i % 2 else part) if k]
 
 
+def in_words(s: dict[str, Any]) -> str:
+    """One step for a person, made from the tool and its arguments."""
+    a, name = s["arguments"], s["tool"].split(".")[-1]
+    if name == "open" and "app" in a:
+        file = re.split(r"[\\/]", a["path"])[-1] if a.get("path") else ""
+        return f"Open {a['app'].capitalize()}" + (f" with {file}" if file else "")
+    if name == "type":
+        return f"Write “{a['text']}”"
+    if name == "press":
+        return "Press " + " ".join(as_keys(a["keys"]))
+    if name == "click":
+        return f"Click “{s['place']['name'] or 'a button without a name'}”"
+    if name == "check":
+        return "Check that this is shown: " + ", ".join(a["shows"])
+    values = ", ".join(str(v) for v in a.values() if isinstance(v, str | int | float)
+                       and not isinstance(v, bool) and v != "")
+    return name.replace("_", " ").capitalize() + (f": {values}" if values else "")
+
+
 class Replay:
     def __init__(self, steps: list[dict[str, Any]]) -> None:
         self.steps, self.at = steps, 0
         self.why = ""                              # set once: why it cannot go on
+
+    def plan(self, most: int = 10) -> list[str]:
+        """What the person is shown before it starts."""
+        out = []
+        for s in self.steps:
+            if s["model"]:
+                out.append("The AI model decides what comes next")
+                break
+            line = " ".join(in_words(s).split())
+            out.append(line if len(line) <= 120 else line[:119] + "…")
+        return out if len(out) <= most else [
+            *out[:most - 1], f"And {len(out) - most + 1} more steps"]
 
     def next(self, done: list[tuple[str, dict[str, Any]]]) -> dict[str, Any] | None:
         """The next action, or None with the reason in `why`."""

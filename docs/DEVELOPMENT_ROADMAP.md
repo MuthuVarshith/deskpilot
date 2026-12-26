@@ -51,11 +51,13 @@ Quick tests run on every change. The slow Windows runs are for larger steps (put
 | Part | In the first whole version | Left for the rounds |
 | --- | --- | --- |
 | Voice | Microphone button, four languages, text shown before it starts | Spoken answers, noise, accuracy |
-| Learning | Save a proven task and run it again with new inputs; keep a typed or spoken correction for the next run | Watching the user do a step in one window |
+| Learning | Save a proven task (since 26 December 2026 by itself) and run it again with new inputs; keep a typed or spoken correction for the next run | Watching the user do a step in one window |
 | Tool connections | One MCP server that the user adds, under MCP_TRUST_MODEL.md | More servers, sign-in |
 | Installer | One file for the user's own account, not signed | Signing, updates, size |
 
 **State, 26 December 2026:** all of these are built and joined, and one test ran through them on Windows, see PROGRESS.md.
+
+**Saved by itself, decided by Varshith Muthu on 26 December 2026:** the model does every new task first, all finished tasks are saved automatically, and a repeat uses the saved steps. This replaces "save only what the user chooses to save". Rules: SYSTEM_ARCHITECTURE.md, section 6.
 
 Varshith Muthu approved the first whole version on 26 December 2026 and chose websites as the next round. Order of the rounds; from the second on it is a proposal:
 

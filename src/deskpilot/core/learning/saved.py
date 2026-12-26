@@ -1,12 +1,15 @@
-"""Tasks the person saved, and what they taught. Rules: docs/SYSTEM_ARCHITECTURE.md, section 6.
+"""Tasks that can be repeated, and what the person taught. Rules: docs/SYSTEM_ARCHITECTURE.md,
+section 6.
 
 A saved task is a list of proposals with slots for the person's own words. It holds no approval,
-no permission and no result: running it sends every step through the gateway again. Nothing is
-saved unless the person asks for it.
+no permission and no result: running it sends every step through the gateway again. A task that a
+model finished, with every action proven, is saved by itself unless the person switched that off.
+Only DeskPilot's own steps are kept, never what the person did.
 """
 
 import json
 import re
+import unicodedata
 import uuid
 from typing import Any
 
@@ -24,6 +27,14 @@ WORD = re.compile(r"[^\s,;\"“”„«»‘’]+")
 OWN = ("app", "screen", "element")                 # never the person's words to be compared
 NUMBER = re.compile(r"\d|^(zero|one|two|three|four|five|six|seven|eight|nine)$", re.I)
 MAX_SAVED, MAX_LESSONS, MAX_LESSON = 100, 30, 300
+VERSIONS = 5                                       # older ones are dropped
+VALUE, EDGES = re.compile(r"[\d.@/\\]"), ".!?:()[]"
+LETTERS = re.compile(r"[\w\u0300-\u036f\u0900-\u0dff\u200c\u200d]+")
+# What to do depends on what is there, which saved steps cannot know. The list is not complete.
+CONDITION = re.compile(
+    r"\b(if|unless|whether|otherwise|else|depend(s|ing)|until|while|as long as|in case|each|every|"
+    r"all|any|only)\b|अगर|यदि|वरना|नहीं तो|जब तक|प्रत्येक|सभी|(?<!\S)हर(?!\S)|ఒకవేళ|ంటే|"
+    r"లేకపోతే|ప్రతి|అన్ని|ಒಂದು ವೇಳೆ|ದರೆ|ಪ್ರತಿ|ಎಲ್ಲಾ", re.I)
 
 
 class NotSaved(Exception):
@@ -36,8 +47,8 @@ def words(request: str) -> list[str]:
     """Quoted text, and words that look like a value: with a digit, a dot, a slash or an @."""
     out = [next(g for g in m.groups() if g) for m in QUOTED.finditer(request)]
     for w in WORD.findall(QUOTED.sub(" ", request)):
-        w = w.strip(".!?:()[]")
-        if re.search(r"[\d.@/\\]", w):
+        w = w.strip(EDGES)
+        if VALUE.search(w):
             out.append(w)
     return out
 
@@ -193,11 +204,123 @@ def flat_(v: Any):
             yield x
 
 
+# -- is it the same request? --------------------------------------------------------------------
+
+def depends(request: str) -> bool:
+    """Does the request, outside quotes, say that the steps depend on something?"""
+    return CONDITION.search(QUOTED.sub(" ", request)) is not None
+
+
+def one_form(request: str) -> str:
+    return unicodedata.normalize("NFC", request).strip().rstrip(".!?।").rstrip()
+
+
+def places(line: str) -> tuple[set[tuple[int, int]], set[tuple[int, int]]]:
+    """Where quoted text stands, and where words that look like a value do. See `words`."""
+    quoted = {m.span(m.lastindex) for m in QUOTED.finditer(line)}
+    loose = set()
+    for m in WORD.finditer(QUOTED.sub(lambda q: " " * len(q[0]), line)):
+        a = m.end() - len(m[0].lstrip(EDGES))
+        b = a + len(m[0].strip(EDGES))
+        if VALUE.search(line[a:b]):
+            loose.add((a, b))
+    return quoted, loose
+
+
+def sort_of(w: str) -> tuple[Any, ...]:
+    """A file may take the place of a file with the same ending, a number that of a number."""
+    w = w.casefold()
+    if not re.search(r"[^\W\d_]", w):
+        return "value", re.sub(r"\d+", "0", w)
+    if re.fullmatch(r"[^@/\\]+@[^@/\\]+", w):
+        return ("mail",)
+    end = re.search(r"\.([^\W\d_]\w*)$", w)
+    if re.search(r"[/\\]", w):
+        return "path", re.match(r"(\w+:)?[/\\]*", w)[0], end and end[1]
+    return ("file", end[1]) if end else ("value", re.sub(r"\d+", "0", w))
+
+
+def as_typed(text_: str) -> str:
+    """A pattern for this text with any white space."""
+    return r"\s+".join(re.escape(x) for x in re.split(r"\s+", text_))
+
+
+def fixed_words(steps: list[dict[str, Any]]) -> set[str]:
+    """What the steps would write or look for again, whatever the new request says."""
+    out: set[str] = set()
+    for s in steps:
+        if s["model"] == "NEVER":
+            where = {k: v for k, v in s["place"].items() if k != "controls"}
+            for x in leaves([s["arguments"], s["expected"], where]):
+                out.update(LETTERS.findall(SLOT.sub(" ", x).casefold()))
+    return out
+
+
+def fits(s: dict[str, Any], request: str) -> list[str] | None:
+    """Is this the request that was saved, with other values at most? Then the values. Quoted text
+    and words that look like a value may differ. Any other difference is another task: a wrong yes
+    would do the wrong thing, a wrong no only asks the model."""
+    old = [unicodedata.normalize("NFC", v) for v in s["inputs"]]
+    parts = SLOT.split(one_form(s["request"]))             # text, number, text, number ...
+    line, stood = "", []
+    for i, p in enumerate(parts):
+        x = old[int(p)] if i % 2 else p
+        if i % 2:
+            stood.append((int(p), (len(line), len(line) + len(x))))
+        line += x
+    quoted, loose = places(line)
+    kept = fixed_words(s["steps"])
+    fixed = {n for n, at in stood if at not in quoted | loose
+             or kept & set(LETTERS.findall(old[n].casefold()))}
+    pattern = as_typed(parts[0])
+    for (n, at), after in zip(stood, parts[2::2], strict=True):
+        free = r"[^\s,;\"“”„«»‘’]+" if at in loose else {
+            '"': r'[^"]+', "“": "[^”]+", "„": "[^“”]+", "«": "[^»]+", "‘": "[^’]+"}.get(
+            line[at[0] - 1], "[^']+")
+        pattern += f"({as_typed(old[n]) if n in fixed else free}){as_typed(after)}"
+    new = one_form(request)
+    m = re.fullmatch(pattern, new, re.I)
+    if m is None:
+        return None
+    now_quoted, now_loose = places(new)
+    values: dict[int, str] = {}
+    changed = False
+    for i, (n, at) in enumerate(stood, 1):
+        v = m[i]
+        if n not in fixed and v.casefold() != old[n].casefold():
+            changed = True
+            if at in quoted and m.span(i) not in now_quoted or at in loose and (
+                    m.span(i) not in now_loose or sort_of(v) != sort_of(old[n])):
+                return None
+        if values.setdefault(n, v) != v:
+            return None
+    if changed and len(values) < len(old):                 # part of an old value would stay
+        return None
+    return [s["inputs"][n] if values.get(n, x) == x else values[n] for n, x in enumerate(old)]
+
+
 # -- keeping them -----------------------------------------------------------------------------
 
 class Learning:
     def __init__(self, core) -> None:
         self.core, self.db = core, core.db
+        self.kept: dict[str, str] = {}             # task: what was saved by itself after it
+        self.found: set[str] = set()               # tasks that repeat steps nobody pointed at
+        self.handed: dict[str, int] = {}           # task: its steps before the model took over
+
+    @property
+    def by_itself(self) -> bool:
+        """The person's switch: save finished tasks and use them again."""
+        with self.db.begin() as c:
+            return c.execute(text("SELECT value FROM settings WHERE name = 'save_by_itself'")
+                             ).scalar() != "false"
+
+    @by_itself.setter
+    def by_itself(self, on: bool) -> None:
+        with self.db.begin() as c:
+            c.execute(text("INSERT INTO settings(name, value) VALUES ('save_by_itself', :v) "
+                           "ON CONFLICT(name) DO UPDATE SET value = :v"),
+                      {"v": json.dumps(on is True)})
 
     def _now(self) -> str:
         return self.core.clock().isoformat()
@@ -214,29 +337,136 @@ class Learning:
                 for r in rows]
 
     def _write(self, saved_id: str, version: int, name: str, w: dict[str, Any],
-               task_id: str | None) -> None:
+               task_id: str | None, by_itself: bool) -> None:
         with self.db.begin() as c:
             c.execute(text(
                 "INSERT INTO saved_tasks(saved_id, version, name, request, inputs, steps, "
-                "task_id, created_at) VALUES (:i, :v, :n, :r, :p, :s, :t, :at)"),
+                "task_id, created_at, by_itself, used_at) VALUES "
+                "(:i, :v, :n, :r, :p, :s, :t, :at, :b, :at)"),
                 {"i": saved_id, "v": version, "n": name, "r": w["request"],
                  "p": json.dumps(w["inputs"], ensure_ascii=False),
                  "s": json.dumps(w["steps"], ensure_ascii=False), "t": task_id,
-                 "at": self._now()})
+                 "at": self._now(), "b": int(by_itself)})
+            c.execute(text("DELETE FROM saved_tasks WHERE saved_id = :i AND version <= :v"),
+                      {"i": saved_id, "v": version - VERSIONS})
+
+    def _make_room(self) -> None:
+        """One that the person saved is never dropped."""
+        there = self.all()
+        if len(there) < MAX_SAVED:
+            return
+        own = [s for s in there if s["by_itself"]]
+        if not own:
+            raise NotSaved("TOO_MANY")
+        self.forget(min(own, key=lambda s: s["used_at"] or s["created_at"])["saved_id"])
 
     def save(self, task_id: str, name: str) -> dict[str, Any]:
-        """A task that came from a saved one becomes its next version."""
+        """By the person. A task that came from a saved one becomes its next version."""
         name = " ".join(name.split())[:60] if isinstance(name, str) else ""
         if not name or has_secret(name):
             raise NotSaved("NAME")
         w = learn(self.core, task_id)
-        old = self._newest(self.core.log.tasks[task_id].saved_id or "")
-        if old is None and len(self.all()) >= MAX_SAVED:
-            raise NotSaved("TOO_MANY")
+        old = self.of(task_id)
+        if old is None:
+            self._make_room()
         saved_id = old["saved_id"] if old else str(uuid.uuid4())
-        self._write(saved_id, old["version"] + 1 if old else 1, name, w, task_id)
+        self._write(saved_id, old["version"] + 1 if old else 1, name, w, task_id, False)
         return {"saved_id": saved_id, "without_model": bool(w["steps"]) and all(
             s["model"] == "NEVER" for s in w["steps"])}
+
+    def of(self, task_id: str) -> dict[str, Any] | None:
+        """The saved task that this one came from, or that was made from it."""
+        t = self.core.log.tasks.get(task_id)
+        want = t and t.saved_id or self.kept.get(task_id)
+        return next((s for s in self.all() if s["saved_id"] == want
+                     or not want and s["task_id"] == task_id), None)
+
+    # -- without being asked ------------------------------------------------------------------
+
+    def keep(self, task_id: str) -> str | None:
+        """After a finished task: save its steps if they can be repeated and a model chose them."""
+        t = self.core.log.tasks[task_id]
+        if t.status != "COMPLETE" or not self.by_itself or not self._model_was_asked(task_id) \
+                or self._did_it_twice(task_id):
+            return None
+        try:
+            w = json.loads(json.dumps(learn(self.core, task_id)))
+        except NotSaved:
+            return None
+        request = fill(w["request"], w["inputs"])
+        # If a model decides the first step already, there is nothing to repeat.
+        if not w["steps"] or w["steps"][0]["model"] == "ALWAYS" or depends(request) \
+                or has_secret(request):
+            return None
+        near = [s for s, _ in self._near(request)]
+        old = self._newest(t.saved_id) if t.saved_id else near[0] if near else None
+        if t.saved_id and old is None or not t.saved_id and len(near) > 1:
+            return None                            # forgotten meanwhile, or nobody knows which
+        if old is None:
+            try:
+                self._make_room()
+            except NotSaved:
+                return None
+        saved_id = old["saved_id"] if old else str(uuid.uuid4())
+        if old is None or (old["request"], old["steps"]) != (w["request"], w["steps"]):
+            self._write(saved_id, old["version"] + 1 if old else 1,
+                        old["name"] if old else " ".join(request.split())[:60], w, task_id,
+                        bool(old["by_itself"]) if old else True)
+        self.kept[task_id] = saved_id
+        return saved_id
+
+    def _model_was_asked(self, task_id: str) -> bool:
+        with self.db.begin() as c:
+            return c.execute(text("SELECT 1 FROM outbound_audit WHERE task_id = :t AND "
+                                  "decision = 'SEND' LIMIT 1"), {"t": task_id}).first() is not None
+
+    def _did_it_twice(self, task_id: str) -> bool:
+        """Did the model do something again that the saved steps had done before it took over?"""
+        ops = list(self.core.log.tasks[task_id].operations.values())
+        n = self.handed.get(task_id, 0)
+
+        def did(some) -> set[str]:
+            out = set()
+            for o in some:
+                if o.state is State.VERIFIED and o.effect_kind != "READ" \
+                        and o.tool != "desktop.open":
+                    a = self.core.proposal(o).model_dump(mode="json")["arguments"]
+                    where = self.core.touched.get(o.operation_id, {})
+                    out.add(json.dumps([o.tool, {k: v for k, v in a.items() if k not in (
+                        "screen", "element")}, where.get("name"), where.get("nth")]))
+            return out
+        return bool(n) and bool(did(ops[:n]) & did(ops[n:]))
+
+    def _near(self, request: str) -> list[tuple[dict[str, Any], list[str]]]:
+        return [(s, v) for s in self.all() if (v := fits(s, request)) is not None]
+
+    def belongs(self, request: str) -> tuple[str, list[str], bool] | None:
+        """The one saved task with this request, the person's new words, and whether it has steps.
+        Two of them: nobody knows which, so none."""
+        if not self.by_itself or has_secret(request) or OPEN in request:
+            return None
+        near = self._near(request)
+        return (near[0][0]["saved_id"], near[0][1], bool(near[0][0]["steps"])) \
+            if len(near) == 1 else None
+
+    def fitting(self, request: str) -> tuple[str, list[str]] | None:
+        """A saved task whose steps can be repeated for this request, and the new words for it."""
+        one = self.belongs(request)
+        return one[:2] if one and one[2] and not depends(request) else None
+
+    def look_up(self, request: str) -> tuple[str | None, list[dict[str, Any]] | None]:
+        """For a new request: the saved task it belongs to and the steps to repeat. One without
+        steps, after a correction, still counts, so that the model hears the correction."""
+        one = self.belongs(request)
+        if one is None:
+            return None, None
+        if self.fitting(request) is None:
+            return one[0], None
+        try:
+            steps = self.prepare(*one[:2])["steps"]
+        except NotSaved:                           # such as a tab in the new words
+            return None, None
+        return one[0], steps if not steps[0]["model"] else None
 
     def forget(self, saved_id: str) -> None:
         with self.db.begin() as c:
@@ -253,6 +483,9 @@ class Learning:
                 and "\t" not in v for v in values):
             raise NotSaved("INPUTS")
         changed = values != s["inputs"]
+        with self.db.begin() as c:
+            c.execute(text("UPDATE saved_tasks SET used_at = :t WHERE saved_id = :i"),
+                      {"t": self._now(), "i": saved_id})
         return {"request": fill(s["request"], values), "steps": [
             {**fill(x, values), "model": x["model"] == "ALWAYS"
              or x["model"] == "IF_CHANGED" and changed} for x in s["steps"]]}
@@ -261,7 +494,8 @@ class Learning:
 
     def teach(self, words_: str, saved_id: str | None) -> None:
         """A correction. A saved task that it belongs to is planned again next time: its old
-        steps are the ones that were not right."""
+        steps are the ones that were not right. The person did not choose what was saved by itself,
+        so a correction after it is a general one, as for a task that was not saved."""
         line = " ".join(words_.split()) if isinstance(words_, str) else ""
         if not line or len(line) > MAX_LESSON:
             raise NotSaved("LESSON_LENGTH")
@@ -273,10 +507,11 @@ class Learning:
         with self.db.begin() as c:
             c.execute(text("INSERT INTO lessons(lesson_id, saved_id, lesson, created_at) VALUES "
                            "(:i, :s, :l, :t)"),
-                      {"i": str(uuid.uuid4()), "s": saved_id if old else None, "l": line,
-                       "t": self._now()})
+                      {"i": str(uuid.uuid4()), "l": line, "t": self._now(),
+                       "s": saved_id if old and not old["by_itself"] else None})
         if old and old["steps"]:
-            self._write(saved_id, old["version"] + 1, old["name"], {**old, "steps": []}, None)
+            self._write(saved_id, old["version"] + 1, old["name"], {**old, "steps": []},
+                        old["task_id"], bool(old["by_itself"]))
 
     def lessons(self) -> list[dict[str, Any]]:
         with self.db.begin() as c:
