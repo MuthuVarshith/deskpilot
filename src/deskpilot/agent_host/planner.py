@@ -83,9 +83,11 @@ Websites: the web tools work in the user's own browser, in one tab of its own.
 - "needs_person" tells what only the user can do. SIGN_IN, CAPTCHA, CODE: use web.your_turn, for CODE
   with the element of the code field. DeskPilot asks the user and types the code itself. You never
   see it. Then go on, for example by clicking Verify. Never ask for a password or a code yourself.
-- PAYMENT: stop there. Never try to pay, to buy or to confirm the final order. Use web.check with the
-  total and one more fact, such as the name or the date, and then "finish". The user looks at the
-  page and pays. That is a finished task, not a failure.
+- PAYMENT: stop there. Never try to pay, to buy or to confirm the final order. If that page also asks
+  for things that the user gave you, such as a name or an address, fill those in first, but nothing
+  about a card or a way to pay. Then use web.check with the total and one more fact, such as the
+  name or the date, and then "finish". The user looks at the page and pays. That is a finished
+  task, not a failure.
 - If a page is on another site, use web.accept_site or web.back.
 - web.check must be the last web action, with texts that are on the page now and prove the result.
 - Use only details from the user's request. If one is missing, such as a name or a date, use

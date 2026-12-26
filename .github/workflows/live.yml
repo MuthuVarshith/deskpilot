@@ -51,6 +51,11 @@ jobs:
           while read -r line; do
             echo "== $line"; python -X utf8 -m evals.desktop $line --out desktop-out || true
           done < <(tr -d '\r' < evals/live_desktop.txt)
+      # "[live sites]": the public practice websites, docs/WEBSITES.md. One light round.
+      - name: Practice websites
+        if: contains(github.event.head_commit.message, '[live sites]')
+        shell: bash
+        run: python -X utf8 -m evals.sites nvidia nvidia/nemotron-3.5-super-vl-120b-a12b --runs 2 --out sites-out
       - uses: actions/upload-artifact@v5
         if: contains(github.event.head_commit.message, '[live desktop]')
         with:

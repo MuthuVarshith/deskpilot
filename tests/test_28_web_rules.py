@@ -333,6 +333,7 @@ def test_it_never_pays_and_never_asks_to(env, name):
 @pytest.mark.parametrize("words", [
     "Pay now", "PAY ₹ 500", "Proceed to pay", "Buy now", "Buy", "Place order", "Place your order",
     "Confirm booking", "Complete purchase", "Order now", "P\u200bay", "Make payment",
+    "Purchase Flight", "Buy tickets",
     "अभी भुगतान करें", "पेमेंट करें", "ख़रीदें", "ऑर्डर करें", "బుకింగ్‌ను నిర్ధారించండి", "చెల్లించండి",
     "కొనండి", "ఆర్డర్ చేయండి", "ಪಾವತಿಸಿ", "ಪಾವತಿ ಮಾಡಿ", "ಖರೀದಿಸಿ", "ಬುಕಿಂಗ್ ಖಚಿತಪಡಿಸಿ"])
 def test_words_for_paying(words):
@@ -341,6 +342,7 @@ def test_words_for_paying(words):
 
 @pytest.mark.parametrize("words", [
     "Search buses", "Select seats", "Continue", "Payment options", "Book", "Papaya", "Repay plan",
+    "Choose This Flight", "Purchase history", "Buy one ticket, get one free seat upgrade offer",
     "ఎంచుకోండి", "खोजें", "ಹುಡುಕಿ"])
 def test_other_words(words):
     assert not web.final(el("button", words))
