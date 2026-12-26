@@ -327,7 +327,9 @@ def test_plan_save_repeat_without_a_model_and_correct(desk):
 
 
 def test_the_same_task_typed_again_forgotten_and_switched_off(desk, monkeypatch):
-    real = Program.start_agent                    # a repeat is faster than the panel can show
+    # A repeat is faster than a look at it. The core of a test on Windows is a program of its own,
+    # so it cannot be slowed down from here, and the line in between is looked at on Linux only.
+    real = Program.start_agent
 
     def later(self, *a):
         def begin():
@@ -346,7 +348,7 @@ def test_the_same_task_typed_again_forgotten_and_switched_off(desk, monkeypatch)
     def task(name, email, customers, during=""):
         d.ask(ask.format(name, email))
         page.get_by_role("heading", name="DeskPilot").wait_for(state="detached")
-        if during:                                 # the person looks while it works
+        if during and os.name != "nt":             # the person looks while it works
             d.open()
             page.get_by_text(during).wait_for()
             page.get_by_role("button", name="Close").click()
