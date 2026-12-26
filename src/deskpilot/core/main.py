@@ -65,13 +65,18 @@ class Program:
                 "listen": self.gateway_address, "agent_key": self.gateway_key,
                 **self.gateway_config})
             self.start_shell()
-            for t in core.log.tasks.values():     # carry on after a restart
-                if t.status == "RUNNING":
-                    self.current = t.task_id
-                    if not core.pool.control.stopped:
-                        self.start_agent(t.task_id)
-                    break
+            self.carry_on()
         self.quit.wait()
+
+    def carry_on(self) -> None:
+        """After a restart. The rest of a saved task's steps is lost, and a model takes over only
+        if the person says so."""
+        for t in self.core.log.tasks.values():
+            if t.status == "RUNNING":
+                self.current = t.task_id
+                if not self.core.pool.control.stopped:
+                    self.start_agent(t.task_id, [{"model": True}] if t.saved_id else None)
+                break
 
     def start_shell(self) -> None:
         self.core.pool.start_shell({"core": str(self.server.path), "key": self.shell_key,
@@ -183,10 +188,12 @@ class Program:
     def finished(self, task_id: str, gave_up: bool = False) -> str:
         outcome = self.core.complete(task_id, gave_up)
         if task_id in self.core.filming and self.core.log.tasks[task_id].status != "RUNNING":
-            self.core.filming.discard(task_id)
-            r = self.core.pool.call("read-film", {
-                "driver": "film_save", "folder": str(self.data.parent / "recordings")}, 60.0)
-            self.films[task_id] = r["body"]["path"] if r["outcome"] == "RESPONDED" else ""
+            self.films[task_id] = ""
+            if self.core.filming.pop(task_id):
+                r = self.core.pool.call("read-film", {
+                    "driver": "film_save", "folder": str(self.data.parent / "recordings")}, 60.0)
+                if r["outcome"] == "RESPONDED":
+                    self.films[task_id] = r["body"]["path"]
         return outcome
 
     def run_saved(self, saved_id: str, values: list[str], film: bool = False) -> dict[str, Any]:
@@ -222,7 +229,7 @@ class Program:
         self.current = self.core.create_task(request.strip(), saved_id=saved_id)
         hide = self.core.vault(self.current).mask_all            # as in every other proposal
         if film is True:
-            self.core.filming.add(self.current)
+            self.core.filming[self.current] = True
         self.start_agent(self.current, hide(steps) if steps else None, plan is True)
         return {"task_id": self.current}
 

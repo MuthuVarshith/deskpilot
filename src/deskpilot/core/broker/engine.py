@@ -25,6 +25,7 @@ from ..events.state import Operation, TaskState
 from ..events.types import E
 from ..policy import approval_view, rules
 from ..privacy.detectors import has_secret
+from ..learning.place import place
 from ..learning.saved import Learning
 from ..privacy.vault import PLACEHOLDER, Vault
 from ..verify.grade import Finding, Verdict, grade
@@ -93,8 +94,8 @@ class Core:
         self.origins: dict[str, dict[str, str]] = {}
         self.identified: set[str] = set()
         self.screens: dict[str, desktop.Screens] = {}
-        self.touched: dict[str, dict[str, Any]] = {}      # operation: the element it used
-        self.filming: set[str] = set()        # tasks the person wants a film of
+        self.touched: dict[str, dict[str, Any]] = {}      # operation: the place it used
+        self.filming: dict[str, bool] = {}    # tasks the person wants a film of: does it work?
         self.learning = Learning(self)
         self.mcp = None                       # set by mcp_trust.Trust.attach
         self.ready = False
@@ -485,9 +486,9 @@ class Core:
             return self._cancel(op, "CHANGED", "SECRET_UNAVAILABLE")
         if self.pool.control.stopped or self.pool.control.stop_number != stop_number:
             return self._cancel(op, "STOP")
-        if tool.worker == "desktop" and hasattr(args, "element"):
-            self.touched[op_id] = desktop.described(
-                self._screens(task_id).last[args.app], args.element, self.vault(task_id).mask)
+        if tool.worker == "desktop" and hasattr(args, "screen"):
+            self.touched[op_id] = place(self._screens(task_id).shown[args.app],
+                                        getattr(args, "element", None))
         self.log.append(task_id, (E.DISPATCH_STARTED, op_id, T.DispatchStarted(
             worker=f"act-{tool.worker_for(op.route)}", stop_number=stop_number,
             approval_id=op.approval_id if op.needs_person else None)))
@@ -536,18 +537,20 @@ class Core:
         now = desktop.read_screen(self._context(tool, op), self._reader(tool), app)
         if now is None:
             return {"app": app, "window": "It is closed, or it cannot be read."}
-        if op.task_id in self.filming:
+        if self.filming.get(op.task_id):
             used = desktop.element(before, args.element) if before and hasattr(
                 args, "element") else None
             self._picture(op, tool, app, now, used and used["rect"])
-        return self._observe(op.task_id, tool, desktop.for_model(
-            self._screens(op.task_id).add(app, now)), "app")
+        screens = self._screens(op.task_id)
+        screens.shown[app] = self._observe(op.task_id, tool, desktop.for_model(
+            screens.add(app, now)), "app")
+        return screens.shown[app]
 
     def _picture(self, op: Operation, tool: Tool, app: str, now: dict[str, Any],
                  mark: list[int] | None) -> None:
         """One picture for the film. The work never depends on it, and nothing here is evidence."""
-        ctx, mask = self._context(tool, op), self.vault(op.task_id).mask
-        hide = desktop.to_cover(now, mask)
+        ctx, known = self._context(tool, op), self.vault(op.task_id).known
+        hide = desktop.to_cover(now, known)
         if hide is None:
             return
         r = self.pool.call("read-film", {
@@ -556,8 +559,10 @@ class Core:
         if r["outcome"] == "RESPONDED":
             again = desktop.read_screen(ctx, self._reader(tool), app)
             same = again is not None and desktop.look_of(again) == desktop.look_of(now) and \
-                desktop.to_cover(again, mask) == hide
-            self.pool.call("read-film", {"driver": "film_keep", "keep": same}, 5.0)
+                desktop.to_cover(again, known) == hide
+            r = self.pool.call("read-film", {"driver": "film_keep", "keep": same}, 5.0)
+        if r["detail_code"] in ("WORKER_DIED", "WORKER_TIMEOUT", "NO_WORKER"):
+            self.filming[op.task_id] = False       # its pictures are gone, so do not wait again
         self.pool.terminated[:] = [w for w in self.pool.terminated if w["kind"] != "read-film"]
 
     def _note_workers(self, op: Operation) -> None:

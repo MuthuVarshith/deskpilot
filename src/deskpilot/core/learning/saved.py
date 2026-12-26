@@ -15,12 +15,14 @@ from sqlalchemy import text
 from ..contract.models import State
 from ..privacy.detectors import has_secret
 from ..privacy.vault import PLACEHOLDER
+from .place import COMMANDS, FIELDS
 
 OPEN, CLOSE = "\ue000", "\ue001"                   # around the number of a slot
 SLOT = re.compile(f"{OPEN}(\\d+){CLOSE}")
 QUOTED = re.compile(r'"([^"]+)"|“([^”]+)”|„([^“”]+)[“”]|«([^»]+)»|‘([^’]+)’|(?<!\w)\'([^\']+)\'(?!\w)')
 WORD = re.compile(r"[^\s,;\"“”„«»‘’]+")
 OWN = ("app", "screen", "element")                 # never the person's words to be compared
+NUMBER = re.compile(r"\d|^(zero|one|two|three|four|five|six|seven|eight|nine)$", re.I)
 MAX_SAVED, MAX_LESSONS, MAX_LESSON = 100, 30, 300
 
 
@@ -85,7 +87,8 @@ def fill(v: Any, values: list[str]) -> Any:
 def explained(line: str, request: str) -> bool:
     """Did every word of it come from the person?"""
     rest = " ".join(SLOT.sub(" ", line).split()).casefold()
-    return not re.search(r"\w", rest) or rest in " ".join(request.split()).casefold()
+    return not re.search(r"\w", rest) or inside(rest).search(
+        " ".join(request.split()).casefold()) is not None
 
 
 # -- making a saved task --------------------------------------------------------------------
@@ -112,14 +115,14 @@ def learn(core, task_id: str) -> dict[str, Any]:
             args = p.model_dump(mode="json")["arguments"]
             step = {"tool": op.tool, "arguments": args, "data": data,
                     "expected": dict(p.expected_effect.values)}
-            if "element" in args:
-                step["element"] = core.touched.get(op.operation_id)
-                sound = sound and step["element"] is not None
+            if "screen" in args:
+                step["place"] = core.touched.get(op.operation_id)
+                sound = sound and step["place"] is not None
             kept.append(step)
         elif not (op.state in (State.CANCELLED, State.DENIED)
                   or op.state is State.FAILED and op.effect == "ABSENT"):
             sound = False                          # it may have changed something
-    flat = [x for s in kept for x in leaves([s["arguments"], s["expected"], s.get("element")])]
+    flat = [x for s in kept for x in leaves([s["arguments"], s["expected"], s.get("place")])]
     sound = sound and not any(PLACEHOLDER.search(x) or OPEN in x for x in flat) and any(
         s["tool"] == "desktop.check" or core.tools.get(s["tool"]).kind != "READ" for s in kept)
     if not sound:
@@ -135,12 +138,14 @@ def learn(core, task_id: str) -> dict[str, Any]:
             args["keys"] = as_text(args["keys"])
         new = {k: v if k == "app" else swap(v, lambda x: slots(x, values))
                for k, v in args.items()}
+        where = {k: v if k == "controls" else swap(v, lambda x: slots(x, values))
+                 for k, v in s.get("place", {}).items()}
         steps.append({
             "tool": s["tool"], "arguments": new,
             "expected": swap(s["expected"], lambda x: slots(x, values)),
-            "element": swap(s.get("element"), lambda x: slots(x, values)),
-            "model": who_decides(s["tool"], new, request, s["data"])})
-    used = sorted({int(n) for s in steps for x in leaves([s["arguments"], s["element"]])
+            "place": where,
+            "model": who_decides(s["tool"], new, request, s["data"], where)})
+    used = sorted({int(n) for s in steps for x in leaves([s["arguments"], s["place"]])
                    for n in SLOT.findall(x)})
     place = {old: str(i) for i, old in enumerate(used)}
     steps = swap(steps, lambda x: SLOT.sub(lambda m: f"{OPEN}{place[int(m[1])]}{CLOSE}", x))
@@ -150,24 +155,33 @@ def learn(core, task_id: str) -> dict[str, Any]:
     return {"request": slots(request, values), "inputs": values, "steps": steps}
 
 
-def who_decides(tool: str, args: dict[str, Any], request: str, data: bool) -> str:
+def who_decides(tool: str, args: dict[str, Any], request: str, data: bool,
+                where: dict[str, Any] | None = None) -> str:
     """NEVER: the step repeats. IF_CHANGED: it holds something worked out from the person's words,
-    such as a sum. ALWAYS: it holds something that was read, which can differ next time."""
-    def ours(k: str, v: Any) -> bool:
+    such as a sum. ALWAYS: it holds something that may have been read, which can differ next time.
+    A wrong result that is looked for is not found, so `shows` may be IF_CHANGED."""
+    def one(k: str, v: Any) -> str:
         if k in OWN or isinstance(v, bool) or v is None:
-            return True
+            return "NEVER"
         if k == "path":                            # the folder may be left out of the request
-            return explained(re.split(r"[\\/]", v.rstrip("\\/"))[-1], request)
+            v = re.split(r"[\\/]", v.rstrip("\\/"))[-1]
         if k == "keys":
-            return not re.search(r"\d", SLOT.sub("", re.sub(r"\t[^\t]*\t", "", v)))
-        if isinstance(v, (int, float)):
-            return False
-        return all(explained(x, request) for x in leaves(v)) and not (
-            isinstance(v, (dict, list)) and any(isinstance(x, (int, float)) for x in flat_(v)))
-    if all(ours(k, v) for k, v in args.items()):
+            numbers = re.findall(r"[\d.,]*\d", SLOT.sub(" ", re.sub(r"\t[^\t]*\t", " ", v)))
+            return "NEVER" if not numbers else "IF_CHANGED" if all(
+                inside(x).search(request) for x in numbers) else "ALWAYS"
+        if not isinstance(v, (int, float)) and all(explained(x, request) for x in leaves(v)) \
+                and not (isinstance(v, (dict, list)) and any(
+                    isinstance(x, (int, float)) for x in flat_(v))):
+            return "NEVER"
+        return "IF_CHANGED" if k == "shows" else "ALWAYS"
+    says = {one(k, v) for k, v in args.items()}
+    if where and "role" in where and not explained(where["name"], request) and (
+            where["role"] not in COMMANDS + FIELDS          # one of many, such as a file
+            or where["role"] in COMMANDS and NUMBER.search(where["name"])):
+        says.add("ALWAYS")
+    if says <= {"NEVER"}:
         return "NEVER"
-    return "ALWAYS" if data or tool == "desktop.type" or not tool.startswith("desktop.") \
-        else "IF_CHANGED"
+    return "ALWAYS" if data or "ALWAYS" in says else "IF_CHANGED"
 
 
 def flat_(v: Any):

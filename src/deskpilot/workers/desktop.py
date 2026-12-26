@@ -160,7 +160,7 @@ class Desktop:
                                       self.cache)
 
     def _read(self, req: dict[str, Any]) -> dict[str, Any]:
-        windows, out, seen = self.group(req), [], set()
+        windows, out, unlisted, seen = self.group(req), [], [], set()
         for h in windows:
             all_ = self._elements(h)
             for i in range(all_.Length):
@@ -168,6 +168,8 @@ class Desktop:
                 p = {k: el.GetCachedPropertyValue(v) for k, v in self.ids.items()}
                 e = self._describe(el, p)
                 if not e:
+                    if (x := self._unlisted(p)) and len(unlisted) < MAX_ELEMENTS:
+                        unlisted.append(x)
                     continue
                 same = (e["role"], e["name"], e["auto"], *e["rect"])
                 if same in seen:                  # an open menu is listed by its owner too
@@ -176,7 +178,20 @@ class Desktop:
                 if len(out) < MAX_ELEMENTS:
                     out.append({"n": len(out) + 1, **e})
         return {"title": " / ".join(win32gui.GetWindowText(h) or "Menu" for h in windows),
-                "program": Path(program_of(req["pid"])).name.lower(), "elements": out}
+                "program": Path(program_of(req["pid"])).name.lower(), "elements": out,
+                "unlisted": unlisted}
+
+    @staticmethod
+    def _unlisted(p: dict[str, Any]) -> dict[str, Any] | None:
+        """Drawn, but not worth showing to the model, such as the title of a group. A film must
+        know of it, because a secret could be there too."""
+        r = [int(x) for x in p["BoundingRectangle"]]
+        if p["IsOffscreen"] or r[2] < 1 or r[3] < 1 or not (p["Name"] or p["IsPassword"]):
+            return None
+        secret = bool(p["IsPassword"])
+        return {"role": ROLES.get(p["ControlType"], "Custom"), "name": (p["Name"] or "")[:MAX_NAME],
+                "value": "" if secret else str(p["ValueValue"] or "")[:MAX_VALUE],
+                "state": ["password"] if secret else [], "rect": r}
 
     @staticmethod
     def _describe(el, p: dict[str, Any]) -> dict[str, Any] | None:

@@ -1,18 +1,48 @@
-"""An invented desktop for tests without Windows. One notepad-like and one calculator-like window."""
+"""An invented desktop for tests without Windows: a notepad-like and a calculator-like window."""
 
-ROLE_TEXT = "Text"
+from PIL import Image, ImageDraw
+
+WHITE, SECRET = "#ffffff", "#ff0000"               # how the invented window looks in a film
 
 
 class FakeDesktop:
-    def __init__(self, lies=False, blocked="", extra=()):
+    def __init__(self, lies=False, blocked="", extra=(), files=False):
         self.lies, self.blocked, self.extra = lies, blocked, list(extra)
         self.app, self.text, self.shown, self.pressed = None, "", "0", []
-        self.alive = True
+        self.alive, self.title = True, "Window"
+        self.files = files                         # shows a file name, and a star if not saved
+        self.does = {}                             # name of a button: what a click on it does
+        self.unlisted = []
+        self.film, self.film_calls, self.film_fails = None, [], ""
 
     def attach(self, core):
         real = core.pool.call
-        core.pool.call = lambda kind, req, timeout: self.call(kind, req) \
-            if kind.endswith("-desktop") else real(kind, req, timeout)
+
+        def call(kind, req, timeout):
+            if kind == "read-film":
+                return self.filming(req)
+            return self.call(kind, req) if kind.endswith("-desktop") else real(kind, req, timeout)
+        core.pool.call = call
+
+    # -- the film, with a red place wherever the invented window has something -------------
+
+    def picture(self, req):
+        es = self.elements()
+        page = Image.new("RGB", (100, 20 * len(es) + 40), WHITE)
+        for e in es:
+            x, y, w, h = e["rect"]
+            ImageDraw.Draw(page).rectangle((x, y, x + w - 1, y + h - 1), fill=SECRET)
+        return [((0, 0), page)]
+
+    def filming(self, req):
+        from deskpilot.workers.film import Film
+        self.film_calls.append(req)
+        if self.film_fails:
+            return {"outcome": "UNKNOWN", "detail_code": self.film_fails}
+        self.film = self.film or Film(grab=self.picture)
+        return getattr(self.film, req["driver"].removeprefix("film_"))(req)
+
+    # -- the applications -----------------------------------------------------------------
 
     def elements(self):
         base = [("Edit", "Text Editor", self.text, [])] if self.app == "notepad.exe" else [
@@ -27,8 +57,8 @@ class FakeDesktop:
         if what == "screen":
             if not self.alive:
                 return {"outcome": "UNKNOWN", "detail_code": "WINDOW_IS_GONE"}
-            return {**ok, "body": {"title": "Window", "program": self.app,
-                                   "elements": self.elements()}}
+            return {**ok, "body": {"title": self.title, "program": self.app,
+                                   "elements": self.elements(), "unlisted": self.unlisted}}
         if what == "exists":
             return {**ok, "body": {"exists": self.alive}}
         assert kind == "act-desktop"
@@ -38,15 +68,25 @@ class FakeDesktop:
         if self.lies and what != "open":
             return {**ok, "body": {"sent": True}}
         if what == "open":
-            self.app = req["programs"][0]
+            self.app, self.alive = req["programs"][0], True
+            if "calc" in self.app:
+                self.shown = "0"
+            if self.files:
+                self.title = req["path"].replace("\\", "/").rsplit("/", 1)[-1] or "Untitled"
             return {**ok, "body": {"hwnd": 1, "pid": 2}}
         if what == "click":
             if req["name"] == "7":
                 self.shown = self.shown.lstrip("0") + "7"
             if req["name"] == "Close":
                 self.alive = False
+            self.does.get(req["name"], lambda: None)()
         if what == "type":
             self.text = req["text"] if req["replace"] else self.text + req["text"]
+            if self.files:
+                self.title = "*" + self.title.lstrip("*")
         if what == "press":
-            self.shown = str(sum(int(k) for k in req["keys"] if k.isdigit()))
+            if "Ctrl+S" in req["keys"]:
+                self.title = self.title.lstrip("*")
+            else:
+                self.shown = str(sum(int(k) for k in req["keys"] if k.isdigit()))
         return {**ok, "body": {"sent": True}}

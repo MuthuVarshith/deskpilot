@@ -8,6 +8,7 @@ Nothing is written until the run has ended.
 
 import time
 from collections.abc import Callable
+from contextlib import suppress
 from pathlib import Path
 from typing import Any
 
@@ -33,6 +34,8 @@ def windows(req: dict[str, Any]) -> list[tuple[tuple[int, int], Image.Image]]:
     for h in reversed(Desktop.group(req)):
         x, y, right, bottom = win32gui.GetWindowRect(h)
         w, t = right - x, bottom - y
+        if w < 1 or t < 1 or win32gui.IsIconic(h):
+            continue
         source = win32gui.GetWindowDC(h)
         dc = win32ui.CreateDCFromHandle(source)
         memory, bitmap = dc.CreateCompatibleDC(), win32ui.CreateBitmap()
@@ -57,7 +60,10 @@ class Film:
 
     def shot(self, req: dict[str, Any]) -> dict[str, Any]:
         self.waiting = None
-        found = self.grab(req) if len(self.kept) < MOST else []
+        try:
+            found = self.grab(req) if len(self.kept) < MOST else []
+        except Exception:                          # a window that closed just now, for example
+            found = []
         if not found:
             return {"outcome": "NOT_SENT", "detail_code": "NO_PICTURE"}
         left = min(p[0] for p, _ in found)
@@ -94,9 +100,14 @@ class Film:
         if not pictures:
             return {"outcome": "NOT_SENT", "detail_code": "NO_PICTURES"}
         folder = Path(req["folder"])
-        folder.mkdir(parents=True, exist_ok=True, mode=0o700)
         path = folder / time.strftime("DeskPilot %Y-%m-%d %H.%M.%S.gif")
-        pictures[0].save(path, save_all=True, append_images=pictures[1:], loop=0,
-                         duration=[STEP] * (len(pictures) - 1) + [3 * STEP])
+        try:
+            folder.mkdir(parents=True, exist_ok=True, mode=0o700)
+            pictures[0].save(path, save_all=True, append_images=pictures[1:], loop=0,
+                             duration=[STEP] * (len(pictures) - 1) + [3 * STEP])
+        except OSError:                            # such as a full disk: no half film stays
+            with suppress(OSError):
+                path.unlink()
+            return {"outcome": "NOT_SENT", "detail_code": "NOT_WRITTEN"}
         return {"outcome": "RESPONDED", "detail_code": "OK",
                 "body": {"path": str(path), "pictures": len(pictures)}}

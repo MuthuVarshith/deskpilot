@@ -1,21 +1,35 @@
 """W-8, first part: the desktop tools in the real Notepad, Calculator and File Explorer."""
 
+import base64
+import io
+import os
+import shutil
 import sys
 import time
+from pathlib import Path
+from types import SimpleNamespace
 
 import pytest
 
 if sys.platform != "win32":
     pytest.skip("needs Windows", allow_module_level=True)
 
+from deskpilot.agent_host.replay import Replay
+from deskpilot.core.main import Program
 from testlab.harness import Env
 from testlab.setup_core import register_desktop
+from tests.test_17_planner import plan
 from tests.test_21_desktop import Hand
+from tests.test_26_desktop_again import CARD, NOTE, does, near, note, pictures
 
 
 @pytest.fixture(autouse=True)
 def tidy():
     yield
+    close_all()
+
+
+def close_all():
     import psutil
     for p in psutil.process_iter(["name"]):       # only what these tests opened on a test machine
         if (p.info["name"] or "").lower() in ("notepad.exe", "win32calc.exe",
@@ -167,3 +181,162 @@ def test_stop_ends_typing_and_leaves_notepad_open(lab, tmp_path):
     assert state.split()[0] in ("UNCERTAIN", "CANCELLED", "FAILED")
     assert any((p.info["name"] or "").lower() == "notepad.exe"
                for p in psutil.process_iter(["name"]))
+
+
+# -- a saved task, and the film of a run ----------------------------------------------------
+
+def timed(f):
+    begun = time.monotonic()
+    return f(), round(time.monotonic() - begun, 1)
+
+
+def do_once(core, e, request, think):
+    """The model is invented and answers at once, so its time is not in the measurement."""
+    e.task = core.create_task(request)
+    r, seconds = timed(lambda: plan(core, e, think))
+    assert r["outcome"] == "COMPLETE", (r["states"], r["why"])
+    saved = core.learning.save(e.task, "Mine")
+    close_all()
+    time.sleep(1)
+    return saved, seconds
+
+
+def repeat(core, e, saved, values, film=False):
+    w, asked = core.learning.prepare(saved["saved_id"], values), []
+    e.task = core.create_task(w["request"], saved_id=saved["saved_id"])
+    if film:
+        core.filming[e.task] = True
+    r, seconds = timed(lambda: plan(
+        core, e, None, replay=Replay(core.vault(e.task).mask_all(w["steps"])),
+        may_use_model=lambda why: asked.append(why) or False))
+    return {**r, "asked": asked, "seconds": seconds, "film": saved_film(core, e)}
+
+
+def saved_film(core, e):
+    program = SimpleNamespace(core=core, data=e.data, films={})
+    Program.finished(program, e.task)
+    return program.films.get(e.task)
+
+
+def show_in_log(name, path):
+    """The last picture, small, so that it can be looked at from the log. Invented data only."""
+    if folder := os.environ.get("DESKPILOT_SHOTS"):
+        Path(folder).mkdir(exist_ok=True)
+        shutil.copy(path, Path(folder) / f"{name}.gif")
+    small, out = pictures(path)[-1], io.BytesIO()
+    small.thumbnail((640, 640))
+    small.save(out, "JPEG", quality=60)
+    data = base64.b64encode(out.getvalue()).decode()
+    print(f"\nPICTURE-START {name}")
+    for i in range(0, len(data), 160):
+        print("PICTURE", data[i:i + 160])
+
+
+def test_a_note_is_written_again_without_a_model_and_filmed(lab, tmp_path):
+    def body(do, core, e):
+        files = [e.docs / "notes.txt", e.docs / "list.txt"]
+        files[0].write_text("Shopping", encoding="utf-8")
+        files[1].write_text("Trip\r\nTent", encoding="utf-8", newline="")
+        saved, one = do_once(core, e, NOTE, note(e))
+        r = repeat(core, e, saved, ["list.txt", "Café, 2 maps"], film=True)
+        close_all()
+        time.sleep(1)
+        plain = repeat(core, e, saved, ["notes.txt", "Milk"])
+        return saved, one, r, plain, [f.read_text(encoding="utf-8") for f in files]
+    saved, one, r, plain, texts = run(lab, tmp_path, body)
+    print("\nNOTEPAD first", one, "s, repeat", plain["seconds"], "s, repeat with film",
+          r["seconds"], "s", r["states"], r["asked"], plain["states"], plain["asked"], texts)
+    assert saved["without_model"]
+    for x in (r, plain):
+        assert (x["outcome"], x["bodies"], x["asked"]) == ("COMPLETE", [], [])
+    assert texts == ["Shopping\nMilk\nMilk", "Trip\nTent\nCafé, 2 maps"]
+    shots = pictures(r["film"])
+    print("FILM", len(shots), shots[0].size, Path(r["film"]).stat().st_size, "bytes")
+    show_in_log("notepad", r["film"])
+    assert len(shots) == 4 and {p.size for p in shots} == {(1280, 800)}
+    assert plain["film"] is None
+
+
+def test_a_sum_repeats_and_an_unknown_result_is_handed_over(lab, tmp_path):
+    def body(do, core, e):
+        saved, one = do_once(core, e, "What is 12*34?", does(
+            ("open", {"app": "calculator"}),
+            ("press", {"app": "calculator", "keys": [*"12*34", "Enter"]}),
+            ("check", {"app": "calculator", "shows": ["408"]})))
+        same = repeat(core, e, saved, ["12*34"])
+        close_all()
+        time.sleep(1)
+        other = repeat(core, e, saved, ["56*78"])
+        s = core.screens[e.task].last["calculator"]
+        return saved, one, same, other, [e["name"] + " " + e["value"] for e in s["elements"]]
+    saved, one, same, other, seen = run(lab, tmp_path, body)
+    print("\nCALCULATOR first", one, "s, repeat", same["seconds"], "s", same["states"],
+          same["asked"], other["states"], other["asked"])
+    assert (same["outcome"], same["asked"]) == ("COMPLETE", [])
+    assert [x[1] for x in other["states"]] == ["VERIFIED", "VERIFIED"]
+    assert (other["outcome"], other["asked"]) == ("PARTIAL", ["NEEDS_A_DECISION"])
+    assert "4368" in " ".join(seen).replace(",", ""), seen
+
+
+def lies_over(rect):
+    """A pink window of another program, on top of everything, until the returned call."""
+    import subprocess
+    x, y, w, h = rect
+    p = subprocess.Popen([sys.executable, "-c", (
+        "import tkinter as t; r = t.Tk(); r.overrideredirect(True);"
+        "r.attributes('-topmost', True); r.configure(bg='#ff00ff');"
+        f"r.geometry('{w}x{h}+{x}+{y}'); r.mainloop()")])
+    time.sleep(2.5)
+    return p.kill
+
+
+def test_a_film_shows_only_its_own_window_and_covers_a_card_number(lab, tmp_path):
+    def body(do, core, e):
+        import win32gui
+        from PIL import ImageGrab
+        out = {}
+        for name, text in (("plain", "Hello\n" * 9), ("card", f"Rent\n{CARD}\n")):
+            file = e.docs / f"{name}.txt"
+            file.write_text(text, encoding="utf-8")
+            do.task = e.task = core.create_task("Look at it")
+            r = do("open", app="notepad", path=str(file))
+            assert r.state == "VERIFIED", r
+            screens = core.screens[e.task]
+            x, y, right, low = win32gui.GetWindowRect(screens.windows["notepad"]["hwnd"])
+            field = next(x for x in screens.last["notepad"]["elements"]
+                         if x["n"] == find(r, "Text Editor"))["rect"]
+            fx, fy, fw, fh = field
+            pink = [fx + fw // 4, fy + fh // 4, fw // 2, fh // 2]
+            remove = lies_over(pink)
+            core.filming[e.task] = True
+            seen = ImageGrab.grab(all_screens=False).convert("RGB").getpixel(
+                (pink[0] + 20, pink[1] + 20))
+            do("look", app="notepad")
+            remove()
+            out[name] = {"film": saved_film(core, e), "window": [x, y, right - x, low - y],
+                         "field": field, "on_screen": seen}
+            close_all()
+            time.sleep(1)
+        return out
+    out = run(lab, tmp_path, body)
+    print("\n", out)
+    for name, o in out.items():
+        assert tuple(o["on_screen"]) == (255, 0, 255), "the pink window was not on top"
+        page, = pictures(o["film"])
+        show_in_log(name, o["film"])
+        x, y, w, h = o["window"]
+        scale = min(1, 1280 / w, 756 / h)
+        left, top = (1280 - w * scale) / 2, (756 - h * scale) / 2
+        fx, fy, fw, fh = o["field"]
+        box = [round(v) for v in (left + (fx - x) * scale, top + (fy - y) * scale,
+                                  left + (fx - x + fw) * scale, top + (fy - y + fh) * scale)]
+        inner = page.crop(box)
+        colours = inner.getcolors(1 << 24)
+        assert not any(near(c, (255, 0, 255)) for _, c in page.getcolors(1 << 24))
+        cover = sum(n for n, c in colours if near(c, (0x22, 0x30, 0x2b)))
+        share = cover / (inner.width * inner.height)
+        print(name, "covered share of the text field", round(share, 4), "field", box)
+        assert share > 0.99 if name == "card" else share < 0.2
+        if name == "plain":                        # it was really drawn, not left black or empty
+            white = sum(n for n, c in colours if min(c) > 235) / (inner.width * inner.height)
+            assert white > 0.7, white
