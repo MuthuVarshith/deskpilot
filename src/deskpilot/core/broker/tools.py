@@ -49,6 +49,7 @@ class Tool:
     secret_fields: tuple[str, ...] = ()
     paths: Callable[[Any], list[str]] = lambda a: []
     max_grade: str = "A"
+    expects: tuple[str, ...] = ()            # what a planner may name in expected_effect
     collection: str | None = None            # what the browser pages are registered under
 
     def worker_for(self, route: Route | str | None) -> str:
@@ -68,7 +69,7 @@ class Tool:
         """What the planner may know about this tool. Written by us, never by an application."""
         return {"tool": self.name, "kind": self.kind, "app_id": self.app_id,
                 "object_type": self.object_type, "target_argument": self.target_argument,
-                "after": self.undoable, "arguments": self.args.model_json_schema()}
+                "after": self.undoable, "expected_effect_keys": list(self.expects), "arguments": self.args.model_json_schema()}
 
 
 def http(ctx: Context, method: str, path: str, body: Any = None,
@@ -155,7 +156,7 @@ def rest_create(name: str, app_id: str, collection: str, object_type: str, model
         request=lambda a, c: create(c, collection, a.model_dump(mode="json")),
         effect=lambda a: {k: getattr(a, k) for k in fields},
         read_back=read_back, precheck=check, destinations=destinations,
-        secret_fields=secret_fields, collection=collection)
+        secret_fields=secret_fields, collection=collection, expects=fields)
 
 
 # -- argument models -------------------------------------------------------------
@@ -306,7 +307,7 @@ def phase1_tools() -> list[Tool]:
              request=lambda a, c: http(c, "PATCH", f"/customers/{a.customer_id}", _changes(a),
                                        {"If-Match": str(a.version)}),
              effect=_changes, read_back=_update_back, precheck=_update_check,
-             target_argument="customer_id"),
+             target_argument="customer_id", expects=tuple(Changes.model_fields)),
         rest_create("tasks.create", "mock_tasks", "tasks", "task", CreateTask,
                     ("customer_id", "title"), scope="TASK", risk=Risk.MEDIUM,
                     undoable="The task can be deleted"),

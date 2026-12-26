@@ -96,8 +96,11 @@ def apply(t: TaskState, seq: int, event: E, op_id: str | None, launch_id: str,
             t.refused.pop(p.proposal["tool"], None)
             op = Operation(op_id, t.task_id, p.proposal["tool"], p.effect_kind, p.effect_key,
                            p.effect_generation, p.tool_schema_version, p.proposal)
+        case E.ACTION_VALIDATED:
+            op = replace(op, detail=",".join(p.failed_checks))      # our own codes, never content
         case E.POLICY_EVALUATED:
-            op = replace(op, risk=p.risk.value, route=p.route.value if p.route else None,
+            op = replace(op, detail=",".join(p.reasons) if p.decision == "DENY" else "",
+                         risk=p.risk.value, route=p.route.value if p.route else None,
                          policy_version=p.policy_version, fingerprint=p.fingerprint,
                          needs_person=p.decision == "ASK")
         case E.APPROVAL_REQUESTED:
@@ -113,6 +116,8 @@ def apply(t: TaskState, seq: int, event: E, op_id: str | None, launch_id: str,
             status = {E.APPROVAL_GRANTED: "GRANTED", E.APPROVAL_REJECTED: "REJECTED",
                       E.APPROVAL_EXPIRED: "EXPIRED"}[event]
             t.approvals[p.approval_id] = replace(a, status=status)
+            if event is E.APPROVAL_REJECTED:
+                op = replace(op, detail="PERSON_SAID_NO")
         case E.DISPATCH_STARTED:
             if op.needs_person != (p.approval_id is not None):
                 raise ReplayError("dispatch without the required approval")

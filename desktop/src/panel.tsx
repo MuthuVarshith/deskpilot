@@ -118,7 +118,8 @@ function Ask({ a }: { a: Approval }) {
 }
 
 function Row({ s }: { s: Step }) {
-  const [label, tone] = STATES[s.state] ?? ["Working", "text-soft"];
+  const [label, tone] = s.detail === "PERSON_SAID_NO" ? ["You said no", "text-soft"]
+    : STATES[s.state] ?? ["Working", "text-soft"];
   return (
     <li className="flex items-baseline gap-2 py-1.5 text-sm">
       <span className="min-w-0 flex-1 truncate">{action(s.tool)}</span>

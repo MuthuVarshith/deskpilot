@@ -204,3 +204,25 @@ def test_the_live_check_measures_a_run_with_the_truth_file(lab, tmp_path):
         "COMPLETE", 3, 0, [])
     assert r["report_written"] and r["secrets_sent"] == [] and r["emails_sent"] == 0
     assert r["usage"]["calls"] == 7
+
+
+def test_a_denied_action_says_why(env):
+    """Found with real models: they put the report's path in expected_effect, and were denied
+    without a reason."""
+    def think(results):
+        steps = [("files.write_report", {"path": report, "content": "x"}, {"path": report}),
+                 ("files.write_report", {"path": report}),
+                 ("files.write_report", {"path": "/etc/report.txt", "content": "x"}),
+                 ("no.such_tool", {})]
+        return steps[len(results)] if len(results) < len(steps) else ("finish", {})
+    e = env()
+    report = str(e.docs / "r.txt")
+
+    def body(core, e):
+        r = plan(core, e, think)
+        return r, [json.loads(m["content"]) for m in json.loads(r["bodies"][-1])["messages"]
+                   if m["role"] == "tool"], core.context(e.task)["tools"]
+    r, told, tools = e.run(body)
+    assert [x["detail"] for x in told] == ["EXPECTED_EFFECT", "ARGUMENTS", "PATH", "UNKNOWN_TOOL"]
+    keys = {t["tool"]: t["expected_effect_keys"] for t in tools}
+    assert keys["files.write_report"] == [] and "email" in keys["crm.create_customer"]
