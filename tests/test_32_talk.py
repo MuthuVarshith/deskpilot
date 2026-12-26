@@ -63,7 +63,7 @@ class Panel:
     def __init__(self, p):
         self.p, self.said = p, []
         p.core.pool.call = speech(p.core.pool.call, self.said)
-        for folder, file in (("speech", "tokens.txt"), ("voices", "x.onnx")):
+        for folder, file in (("speech", "tokens.txt"), ("speech/rasa", "tokens.txt")):
             d = p.data.parent / folder
             d.mkdir(exist_ok=True)
             (d / file).write_text("x")
@@ -110,7 +110,7 @@ def test_words_are_read_back_and_start_only_when_nobody_objects(env):
         ran = p.talk.go(third)
         return {"texts": [text, text2], "old": old, "gone": gone, "nothing": nothing,
                 "ran": ran, "again": p.talk.go(third), "begun": p.begun,
-                "last": x.said[-1], "talk": p.view()["talk"]}
+                "last": " ".join(x.said[-2:]), "talk": p.view()["talk"]}
     r = env().run(body)
     assert r["texts"] == ["You said: open notepad. I am starting.",
                           "You said: no wait open calculator. I am starting."]
@@ -136,7 +136,7 @@ def test_nothing_starts_unheard_doubtful_late_or_when_the_talk_is_off(env):
         _, id = x.say("open notepad")
         p.talk.switch_off()
         off = [p.talk.go(id), x.hear("open notepad"), p.talk.next(), p.talk.view()]
-        p.data.parent.joinpath("voices", "x.onnx").unlink()
+        p.data.parent.joinpath("speech", "rasa", "tokens.txt").unlink()
         return [unheard, *after, late, off, doubt[0], p.talk.switch_on(), p.begun]
     no = {"refused": "NOT_WANTED_ANY_MORE"}
     unheard, after, starts, late, off, doubt, on, begun = env().run(body)

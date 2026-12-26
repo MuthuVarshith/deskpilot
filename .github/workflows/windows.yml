@@ -1,7 +1,7 @@
 name: Windows checks
 on:
   push:
-    branches: [main]
+    branches: [main, claude/project-thread-uq22ve]
   workflow_dispatch:
 permissions:
   contents: read
@@ -48,14 +48,14 @@ jobs:
         # them at once this machine was so busy that harmless time limits ran out.
         run: |
           bad=0
-          ls tests/test_*.py | grep -vE 'test_(18|19|22|27_web|30|31)' | xargs -P 8 -I{} sh -c \
+          ls tests/test_*.py | grep -vE 'test_(18|19|22|27_web|30|31|33)' | xargs -P 8 -I{} sh -c \
             'python -X utf8 -m pytest -v -rs --tb=short --durations=5 -o faulthandler_timeout=60 \
               -o faulthandler_exit_on_timeout=true {} > $(basename {}).log 2>&1' || bad=1
           cat test_*.log; exit $bad
       - name: Browser, button and panel, one at a time because they need a calm machine and the front window
         if: always()
         timeout-minutes: 12
-        run: python -X utf8 -m pytest -v -s -rs --tb=short -o faulthandler_timeout=90 tests/test_18_browser.py tests/test_19_panel.py tests/test_27_web_driver.py tests/test_30_whole_booking.py tests/test_31_practice_sites.py
+        run: python -X utf8 -m pytest -v -s -rs --tb=short -o faulthandler_timeout=90 tests/test_18_browser.py tests/test_19_panel.py tests/test_33_talk_panel.py tests/test_27_web_driver.py tests/test_30_whole_booking.py tests/test_31_practice_sites.py
   # "[panel]": only the button and panel, on several fresh machines, because the first start of a
   # program on a new Windows machine is the hardest one.
   panel:
@@ -84,7 +84,7 @@ jobs:
           npm ci --ignore-scripts
           npx --no-install install-electron
           npm run build
-      - run: python -X utf8 -m pytest -v -s -rs --tb=short -o faulthandler_timeout=90 tests/test_19_panel.py tests/test_26_desktop_again.py
+      - run: python -X utf8 -m pytest -v -s -rs --tb=short -o faulthandler_timeout=90 tests/test_19_panel.py tests/test_33_talk_panel.py tests/test_26_desktop_again.py
   # Slow, so only when the commit message asks for it.
   sweep:
     if: contains(github.event.head_commit.message, '[sweep]')

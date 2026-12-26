@@ -234,14 +234,21 @@ export class Talk {
   private async pump(s: Session): Promise<void> {
     if (s.pumping) return;
     s.pumping = true;
+    const next = () => ({ turn: s.turn, x: this.dp.talkNext() });
+    let early: ReturnType<typeof next> | null = null;        // made while the last one is heard
     try {
       while (this.s === s) {
         while (s.hearing || s.asked) { await this.quiet(s); if (this.s !== s) return; }
-        const turn = s.turn, x = await this.dp.talkNext();
+        const { turn, x: coming } = early ?? next(), x = await coming;
+        early = null;
         if (this.s !== s) return;
         if (!x) break;
         if (x.refused !== undefined) { this.tell(x.refused); break; }
         if (turn !== s.turn) continue;
+        if (!(x as Said).starts) {                          // what starts work is always the last
+          early = next();
+          early.x.catch(() => undefined);                   // looked at when its turn comes
+        }
         await this.play(s, x as Said);
         if (this.s === s && turn === s.turn && (x as Said).starts) await this.go(s, turn, (x as Said).id);
       }

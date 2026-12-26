@@ -4,7 +4,7 @@ name: Voice check
 # No key, and nobody's own voice.
 on:
   push:
-    branches: [main, claude/project-thread-uq22ve-voice]
+    branches: [main, claude/project-thread-uq22ve]
 permissions:
   contents: read
 env:
@@ -41,7 +41,7 @@ jobs:
         shell: bash
         run: python -m venv speaker && . speaker/*/activate && pip install -q piper-tts && python -m evals.say said
       - name: Tests of this part
-        run: python -m pytest -q -rs tests/test_23_voice.py tests/test_26_setup_voice.py tests/test_31_speak.py
+        run: python -m pytest -q -rs tests/test_23_voice.py tests/test_26_setup_voice.py tests/test_34_speak.py
       - name: Four languages through DeskPilot's own voice process
         env:
           DESKPILOT_VOICE_TEST: said

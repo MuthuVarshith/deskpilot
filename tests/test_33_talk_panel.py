@@ -284,9 +284,9 @@ def test_speaking_over_it_pauses_and_a_noise_lets_it_go_on(talk):
     t.say(0.5)
     t.count("heard", 1)
     t.state("Speaking")                                   # it goes on where it was
-    after = t.count("next", 2)[1][0] - begun
-    assert after > 3 + 1                                  # it was still while the person spoke
+    t.count("next", 2)
     t.state("Listening")
+    assert time.time() - begun > 3 + 0.3 + 1              # it was still while the person spoke
     t.d.quit()
 
 
@@ -383,3 +383,68 @@ def test_a_long_piece_goes_in_parts(talk):
         time.sleep(0.1)
     assert 16.5 < t.count("heard", 1)[0][2]["seconds"] < 24
     t.d.quit()
+
+
+# -- the panel, the real conversation in the core and the real agent process ----------------
+
+def only_the_models(p):
+    """Everything is real but the speech models: the sound is loud or not, and the words are in
+    a file."""
+    real, sizes = p.core.pool.call, []
+    speech = p.data.parent / "speech"
+    (speech / "rasa").mkdir(parents=True, exist_ok=True)
+    (speech / "tokens.txt").write_text("x")
+    (speech / "rasa" / "tokens.txt").write_text("x")
+
+    def call(kind, req, timeout):
+        if kind == "read-voice":
+            assert req["live"] is True
+            sizes.append(len(req["pcm"]))
+            if req["more"]:
+                return {"outcome": "RESPONDED", "detail_code": "OK", "body": None}
+            words = json.loads((p.data / "words").read_text())
+            (p.data / "words").write_text(json.dumps(words[1:]))
+            return {"outcome": "RESPONDED", "detail_code": "OK",
+                    "body": {"text": words[0], "doubtful": False}} if words[0] else {
+                        "outcome": "NOT_SENT", "detail_code": "NOTHING_HEARD"}
+        if kind == "read-speak":
+            with (p.data / "spoken").open("a", encoding="utf-8") as f:
+                f.write(json.dumps([req["lang"], req["text"]]) + "\n")
+            return {"outcome": "RESPONDED", "detail_code": "OK",
+                    "body": {"pcm": tone(0.6), "rate": 22050}}
+        return real(kind, req, timeout)
+    p.core.pool.call = call
+
+
+def test_a_spoken_wish_is_corrected_done_and_answered_aloud(desk):  # noqa: F811
+    def says(action, reason, arguments=None):
+        return {"text": json.dumps({"action": action, "arguments": arguments or {},
+                                    "reason": reason, "expected_effect": {}}),
+                "wants_action": True}
+    d = desk(agent="model", change=only_the_models, script=[
+        says("finish", "నేను సిద్ధంగా ఉన్నాను.")])
+    t = Talking(d)
+    t.put("words", ["నోట్‌ప్యాడ్ తెరువు", "", "కాదు, నువ్వు సిద్ధమా"])
+    spoken = lambda: [json.loads(x) for x in (  # noqa: E731
+        d.e.data / "spoken").read_text("utf-8").splitlines()] \
+        if (d.e.data / "spoken").exists() else []
+    t.start()
+    t.say()
+    d.until(lambda: spoken(), 10)
+    assert spoken()[0][0] == "te" and "నోట్‌ప్యాడ్ తెరువు" in spoken()[0][1]
+    left = lambda: len(json.loads((d.e.data / "words").read_text()))  # noqa: E731
+    t.say()                                               # a noise while it reads back
+    d.until(lambda: left() == 1)
+    t.say()                                               # and then other words
+    d.until(lambda: any("సిద్ధమా" in x for _, x in spoken()), 10)
+    d.until(lambda: any("నేను సిద్ధంగా ఉన్నాను" in x for _, x in spoken()), 30)
+    sent = (d.e.data.parent / "sent.jsonl").read_text("utf-8")
+    assert "సిద్ధమా" in json.dumps(json.loads(sent.splitlines()[0]), ensure_ascii=False)
+    assert "తెరువు" not in sent.splitlines()[0].split("earlier_talk")[0]   # never became a task
+    t.closed("Listening")                                 # the panel went out of the way
+    d.open()
+    d.page.get_by_text("Nothing was done").wait_for()
+    t.shot("talk-answered")
+    d.page.get_by_role("button", name="End the talk").click()
+    d.until(lambda: t.live() == 0)
+    d.quit()

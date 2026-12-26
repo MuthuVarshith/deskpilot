@@ -390,6 +390,8 @@ function line(v: View | null): [string, string] {
   if (v.task.status !== "RUNNING" && v.task.declined) return ["Stopped, as you said", "text-soft"];
   if (v.task.status === "COMPLETE" && v.task.your_turn)
     return ["Filled in. Check it and pay in the browser", "text-pine"];
+  if (v.talk?.on && v.task.status === "BLOCKED" && !v.task.steps.length)
+    return ["Nothing was done", "text-soft"];                 // often only a question was answered
   if (v.task.status !== "RUNNING") return OUTCOMES[v.task.status] ?? [words(v.task.status), "text-soft"];
   const last = v.task.steps.at(-1);
   return [last && !(last.state in STATES) ? action(last.tool) : "Thinking", "text-pine"];

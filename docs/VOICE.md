@@ -2,9 +2,11 @@
 
 Owner of: how DeskPilot listens and speaks, which speech models it uses and why.
 
-Code: `workers/voice.py` (speech to text), `workers/speak.py` (text to speech), `setup_voice.py` (the download), `Program.hear` in `core/main.py`, and the microphone in `desktop/src/panel.tsx`.
+Code: `workers/voice.py` (speech to text), `workers/speak.py` (text to speech), `setup_voice.py` (the download), `core/talk.py` (the conversation), `Program.hear` in `core/main.py`, the microphone button in `desktop/src/panel.tsx`, and `desktop/src/talk.ts` with `finder.ts` (the open microphone and the playing).
 
 ## 1. Rules
+
+These are the rules of the microphone button. Section 7 says what is different in a conversation.
 
 - **It listens only between two presses of the microphone button**, for at most 30 seconds. At any other time the panel is refused the microphone.
 - **The sound never leaves the computer and is never written to a file,** the log or the database. It is forgotten when the words are known.
@@ -79,3 +81,15 @@ In a conversation, sound comes without a button for each sentence. **Silero VAD*
 Tried with made noise, a clap and a tone (no voice found), and with all fourteen sentences of section 5 (none lost). It cannot tell whose voice it is: a television counts as somebody speaking.
 
 NOT TESTED: how pleasant and clear the voices are to a person who speaks these languages, a real microphone and room, a normal laptop.
+
+## 7. The conversation
+
+“Talk with DeskPilot” in the panel starts it, and the same button ends it. What each spoken sentence may and may not do is owned by SYSTEM_ARCHITECTURE.md, section 8.
+
+- **The microphone stays open from one press to the next.** The panel and the round button show it the whole time. It ends by itself after 3 minutes without words, and with Stop or Quit. DeskPilot never opens it by itself.
+- **Only speech leaves the page.** `finder.ts` cuts out the pieces that are louder than the room, with 0.3 s before them and 0.7 s of quiet after them, at most 29 s. Everything else is forgotten at once. The pieces go to the voice process on the same computer, never further.
+- **What was heard is read back before it starts anything.** Then there are 1.2 seconds to object. “No” drops it, other words replace it, and a doubtful sentence is asked for again.
+- **Speaking interrupts.** DeskPilot is silent as soon as it hears a voice. If it was only a noise, it goes on where it was. Because its own voice is played by the same page, the browser's echo canceller can take it out of the microphone's sound.
+- One sentence is made while the last one is heard, so that the gaps are short.
+
+The panel, the core, the agent and pretend speech models are tested together in `tests/test_33_talk_panel.py`. NOT TESTED: real speakers next to a real microphone, a noisy room, and whether the fixed Hindi, Telugu and Kannada sentences in `core/talk.py` sound natural to a native speaker.
