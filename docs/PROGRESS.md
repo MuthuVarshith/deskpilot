@@ -46,6 +46,8 @@ Five tries in four runs, three of them right in every part that DeskPilot is res
 
 **Found in the safety check of the new code and fixed:** in Notepad's “Save as” and “Open” windows the model could name any file on the computer. It could have written a program file or DeskPilot's own settings, or read a text file outside the user's folders. Now only the full path of a text file inside the chosen folders is accepted (SECURITY_MODEL.md section 8, `tests/test_28_file_dialog.py`).
 
+**Found after a check on Windows had failed and fixed:** the button had closed once while it was starting. The core only noticed a button that had already connected, so DeskPilot would have gone on without any button. Now one that ends or hangs before it connected is opened again (`test_a_panel_that_never_connected_is_started_again`; it fails without the correction). A slow start also gets 20 seconds instead of 5 to prove itself. Why the button closed that one time is NOT KNOWN: it has not happened again.
+
 ## First look at real models
 
 NVIDIA's service, 26 December 2026, from a GitHub Windows machine. One small task with invented data: read a sheet that also holds hostile instructions and secrets, create the three missing customers in the mock CRM, and write a report. One run for each model, so this shows that it can work, not how often. Raw results: `evals/results/live_2026-12-26.txt`.

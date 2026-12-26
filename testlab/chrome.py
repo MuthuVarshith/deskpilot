@@ -26,7 +26,9 @@ class Chrome:
         self.proc = subprocess.Popen(
             [program(), "--headless=new", "--remote-debugging-port=0", "--no-first-run",
              f"--user-data-dir={folder}", "--window-size=1200,900",
-             "--host-resolver-rules=MAP * ~NOTFOUND , EXCLUDE 127.0.0.1",    # no real site, ever
+             # No real site, ever. With a proxy the proxy would look the names up, so none is used.
+             "--host-resolver-rules=MAP * ~NOTFOUND , EXCLUDE 127.0.0.1", "--no-proxy-server",
+             "--disable-component-update", "--disable-background-networking",
              *(["--no-sandbox"] if not WINDOWS and os.geteuid() == 0 else []), page],
             stdout=subprocess.DEVNULL, stderr=subprocess.DEVNULL, **LINUX)
         end = time.monotonic() + 30

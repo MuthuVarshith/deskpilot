@@ -10,7 +10,7 @@ jobs:
   whole:
     if: contains(github.event.head_commit.message, '[whole]')
     runs-on: windows-latest
-    timeout-minutes: 30
+    timeout-minutes: 40
     strategy:
       fail-fast: false
       matrix:
@@ -50,7 +50,7 @@ jobs:
         run: python tools/ci_keys.py
       - name: Everything together
         if: always()
-        timeout-minutes: 12
+        timeout-minutes: 22
         run: |
           pip install -q imageio==2.37.2 imageio-ffmpeg==0.6.0
           python -m evals.whole said/te-notepad-${{ matrix.voice }}.wav --out whole-out ${{ matrix.voice == 'maya' && '--film' || '' }}

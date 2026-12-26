@@ -46,6 +46,8 @@ def screen():
         os.environ["DISPLAY"] = ":" + f.readline().strip()
     yield
     x.terminate()
+    x.wait()                                       # or it takes the next one's socket away
+    os.environ.pop("DISPLAY")                      # another file starts its own
 
 
 @pytest.fixture(scope="module")
