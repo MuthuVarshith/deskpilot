@@ -40,7 +40,8 @@ SraVaani was chosen for the fewest wrong words in Telugu, Kannada and Hindi and 
 | --- | --- | --- |
 | Download, fingerprint, second start without download | GitHub Linux | PASS |
 | Made sentences in Telugu, Hindi and English, public Kannada recordings, through DeskPilot's own voice process | GitHub Linux | PASS. First sentence 3.7 s with loading, later ones 0.5 to 0.9 s |
-| The microphone button with a pretend microphone | Linux | PASS |
+| The same on GitHub's Windows Server 2025 | Windows | PASS. First sentence 6.5 s with loading, the second 3.7 s, 785 MB of memory |
+| The microphone button with a pretend microphone, and a Telugu sentence through it into a task | Linux, Windows Server 2025 | PASS |
 | A person's own voice, a real microphone, noise in a room | | NOT TESTED |
 
 The made sentences come from the free program Piper (`evals/say.py`). Neither Piper nor its voices are part of DeskPilot. The comparison is `evals/voice.py`.

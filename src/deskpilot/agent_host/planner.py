@@ -60,7 +60,10 @@ Mouse and keyboard: the desktop tools work in real applications on the user's sc
   such as ["1", "2", "*", "3", "Enter"].
 - When the work is done, use desktop.check with a text that is visible now and proves the result,
   such as the number a calculator shows. It must not have been there at the start. Without this
-  check, as the last desktop action, the task does not count as complete. Save files first.
+  check, as the last desktop action, the task does not count as complete.
+- Save only when the user asks for it, or when you changed a file that already existed, and save
+  before the check. Otherwise do not save, and give the check "unsaved_is_fine": true. That is
+  also the answer to CHANGES_ARE_NOT_SAVED when nobody asked you to save.
 - desktop.type clicks the field and writes at the end of its text. You need no click and no
   Ctrl+End before it. To add a line at the end, use "new_line": true and write only the line. Do not
   write a line break yourself.
@@ -121,7 +124,7 @@ class Planner:
                 + (WEB_RULES if "web.open" in self.tools else "")
                 + (SCHEDULE_RULES if "schedule.create" in self.tools else "")
                 + (f"\nIt is now {context['now']}." if context.get("now") else "")
-                + "\nFolders you may use: " + json.dumps(context["folders"])},
+                + "\nFolders you may use:\n" + "\n".join(context["folders"])},
             {"role": "user", "text": context["request"] + (TAUGHT + "\n".join(
                 f"- {x}" for x in context["taught"]) if context.get("taught") else "")}]
         self.steps: list[tuple[str, dict[str, Any]]] = []

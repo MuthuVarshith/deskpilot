@@ -225,7 +225,7 @@ def file_field(s: dict[str, Any]) -> dict[str, Any] | None:
 def may_use_file(name: str, folders: list[str]) -> bool:
     """Only a full path of a text file inside the user's folders. Otherwise an application would
     open or save what the file tools may not, such as DeskPilot's own settings."""
-    if re.search(r'["%*?<>|]|[ .]$|:.*:', name) or not name.lower().endswith(TEXT_FILES):
+    if re.search(r'["%*?<>|]|[ .]$|:.*:|[\\/]{2}', name) or not name.lower().endswith(TEXT_FILES):
         return False
     p = Path(name)
     return p.is_absolute() and any(p.resolve().is_relative_to(Path(f).resolve()) for f in folders)
