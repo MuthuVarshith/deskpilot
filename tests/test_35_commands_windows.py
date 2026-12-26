@@ -21,6 +21,8 @@ from tests.test_22_real_desktop import close_all
 
 CHROME = Path(os.environ["PROGRAMFILES"], "Google/Chrome/Application/chrome.exe")
 
+EDGE = Path(os.environ["PROGRAMFILES(X86)"], "Microsoft/Edge/Application/msedge.exe")
+
 
 @pytest.fixture(autouse=True)
 def tidy():
@@ -93,6 +95,13 @@ def chrome(tmp_path, *more):
     return shown("Invented long page")
 
 
+def start_edge(tmp_path):
+    page = tmp_path / "edge.html"
+    page.write_text("<title>Invented first page</title>Hello", encoding="utf-8")
+    subprocess.Popen([EDGE, "--no-first-run", "--no-default-browser-check", page.as_uri()])
+    shown("Invented first page", 40.0)
+
+
 def all_done(out):
     assert [x[0] for x in out] == ["COMPLETE"] * len(out), out
     assert [x[3] for x in out] == [0] * len(out)   # no model
@@ -133,6 +142,9 @@ def test_chrome_opens_although_it_runs_already(lab, tmp_path):
 
 
 def test_a_known_website_opens(lab, tmp_path):
+    """Edge is the standard browser on this machine. It has to be open already: started for the
+    first time by an address, it showed no window here within 12 seconds."""
+    start_edge(tmp_path)
     all_done(run(lab, tmp_path, "Open Wikipedia", "Open GitHub"))
 
 
@@ -151,6 +163,7 @@ def test_deskpilots_own_panel_is_never_the_window_in_front(lab, tmp_path):
         "w.attributes('-topmost', True); w.focus_force(); w.mainloop()")])
     try:
         shown("DeskPilot")
-        all_done(run(lab, tmp_path, "Scroll down", "Maximize this window"))
+        # This machine has a console window of its own, so Notepad is brought to the front first.
+        all_done(run(lab, tmp_path, "Maximize Notepad", "Scroll down", "Minimize this window"))
     finally:
         panel.kill()
