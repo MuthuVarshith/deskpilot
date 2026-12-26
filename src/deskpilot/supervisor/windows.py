@@ -13,7 +13,9 @@ import time
 from pathlib import Path
 from typing import Any
 
+import win32con
 import win32event
+import win32gui
 import win32process
 
 from ..core.ipc import framing
@@ -25,6 +27,7 @@ from .windows_job import Job, ended, interpreter
 
 MODULES = ("deskpilot.agent_host.main", "deskpilot.model_gateway.main")
 START_LIMIT = 30.0
+STOP_KEYS = win32con.MOD_CONTROL | win32con.MOD_ALT | 0x4000      # 0x4000: not while held
 
 
 def stop_event_name(supervisor_pid: int) -> str:
@@ -40,7 +43,9 @@ def request_stop(supervisor_pid: int) -> None:
 
 class WindowsSupervisor:
     def __init__(self, data_dir: Path, core_module: str, core_config: dict[str, Any],
-                 test_drivers: bool = False, stderr: Path | None = None):
+                 test_drivers: bool = False, stderr: Path | None = None,
+                 shell: list[str] | None = None):
+        self.shell = shell
         self.dir, self.core_module, self.core_config = data_dir, core_module, core_config
         self.test_drivers, self.stderr = test_drivers, stderr
         self.workers: dict[int, tuple[Any, Job]] = {}
@@ -57,6 +62,13 @@ class WindowsSupervisor:
         stop = win32event.CreateEvent(
             pw.security_attributes(win32event.EVENT_ALL_ACCESS), False, False,
             stop_event_name(os.getpid()))
+        self.stop_address = pw.new_name()
+        threading.Thread(target=self.stop_door, args=(stop,), daemon=True).start()
+        self.shortcut = None
+        if self.shell:                            # the test lab must not take the user's keys
+            tried = threading.Event()
+            threading.Thread(target=self.watch_shortcut, args=(stop, tried), daemon=True).start()
+            tried.wait(5)
         name, key = pw.new_name(), new_key()
         pipe = pw.create(name)
         core_job = Job()
@@ -102,6 +114,29 @@ class WindowsSupervisor:
             for process, _ in [*self.workers.values(), *self.others, (core, core_job)]:
                 ended(process, 2000)              # their files are closed when this returns
 
+    def stop_door(self, stop) -> None:
+        """To connect is to press Stop. It works while the core is busy or frozen."""
+        door = pw.create(self.stop_address)
+        while True:
+            try:
+                pw.accept(door)
+            except pw.pywintypes.error:
+                pass                              # it left at once, which still means Stop
+            win32event.SetEvent(stop)
+            pw.disconnect(door)
+
+    def watch_shortcut(self, stop, tried: threading.Event) -> None:
+        """Here and not in the shell, so it works when the panel is frozen or gone."""
+        try:
+            win32gui.RegisterHotKey(None, 1, STOP_KEYS, win32con.VK_BACK)
+            self.shortcut = "Ctrl+Alt+Backspace"
+        except pw.pywintypes.error:
+            return                                # another program has it; the panel shows none
+        finally:
+            tried.set()
+        while win32gui.GetMessage(None, 0, 0)[0] > 0:
+            win32event.SetEvent(stop)
+
     def reply(self, pipe, msg: dict[str, Any]) -> None:
         try:
             framing.send(pipe, msg)
@@ -128,6 +163,14 @@ class WindowsSupervisor:
                                    self.stderr)
                 self.others.append((process, job))
                 self.reply(pipe, {"reply": "started", "pid": pid})
+            case "start_shell" if self.shell:
+                job = Job()
+                process, pid = job.start(self.shell, self.outer, msg["config"], self.stderr)
+                self.others.append((process, job))
+                self.reply(pipe, {"reply": "started", "pid": pid})
+            case "stop_door":
+                self.reply(pipe, {"reply": "door", "address": self.stop_address,
+                                  "shortcut": self.shortcut})
             case "clear_stop":
                 self.control.clear()
                 self.reply(pipe, {"reply": "cleared"})
@@ -162,7 +205,7 @@ def main() -> None:
     sys.exit(WindowsSupervisor(
         Path(cfg["data"]), cfg["core_module"], cfg["core_config"],
         cfg.get("test_drivers", False),
-        Path(cfg["stderr"]) if cfg.get("stderr") else None).run())
+        Path(cfg["stderr"]) if cfg.get("stderr") else None, cfg.get("shell")).run())
 
 
 if __name__ == "__main__":

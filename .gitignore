@@ -8,3 +8,5 @@ evals/results/plan.json
 *.zip
 .env*
 src/deskpilot/core/db/bin/
+desktop/node_modules/
+desktop/dist/

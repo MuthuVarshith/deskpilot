@@ -18,6 +18,17 @@ jobs:
           python-version: "3.13"
       - run: pip install --require-hashes -r requirements.lock
       - run: python tools/get_sqlite.py
+      - uses: actions/setup-node@v5
+        with:
+          node-version: "22"
+      - name: Build the panel
+        working-directory: desktop
+        run: |
+          npm ci --ignore-scripts
+          npx --no-install install-electron
+          npm run check
+          npm run build
+          npm audit --omit=dev
       - name: Versions
         run: |
           python -c "import platform,sqlite3,sys;print(platform.platform(),sys.version,'shipped SQLite',sqlite3.sqlite_version)"
@@ -33,13 +44,17 @@ jobs:
         timeout-minutes: 12
         shell: bash
         run: |                        # a test that hangs prints where, and ends its file's run
-          for f in tests/test_*.py; do
+          for f in $(ls tests/test_*.py | grep -v test_19); do
             python -X utf8 -m pytest -v -rs --tb=short --durations=5 -o faulthandler_timeout=60 \
               -o faulthandler_exit_on_timeout=true $f > $(basename $f).log 2>&1 &
             pids="$pids $!"
           done
           bad=0; for p in $pids; do wait $p || bad=1; done
           cat test_*.log; exit $bad
+      - name: The button and panel, alone because it needs the keyboard and the front window
+        if: always()
+        timeout-minutes: 6
+        run: python -X utf8 -m pytest -v -s -rs --tb=short -o faulthandler_timeout=90 tests/test_19_panel.py
   # Slow, so only when the commit message asks for it.
   sweep:
     if: contains(github.event.head_commit.message, '[sweep]')

@@ -23,15 +23,21 @@ class Server:
     """`methods` maps a role to the only calls it may make."""
 
     def __init__(self, path: str | Path, keys: dict[Role, bytes],
-                 methods: dict[Role, dict[str, Callable[..., Any]]]):
+                 methods: dict[Role, dict[str, Callable[..., Any]]],
+                 lock: threading.Lock | None = None, connections: int = MAX_CONNECTIONS,
+                 gone: Callable[[Role], None] = lambda role: None):
+        """`lock` is shared when two servers reach one core. `gone` runs when a proven client
+        leaves."""
         self.keys, self.methods, self.path = keys, methods, path
         self.closing = False
         self.refused = 0
-        self.lock = threading.Lock()              # one request at a time reaches the core
-        self.slots = threading.BoundedSemaphore(MAX_CONNECTIONS)
+        self.proven = 0                           # clients that proved who they are
+        self.gone = gone
+        self.lock = lock or threading.Lock()      # one request at a time reaches the core
+        self.slots = threading.BoundedSemaphore(connections)
         if sys.platform == "win32":
             from . import pipe_windows
-            self.pipes = pipe_windows.create_all(str(path), MAX_CONNECTIONS)
+            self.pipes = pipe_windows.create_all(str(path), connections)
             return
         self.sock = socket.socket(socket.AF_UNIX)
         old = os.umask(0o177)
@@ -87,6 +93,7 @@ class Server:
                 if uid != os.getuid():
                     raise AuthError("another user")
             role = server_side(conn, self.keys)
+            self.proven += 1
             conn.settimeout(None)
             session = Session(role, self.keys[role])
             while True:
@@ -97,6 +104,9 @@ class Server:
         except (AuthError, framing.BadMessage, TimeoutError, OSError) as exc:
             self.refused += 1
             log.warning("connection refused role=%s reason=%s", role, exc)
+        finally:
+            if role is not None:
+                self.gone(role)
 
     def _handle(self, role: Role, method: str, params: dict[str, Any]) -> dict[str, Any]:
         if method == "session.renew":

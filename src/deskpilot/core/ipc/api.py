@@ -87,10 +87,14 @@ def new_address(directory: Path, what: str) -> str:
 
 def start(core: Core, directory: Path, agent_task: str | None) -> tuple[Server, bytes]:
     """Returns the server and the launch secret, which never leaves this process whole."""
+    return serve(directory, "core", methods(core, agent_task))
+
+
+def serve(directory: Path, what: str, table: dict[Role, dict[str, Any]], **kw: Any
+          ) -> tuple[Server, bytes]:
     launch_secret = secrets.token_bytes(32)
-    name = new_address(directory, "core")
-    keys = {r: role_key(launch_secret, r) for r in (Role.SHELL, Role.AGENT, Role.GATEWAY)}
+    keys = {r: role_key(launch_secret, r) for r in table}
     os.chmod(directory, 0o700)
-    server = Server(name, keys, methods(core, agent_task))
+    server = Server(new_address(directory, what), keys, table, **kw)
     threading.Thread(target=server.serve_forever, daemon=True).start()
     return server, launch_secret

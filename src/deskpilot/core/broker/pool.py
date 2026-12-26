@@ -65,6 +65,15 @@ class WorkerPool:
         """Secrets travel through the child's standard input, never its command line."""
         return self._ask({"cmd": "start_process", "module": module, "config": config})[0]["pid"]
 
+    def start_shell(self, config: dict[str, Any]) -> int | None:
+        """The button and panel. The supervisor knows the program; the core cannot choose one."""
+        return self._ask({"cmd": "start_shell", "config": config})[0].get("pid")
+
+    def stop_door(self) -> dict[str, Any]:
+        """Where the shell presses Stop, and the shortcut that is in force, if any."""
+        r = self._ask({"cmd": "stop_door"})[0]
+        return {"stop": r["address"], "shortcut": r["shortcut"]}
+
     def _worker(self, kind: str) -> tuple[int, socket.socket]:
         if kind not in self.workers and sys.platform == "win32":
             self.workers[kind] = self._windows_worker(kind)

@@ -25,8 +25,8 @@ WINDOWS = sys.platform == "win32"
 LOST = -99                       # the supervisor ended without a result
 
 
-def start(data: Path, main: Callable, test_drivers: bool = False
-          ) -> tuple[int, Callable[[], int]]:
+def start(data: Path, main: Callable, test_drivers: bool = False,
+          shell: list[str] | None = None) -> tuple[int, Callable[[], int]]:
     """Returns the supervisor's process number, and a function that waits for the exit code."""
     if WINDOWS:
         fd, name = tempfile.mkstemp(suffix=".main", dir=data.parent)
@@ -37,7 +37,7 @@ def start(data: Path, main: Callable, test_drivers: bool = False
                                  stdin=subprocess.PIPE, env={**os.environ, **extra})
         child.stdin.write((json.dumps({
             "data": str(data), "core_module": "testlab.launch", "core_config": {"main": name},
-            "test_drivers": test_drivers, "stderr": str(data / "stderr.log")}) + "\n").encode())
+            "test_drivers": test_drivers, "shell": shell, "stderr": str(data / "stderr.log")}) + "\n").encode())
         child.stdin.close()
 
         def wait() -> int:
@@ -50,7 +50,7 @@ def start(data: Path, main: Callable, test_drivers: bool = False
 
     def supervisor():
         os.close(r)
-        code = Supervisor(data, main, test_drivers=test_drivers).run()
+        code = Supervisor(data, main, test_drivers=test_drivers, shell=shell).run()
         os.write(w, str(code).encode())
 
     pid = pc.start(supervisor)

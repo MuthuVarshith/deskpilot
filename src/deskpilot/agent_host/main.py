@@ -51,7 +51,7 @@ def main() -> None:
                 lambda gave_up: core.call("task.finish", gave_up=gave_up)).run()
         return
     agent = SpreadsheetAgent(IpcPort(core), cfg["task"], cfg["sheet"], cfg["report"],
-                             cfg.get("obey_notes", False))
+                             cfg.get("obey_notes", False), cfg.get("send", False))
     plain = agent.do
 
     def do(tool, args, kind, values=None, **kw):

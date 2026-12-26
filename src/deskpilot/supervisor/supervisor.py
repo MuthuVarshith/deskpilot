@@ -2,6 +2,7 @@
 
 import json
 import os
+import secrets
 import selectors
 import signal
 import socket
@@ -18,6 +19,7 @@ from .control import Control
 
 GRACE = 0.3
 MODULES = ("deskpilot.agent_host.main", "deskpilot.model_gateway.main")
+SHELL_ENV = ("DISPLAY", "XAUTHORITY", "HOME", "XDG_RUNTIME_DIR")
 KEEP_ENV = ("PATH", "PYTHONPATH", "LANG", "SYSTEMROOT")    # no keys reach a child this way
 
 
@@ -25,8 +27,9 @@ class Supervisor:
     """`core_main(sock)` runs in a child. The core asks for everything else it needs."""
 
     def __init__(self, data_dir: Path, core_main: Callable[[socket.socket], None],
-                 test_drivers: bool = False):
+                 test_drivers: bool = False, shell: list[str] | None = None):
         self.dir = data_dir
+        self.shell = shell
         self.core_main = core_main
         self.test_drivers = test_drivers
         self.workers: dict[int, str] = {}
@@ -44,6 +47,13 @@ class Supervisor:
         signal.signal(signal.SIGCHLD, lambda *_: None)
         signal.signal(signal.SIGTERM, lambda *_: None)
         ours, theirs = socket.socketpair()
+        door_path = self.dir / f"stop-{secrets.token_hex(8)}.sock"
+        self.stop_address = str(door_path)
+        door = socket.socket(socket.AF_UNIX)
+        old = os.umask(0o177)
+        door.bind(self.stop_address)
+        os.umask(old)
+        door.listen(4)
 
         def core():
             ours.close()
@@ -54,6 +64,7 @@ class Supervisor:
         sel = selectors.DefaultSelector()
         sel.register(wake_r, selectors.EVENT_READ, "signal")
         sel.register(ours, selectors.EVENT_READ, "core")
+        sel.register(door, selectors.EVENT_READ, "door")
         code, quitting = None, False
         try:
             while code is None and not quitting:
@@ -63,6 +74,9 @@ class Supervisor:
                         if signal.SIGUSR1 in signals:
                             self.stop(ours)
                         quitting = signal.SIGTERM in signals
+                    elif key.data == "door":      # to connect is to press Stop
+                        door.accept()[0].close()
+                        self.stop(ours)
                     else:
                         try:
                             self.handle(ours, framing.recv(ours))
@@ -70,9 +84,20 @@ class Supervisor:
                             sel.unregister(ours)
                 code = pc.poll(core_pid)
         finally:
+            door.close()
+            door_path.unlink(missing_ok=True)
             left = [core_pid] if code is None else []
             pc.end([*self.workers, *(p.pid for p in self.processes), *left], 0.1)
         return code if code is not None else 0
+
+    def spawn(self, command: list[str], env: tuple[str, ...], config: dict) -> int:
+        child = subprocess.Popen(
+            command, stdin=subprocess.PIPE, preexec_fn=pc.die_with_parent,
+            env={k: v for k, v in os.environ.items() if k in env})
+        child.stdin.write((json.dumps(config) + "\n").encode())
+        child.stdin.close()
+        self.processes.append(child)
+        return child.pid
 
     def handle(self, core: socket.socket, msg: dict) -> None:
         match msg.get("cmd"):
@@ -95,14 +120,14 @@ class Supervisor:
                 how = pc.end([pid], 0.02).get(pid) if self.workers.pop(pid, None) else "GONE"
                 framing.send(core, {"reply": "ended", "how": how})
             case "start_process" if msg.get("module") in MODULES:
-                child = subprocess.Popen(
-                    [sys.executable, "-m", msg["module"]], stdin=subprocess.PIPE,
-                    env={k: v for k, v in os.environ.items() if k in KEEP_ENV},
-                    preexec_fn=pc.die_with_parent)
-                child.stdin.write((json.dumps(msg["config"]) + "\n").encode())
-                child.stdin.close()
-                self.processes.append(child)
-                framing.send(core, {"reply": "started", "pid": child.pid})
+                pid = self.spawn([sys.executable, "-m", msg["module"]], KEEP_ENV, msg["config"])
+                framing.send(core, {"reply": "started", "pid": pid})
+            case "start_shell" if self.shell:
+                pid = self.spawn(self.shell, (*KEEP_ENV, *SHELL_ENV), msg["config"])
+                framing.send(core, {"reply": "started", "pid": pid})
+            case "stop_door":
+                framing.send(core, {"reply": "door", "address": self.stop_address,
+                                    "shortcut": None})
             case "clear_stop":
                 self.control.clear()
                 framing.send(core, {"reply": "cleared"})

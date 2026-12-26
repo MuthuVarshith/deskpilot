@@ -10,6 +10,7 @@ from typing import Any
 from . import framing
 
 SESSION_SECONDS = 600
+RENEW_AFTER = 240
 
 
 class Role(StrEnum):
@@ -70,8 +71,11 @@ class Client:
         framing.send(sock, {"proof": _proof(key, "client", role, r["nonce"], nonce)})
         if framing.recv(sock).get("ok") is not True:
             raise AuthError("refused")
+        self.renewed = time.monotonic()
 
     def call(self, method: str, **params: Any) -> Any:
+        if method != "session.renew" and time.monotonic() - self.renewed > RENEW_AFTER:
+            self.renew()
         self.n += 1
         framing.send(self.sock, {"n": self.n, "method": method, "params": params})
         r = framing.recv(self.sock)
@@ -83,6 +87,7 @@ class Client:
         stamp = secrets.token_hex(16)
         self.call("session.renew", stamp=stamp,
                   proof=_proof(self.key, "renew", self.role, stamp, str(self.n + 1)))
+        self.renewed = time.monotonic()
 
 
 class Session:

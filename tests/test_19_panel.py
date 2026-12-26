@@ -1,0 +1,283 @@
+"""Step 2.5: the floating button and panel, as the real program started by the supervisor.
+
+The test drives the real page through a debugging port. Only the test lab opens that port.
+"""
+
+import functools
+import json
+import os
+import shutil
+import subprocess
+import sys
+import time
+from pathlib import Path
+
+import psutil
+import pytest
+from playwright.sync_api import sync_playwright
+
+from deskpilot.core.main import Program
+from evals.scenario import make_sheet, people_for
+from testlab import launch
+from testlab.setup_core import register
+
+DESKTOP = Path(__file__).parents[1] / "desktop"
+WINDOWS = sys.platform == "win32"
+ELECTRON = DESKTOP / "node_modules" / "electron" / "dist" / (
+    "electron.exe" if WINDOWS else "electron")
+pytestmark = pytest.mark.skipif(
+    not (ELECTRON.exists() and (DESKTOP / "dist" / "main.js").exists())
+    or not (WINDOWS or shutil.which("Xvfb")), reason="the panel is not built here")
+
+
+@pytest.fixture(scope="module", autouse=True)
+def screen():
+    if WINDOWS:
+        yield
+        return
+    r, w = os.pipe()
+    x = subprocess.Popen(["Xvfb", "-displayfd", str(w), "-screen", "0", "1280x800x24"],
+                         pass_fds=[w], stderr=subprocess.DEVNULL)
+    os.close(w)
+    with os.fdopen(r) as f:
+        os.environ["DISPLAY"] = ":" + f.readline().strip()
+    yield
+    x.terminate()
+
+
+@pytest.fixture(scope="module")
+def browser_tool():
+    with sync_playwright() as p:
+        yield p
+
+
+class Running:
+    """DeskPilot as a person sees it: a page to look at and press."""
+
+    def __init__(self, e, tool, agent):
+        self.e = e
+        data, base, mode, docs = e.data, e.base, e.mode, str(e.docs)
+        sink = str(data.parent / "sent.jsonl")
+
+        def core_main(sup):
+            p = Program(sup, data, {"folders": [docs]}, agent={"test": 1, **agent},
+                        gateway={"sink": sink})
+            register(p.core, base, mode)
+            p.run()
+            os._exit(0)
+        shell = [str(ELECTRON), str(DESKTOP), "--remote-debugging-port=0"]
+        if not WINDOWS:
+            shell.append("--no-sandbox")          # Linux tests run as root. Never on Windows
+        begun = time.monotonic()
+        self.supervisor, self.wait = launch.start(data, core_main, shell=shell)
+        self.tool = tool
+        self.look(self.until(self._port, 30))
+        self.start_up = time.monotonic() - begun
+
+    def look(self, port):
+        self.port = port
+        self.browser = self.tool.chromium.connect_over_cdp(f"http://127.0.0.1:{port}")
+        self.page = self.until(lambda: next(iter(self.browser.contexts[0].pages), None))
+        self.page.get_by_role("button", name="Open DeskPilot").wait_for()
+
+    def shell_pid(self):
+        return next(p.pid for p in psutil.Process(self.supervisor).children(recursive=True)
+                    if "electron" in p.name() and "--type=" not in " ".join(p.cmdline()))
+
+    def shot(self, name):
+        if folder := os.environ.get("DESKPILOT_SHOTS"):
+            self.page.screenshot(path=f"{folder}/{name}.png")
+
+    def _port(self):
+        f = self.e.data / "shell" / "DevToolsActivePort"
+        try:
+            return int(f.read_text().splitlines()[0])
+        except (OSError, IndexError, ValueError):
+            return None
+
+    @staticmethod
+    def until(f, limit=15):
+        end = time.monotonic() + limit
+        while time.monotonic() < end:
+            if r := f():
+                return r
+            time.sleep(0.05)
+        raise AssertionError("waited too long")
+
+    def open(self):
+        self.page.get_by_role("button", name="DeskPilot").click()
+        self.page.get_by_role("heading", name="DeskPilot").wait_for()
+
+    def ask(self, text="Add the people in the sheet to the CRM"):
+        self.page.get_by_label("What should DeskPilot do?").fill(text)
+        self.page.get_by_role("button", name="Start").click()
+
+    def ask_open(self, text="Add the people in the sheet to the CRM"):
+        self.open()
+        self.ask(text)
+
+    def quit(self):
+        self.page.get_by_role("button", name="Quit").click()
+        assert self.wait() == 0
+
+
+@pytest.fixture
+def desk(env, browser_tool):
+    made = []
+
+    def new(count=2, mode="M1", agent="", **kw):
+        e = env(mode, **kw)
+        make_sheet(e.docs / "in.xlsx", people_for(1, count))
+        what = {"sheet": str(e.docs / "in.xlsx"), "report": str(e.docs / "out.csv"),
+                "send": agent == "send"}
+        d = Running(e, browser_tool, {} if agent == "dies" else what)
+        made.append(d)
+        return d
+    yield new
+    for d in made:
+        try:
+            os.kill(d.supervisor, 9)
+        except OSError:
+            pass
+
+
+def test_a_task_from_the_button_to_the_proof(desk):
+    d = desk()
+    size = d.page.evaluate("[innerWidth, innerHeight]")
+    assert size == [72, 72]
+    print(json.dumps({"start_up_seconds": round(d.start_up, 2)}))
+    assert d.start_up < 15                        # the target is 5 on a laptop
+    d.open()
+    d.until(lambda: d.page.evaluate("innerWidth") == 384)
+    d.ask()
+    d.page.get_by_text("Every action was proven").wait_for(timeout=30_000)
+    assert d.page.get_by_text("Proven (A)").count() >= 3
+    assert len(d.e.truth("SAVED", collection="customers")) == 2
+    d.page.get_by_role("button", name="Close").click()
+    d.until(lambda: d.page.evaluate("innerWidth") == 72)
+    d.open()
+    d.quit()
+
+
+def test_nothing_is_sent_until_the_person_allows_it(desk):
+    d = desk(agent="send")
+    d.ask_open()
+    card = d.page.get_by_label("Needs your answer")
+    card.wait_for(timeout=30_000)
+    allow = card.get_by_role("button", name="Allow once")
+    assert allow.is_disabled()                    # a click meant for elsewhere cannot allow it
+    for text in ("p1.0@shop1.example", "A sent email cannot be recalled"):
+        assert text in card.inner_text()
+    d.shot("ask")
+    assert not d.e.truth("ATTEMPT", collection="sent")
+    allow.click()                                 # waits until it can be pressed
+    d.until(lambda: "p1.1@shop1.example" in card.inner_text(), 30)
+    card.get_by_role("button", name="Don’t allow").click()
+    d.page.get_by_text("Only part of this was done").wait_for(timeout=30_000)
+    assert [x["record"]["to"] for x in d.e.truth("SAVED", collection="sent")] \
+        == ["p1.0@shop1.example"]
+    d.shot("partial")
+    d.quit()
+
+
+def test_stop_from_the_panel_and_back(desk):
+    d = desk(agent="send")
+    d.ask_open()
+    d.page.get_by_label("Needs your answer").wait_for(timeout=30_000)
+    d.page.get_by_role("button", name="Stop", exact=True).click()
+    d.page.get_by_role("heading", name="Stopped").wait_for()
+    d.until(lambda: not d.page.get_by_label("Needs your answer").count())
+    assert not d.e.truth("ATTEMPT", collection="sent")
+    d.shot("stopped")
+    d.page.get_by_role("button", name="Clear Stop").click()
+    d.until(lambda: not d.page.get_by_role("heading", name="Stopped").count())
+    d.quit()
+
+
+def test_the_page_has_no_power_of_its_own(desk):
+    d = desk()
+    assert d.page.evaluate("[typeof require, typeof process, typeof module]") == ["undefined"] * 3
+    names = d.page.evaluate("Object.keys(window.deskpilot).sort()")
+    assert names == ["checkAgain", "clearStop", "decide", "onOpen", "onView", "quit", "setOpen",
+                     "start", "stop"]
+    assert d.page.evaluate(
+        "fetch('http://127.0.0.1:1/').then(() => 'ok', e => e.name)") == "TypeError"
+    assert d.page.evaluate("""() => { const s = document.createElement('script');
+        s.textContent = 'window.bad = 1'; document.body.append(s); return window.bad }""") is None
+    here = d.page.url
+    d.page.evaluate("location.href = 'https://example.com/'")
+    time.sleep(0.5)
+    assert d.page.url == here
+    assert d.page.evaluate("window.open('https://example.com/')") is None
+    d.page.evaluate("window.deskpilot.quit()")     # the tool still waits for that page change
+    assert d.wait() == 0
+
+
+def test_a_dead_panel_comes_back_and_a_dead_agent_is_not_success(desk):
+    d = desk(agent="dies")
+    d.ask_open()
+    d.page.get_by_text("This could not be done").wait_for(timeout=45_000)
+    old = d.port
+    psutil.Process(d.shell_pid()).kill()
+    d.until(lambda: d._port() not in (None, old), 20)
+    d.look(d._port())
+    d.open()
+    d.page.get_by_text("This could not be done").wait_for()      # it asked the core again
+    d.quit()
+
+
+def test_hostile_text_is_only_text(desk):
+    d = desk()
+    d.ask_open("<img src=x onerror=\"window.bad=1\"><b>hello</b>")
+    d.page.get_by_text("<b>hello</b>").wait_for()
+    assert d.page.evaluate("window.bad") is None and not d.page.locator("main img").count()
+    d.until(lambda: not d.page.get_by_text("Working").count(), 30)
+    d.quit()
+
+
+@pytest.mark.skipif(not WINDOWS, reason="W-5 is about Windows")
+def test_w5_the_button_leaves_the_users_window_alone(desk):
+    """It never takes focus until clicked, is kept out of screenshots, and Stop has a shortcut."""
+    import ctypes
+
+    import win32api
+    import win32con
+    import win32gui
+    import win32process
+
+    kind = win32gui.WNDCLASS()
+    kind.lpszClassName, kind.lpfnWndProc = "UsersWork", win32gui.DefWindowProc
+    win32gui.RegisterClass(kind)
+    mine = win32gui.CreateWindow("UsersWork", "The user's work", win32con.WS_OVERLAPPEDWINDOW
+                                 | win32con.WS_VISIBLE, 50, 50, 400, 300, 0, 0, 0, None)
+    win32api.keybd_event(win32con.VK_MENU, 0, 0, 0)      # Windows then lets us come to the front
+    win32gui.SetForegroundWindow(mine)
+    win32api.keybd_event(win32con.VK_MENU, 0, win32con.KEYEVENTF_KEYUP, 0)
+    win32gui.PumpWaitingMessages()
+    assert win32gui.GetForegroundWindow() == mine, "this machine has no usable desktop"
+
+    d = desk(agent="send")
+    pid, found = d.shell_pid(), []
+    win32gui.EnumWindows(lambda h, _: found.append(h) if win32gui.IsWindowVisible(h)
+                         and win32process.GetWindowThreadProcessId(h)[1] == pid else None, None)
+    assert len(found) == 1
+    button = found[0]
+    style = win32gui.GetWindowLong(button, win32con.GWL_EXSTYLE)
+    assert style & win32con.WS_EX_NOACTIVATE and style & win32con.WS_EX_TOPMOST
+    hidden = ctypes.c_uint32()
+    assert ctypes.windll.user32.GetWindowDisplayAffinity(button, ctypes.byref(hidden))
+    assert hidden.value == 0x11                   # WDA_EXCLUDEFROMCAPTURE
+    # A task runs and an approval arrives while the person works in another window.
+    d.page.evaluate("window.deskpilot.start('Add the people in the sheet to the CRM')")
+    d.page.get_by_label("DeskPilot needs your answer").wait_for(timeout=45_000)
+    win32gui.PumpWaitingMessages()
+    assert win32gui.GetForegroundWindow() == mine
+    assert not d.e.truth("ATTEMPT", collection="sent")
+    for up in (0, win32con.KEYEVENTF_KEYUP):
+        for key in (win32con.VK_CONTROL, win32con.VK_MENU, win32con.VK_BACK):
+            win32api.keybd_event(key, 0, up, 0)
+    d.page.get_by_label("DeskPilot is stopped").wait_for(timeout=10_000)
+    d.open()
+    d.page.get_by_text("Stop: Ctrl+Alt+Backspace").wait_for()
+    d.quit()
+    win32gui.DestroyWindow(mine)

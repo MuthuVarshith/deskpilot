@@ -1,0 +1,25 @@
+{
+  "name": "deskpilot-shell",
+  "version": "0.1.0",
+  "private": true,
+  "description": "DeskPilot's floating button and panel",
+  "main": "dist/main.js",
+  "scripts": {
+    "check": "tsc --noEmit",
+    "build": "node build.mjs"
+  },
+  "dependencies": {
+    "react": "19.3.1",
+    "react-dom": "19.3.1"
+  },
+  "devDependencies": {
+    "@tailwindcss/cli": "4.3.5",
+    "@types/node": "22.20.8",
+    "@types/react": "19.3.4",
+    "@types/react-dom": "19.3.0",
+    "electron": "45.8.2",
+    "esbuild": "0.28.2",
+    "tailwindcss": "4.3.5",
+    "typescript": "7.1.2"
+  }
+}

@@ -1,0 +1,38 @@
+@import "tailwindcss" source(none);
+@source "./panel.tsx";
+
+@theme {
+  --color-card: #fbfbf9;
+  --color-well: #f0f1ee;
+  --color-line: #d9dbd5;
+  --color-ink: #1b211f;
+  --color-soft: #5b645f;
+  --color-pine: #17594a;
+  --color-pine-ink: #ffffff;
+  --color-amber: #8a5300;
+  --color-amber-well: #fdf0d9;
+  --color-red: #a8261c;
+  --font-sans: "Segoe UI Variable Text", "Segoe UI", system-ui, sans-serif;
+}
+@media (prefers-color-scheme: dark) {
+  :root {
+    --color-card: #1a1f1d;
+    --color-well: #252b28;
+    --color-line: #38403c;
+    --color-ink: #eef1ee;
+    --color-soft: #a3ada7;
+    --color-pine: #6fcdb3;
+    --color-pine-ink: #0c1f1a;
+    --color-amber: #f3bd6a;
+    --color-amber-well: #37290f;
+    --color-red: #ff9488;
+  }
+}
+html, body, #root { height: 100%; margin: 0; overflow: hidden; background: transparent; }
+body { font-family: var(--font-sans); color: var(--color-ink); user-select: none; }
+:focus-visible { outline: 2px solid var(--color-pine); outline-offset: 2px; }
+.drag { -webkit-app-region: drag; }
+.no-drag { -webkit-app-region: no-drag; }
+.turning { animation: turn 1.4s linear infinite; transform-origin: center; }
+@keyframes turn { to { transform: rotate(360deg); } }
+@media (prefers-reduced-motion: reduce) { .turning { animation-duration: 6s; } }
