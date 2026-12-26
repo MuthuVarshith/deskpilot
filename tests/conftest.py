@@ -1,4 +1,5 @@
 import os
+import sys
 from pathlib import Path
 
 import pytest
@@ -8,6 +9,12 @@ from testlab.server import Lab
 
 ROOT = Path(__file__).parents[1]
 os.environ["PYTHONPATH"] = f"{ROOT / 'src'}{os.pathsep}{ROOT}{os.pathsep}{ROOT / 'tests'}"      # for child processes
+
+if sys.platform != "win32":                   # Windows uses its own Edge
+    found = sorted(Path("/opt/pw-browsers").glob(
+        "chromium_headless_shell-*/*/chrome-headless-shell"))
+    if found:
+        os.environ.setdefault("DESKPILOT_BROWSER", str(found[-1]))
 
 
 @pytest.fixture(scope="session")

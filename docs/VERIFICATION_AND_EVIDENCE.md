@@ -47,13 +47,16 @@ Reading is treated in the same way. A read is VERIFIED when the answer is well f
 | `files.write_report` | Writes a temporary file, then renames it | Reopen; compare content hash | A | UNCERTAIN |
 | `crm.search_customers` | CRM API query | Response schema, page completeness, a control record that must be found | A | UNCERTAIN; no create may rely on it |
 | `crm.create_customer` | CRM API create | Read by ID and by email in a new connection; exactly one match with all fields | A | UNCERTAIN |
-| `crm.create_customer`, browser | Form submit | CRM API read if there is one, otherwise a search in a new session | A or B | UNCERTAIN |
+| `crm.create_customer`, browser | Fills a registered form and presses its button once | The list page, opened in a new session of another browser, compared field by field | B | UNCERTAIN |
+| `crm.search_customers`, browser | Reads the registered table by its headings | The same page in a new session, with the control record | B | UNCERTAIN |
 | `crm.update_customer` | API update, conditional where supported | Read by ID; compare changed fields, and the version must have moved by exactly one | A | UNCERTAIN |
 | `tasks.create` | Tasks API create | Read by ID and by customer; exactly one match | A | UNCERTAIN |
 | `email.create_draft` | Email API create | Read the draft; compare recipients, subject, body and attachments | A | UNCERTAIN |
 | `email.send` | Email API send, always approved | Read the Sent folder by message ID | A, for “accepted by the mail system” only | UNCERTAIN, never sent again |
 
 Verification of `email.send` does not show that the message was delivered or read. Reports say “sent”, never “delivered”.
+
+A browser page is never the owner of the data here, so wrong or missing values on it give UNCERTAIN, not FAILED. If an application has an API, that route is chosen before the browser.
 
 Tools for browsers and Windows apps must have this row filled in before they can be registered.
 

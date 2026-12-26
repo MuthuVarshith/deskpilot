@@ -9,5 +9,5 @@
 | 2.1 NVIDIA and Gemini adapters, key storage (W-6) | Built. Tested against a local stand-in. **No real service has been called yet** |
 | 2.2 Planner that uses a model | Built. Tested with invented models only |
 | 2.3 Live check of real models | Ready, needs Yuvaraj's keys as repository secrets |
-| 2.4 Browser through Playwright | Not started |
+| 2.4 Browser through Playwright | Built. Tested on a mock web CRM only. No sign-in, and no real site yet |
 | 2.5 Floating button (W-5) | Not started |

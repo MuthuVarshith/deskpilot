@@ -5,6 +5,7 @@ description = "Local-first computer-use agent that proves what it did"
 requires-python = ">=3.12"
 dependencies = [
   "alembic>=1.20,<2",
+  "playwright==1.66.1",
   "openpyxl>=3.1,<4",
   "pydantic>=2.14,<3",
   "rfc8785>=0.1.4,<0.2",

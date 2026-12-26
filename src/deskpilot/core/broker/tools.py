@@ -8,7 +8,7 @@ from urllib.parse import quote, urlencode
 
 from pydantic import Field, StringConstraints
 
-from ..contract.models import Risk, Strict
+from ..contract.models import Risk, Route, Strict
 from ..verify.grade import Finding
 
 Reader = Callable[[dict[str, Any]], dict[str, Any]]
@@ -23,6 +23,7 @@ class Context:
     profile: dict[str, Any]          # capability registry detail for the chosen route
     folders: list[str]
     idempotency_key: str = ""
+    route: Route = Route.API
 
 
 @dataclass(frozen=True)
@@ -48,6 +49,17 @@ class Tool:
     secret_fields: tuple[str, ...] = ()
     paths: Callable[[Any], list[str]] = lambda a: []
     max_grade: str = "A"
+    collection: str | None = None            # what the browser pages are registered under
+
+    def worker_for(self, route: Route | str | None) -> str:
+        return "browser" if route == Route.BROWSER_DOM else self.worker
+
+    def works_on(self, route: Route | None, detail: dict[str, Any]) -> bool:
+        """In a browser, only what the user registered for this application."""
+        if route is not Route.BROWSER_DOM:
+            return True
+        page = detail.get("pages", {}).get(self.collection, {})
+        return "list" in page and (self.kind == "READ" or "form" in page)
 
     def object_id(self, args: Any) -> str | None:
         return getattr(args, self.target_argument) if self.target_argument else None
@@ -66,18 +78,41 @@ def http(ctx: Context, method: str, path: str, body: Any = None,
             "timeout": ctx.profile["timeout_ms"] / 1000}
 
 
+def in_browser(ctx: Context, driver: str, **kw: Any) -> dict[str, Any]:
+    return {"driver": driver, "base_url": ctx.profile["base_url"],
+            "timeout": ctx.profile["timeout_ms"] / 1000, **kw}
+
+
+def find(ctx: Context, collection: str, query: dict[str, str]) -> dict[str, Any]:
+    if ctx.route is Route.BROWSER_DOM:
+        return in_browser(ctx, "browser_table", query=query,
+                          list=ctx.profile["pages"][collection]["list"])
+    return http(ctx, "GET", f"/{collection}?{urlencode(query)}")
+
+
+def create(ctx: Context, collection: str, body: dict[str, Any]) -> dict[str, Any]:
+    if ctx.route is Route.BROWSER_DOM:
+        return in_browser(ctx, "browser_submit", body=body,
+                          form=ctx.profile["pages"][collection]["form"])
+    return http(ctx, "POST", f"/{collection}", body, {"Idempotency-Key": ctx.idempotency_key}
+                if ctx.profile.get("idempotency") else {})
+
+
 def list_all(ctx: Context, reader: Reader, collection: str, query: dict[str, str]) -> Finding:
-    r = reader(http(ctx, "GET", f"/{collection}?{urlencode(query)}"))
+    r = reader(find(ctx, collection, query))
     body = r.get("body")
     if r["outcome"] != "RESPONDED" or r.get("status") != 200 or not isinstance(body, dict):
         return Finding(False, detail=r["detail_code"])
     items, total = body.get("items"), body.get("total")
     if not isinstance(items, list) or total != len(items):
         return Finding(False, detail="INCOMPLETE_PAGE")
-    return Finding(True, items, complete=bool(ctx.profile.get("search_reliable")))
+    return Finding(True, items, complete=bool(ctx.profile.get("search_reliable")),
+                   authoritative=ctx.route is Route.API)     # a page is never grade A
 
 
 def by_id(ctx: Context, reader: Reader, collection: str, oid: str) -> Finding:
+    if ctx.route is Route.BROWSER_DOM:
+        return list_all(ctx, reader, collection, {"id": oid})
     r = reader(http(ctx, "GET", f"/{collection}/{quote(oid, safe='')}"))
     if r["outcome"] == "RESPONDED" and r.get("status") == 404:
         return Finding(True, [])
@@ -117,12 +152,10 @@ def rest_create(name: str, app_id: str, collection: str, object_type: str, model
 
     return Tool(
         name, "1", app_id, kind, object_type, model, ident, scope, risk, "A", undoable, "app",
-        request=lambda a, c: http(c, "POST", f"/{collection}", a.model_dump(mode="json"),
-                                  {"Idempotency-Key": c.idempotency_key}
-                                  if c.profile.get("idempotency") else {}),
+        request=lambda a, c: create(c, collection, a.model_dump(mode="json")),
         effect=lambda a: {k: getattr(a, k) for k in fields},
         read_back=read_back, precheck=check, destinations=destinations,
-        secret_fields=secret_fields)
+        secret_fields=secret_fields, collection=collection)
 
 
 # -- argument models -------------------------------------------------------------
@@ -197,10 +230,12 @@ def _search_back(a, ctx, oid, reader, body):
         return again
     got = {r.get("email"): r for r in again.records}
     if control and got.pop(control, None) is None:
-        return Finding(True, [{"same": True}], complete=False, detail="CONTROL_MISSING")
+        return Finding(True, [{"same": True}], complete=False, detail="CONTROL_MISSING",
+                       authoritative=again.authoritative)
     first = {r.get("email"): r for r in body.get("items", [])} if isinstance(body, dict) else {}
     same = first == got and isinstance(body, dict) and body.get("total") == len(first)
-    return Finding(True, [{"same": same}], complete=again.complete)
+    return Finding(True, [{"same": same}], complete=again.complete,
+                   authoritative=again.authoritative)
 
 
 def _update_back(a, ctx, oid, reader, _body):
@@ -259,9 +294,8 @@ def phase1_tools() -> list[Tool]:
         Tool("crm.search_customers", "1", "mock_crm", "READ", "customer", SearchCustomers,
              lambda a: {"emails": list(a.emails)}, "TASK", Risk.LOW, "A",
              "Nothing is changed", "app",
-             request=lambda a, c: http(c, "GET", "/customers?" + urlencode(
-                 {"emails": ",".join(a.emails)})),
-             effect=same, read_back=_search_back),
+             request=lambda a, c: find(c, "customers", {"emails": ",".join(a.emails)}),
+             effect=same, read_back=_search_back, collection="customers"),
         rest_create("crm.create_customer", "mock_crm", "customers", "customer", CreateCustomer,
                     ("email",), scope="GLOBAL", risk=Risk.MEDIUM,
                     undoable="The record can be deleted in the CRM",

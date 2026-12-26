@@ -130,6 +130,17 @@ Two outside facts matter:
 
 Playwright must control its browser through a pipe, not an open debugging port. A test confirms no DeskPilot process is listening on any port in normal use.
 
+### Rules for the browser
+
+- Pages are described in the capability registry: the address, the field labels, the button and the table headings. The planner cannot add or change them. No code from a model or a page is run by DeskPilot.
+- A label or button that is missing, doubled, hidden or covered means nothing is sent. DeskPilot does not guess a similar one.
+- Requests to any other site are blocked. So is every request that changes something before DeskPilot presses the button. Downloads, web sockets and service workers are off.
+- An unexpected question from the page is answered “no”.
+- Stop is checked again just before the button is pressed.
+- Acting and checking use two separate browsers, and each request gets a new session.
+- On Windows it uses the installed Edge, with its sandbox on.
+- **Not built yet:** sites that need a sign-in. Each session starts empty, and DeskPilot never types a password.
+
 ### Electron
 
 `contextIsolation` and `sandbox` on, `nodeIntegration` off, a strict content policy, local files only, and no navigation or new windows. The page never receives the launch secret, a session credential or an API key. It can only call named functions in the preload script. All application text is shown as plain text, never as HTML.

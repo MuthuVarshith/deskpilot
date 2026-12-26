@@ -138,6 +138,16 @@ def serve(sock: socket.socket, kind: str, control_path: str, test_drivers: bool 
     control = Control(Path(control_path))
     acting = kind.startswith("act")
     table = dict(ACT if acting else READ)
+
+    def may_send(req):
+        return not control.stopped and control.stop_number == req.get("stop_number")
+
+    if kind.endswith("-browser"):              # its own process: no file or API driver in it
+        from .browser import Browser
+        web = Browser()
+        table = {"browser_table": web.table, "browser_about": web.about}
+        if acting:
+            table["browser_submit"] = lambda r: web.submit(r, lambda: may_send(r))
     if test_drivers:
         table["freeze"] = freeze
     while True:
@@ -150,7 +160,7 @@ def serve(sock: socket.socket, kind: str, control_path: str, test_drivers: bool 
             out = done("NOT_SENT", "UNKNOWN_DRIVER")
         elif not acting and req["driver"] == "http" and req.get("method") != "GET":
             out = done("NOT_SENT", "READER_CANNOT_WRITE")
-        elif acting and (control.stopped or control.stop_number != req.get("stop_number")):
+        elif acting and not may_send(req):
             out = done("NOT_SENT", "STOPPED")
         else:
             out = driver(req)

@@ -271,8 +271,12 @@ class Core:
         choice = self.registry.choose(tool.app_id, False)
         if choice.route is None:
             return True                       # policy refuses it with a clearer reason
-        r = self._reader(tool)({"driver": "http", "method": "GET", "path": "/about",
-                                "base_url": choice.detail["base_url"], "timeout": 2.0})
+        ask = {"base_url": choice.detail["base_url"], "timeout": 2.0, "path": "/about",
+               "driver": "http", "method": "GET"}
+        if choice.route is Route.BROWSER_DOM:
+            ask = {**ask, "driver": "browser_about", "path": choice.detail["home"],
+                   "timeout": 15.0}               # the first one also starts the browser
+        r = self._reader(tool)(ask)
         if r["outcome"] != "RESPONDED":
             return False
         if r.get("body") != want:
@@ -308,6 +312,7 @@ class Core:
     def _policy(self, op: Operation) -> None:
         tool, args, p = self._tool_args(op)
         choice = self.registry.choose(tool.app_id, tool.kind != "READ")
+        usable = choice.route is not None and tool.works_on(choice.route, choice.detail)
         earlier = [o for o in self.log.find_live_effect(op.effect_key)
                    if o.operation_id != op.operation_id and o.state is State.FAILED]
         origins = self.origins.get(op.task_id, {})
@@ -315,14 +320,14 @@ class Core:
             base_risk=tool.base_risk, kind=tool.kind,
             untrusted_destination=any(origins.get(x) != Origin.USER.value
                                       for x in tool.destinations(args)),
-            weak_route=choice.weak, no_route=choice.route is None,
+            weak_route=choice.weak, no_route=not usable,
             search_unreliable=not choice.detail.get("search_reliable", tool.worker == "files"),
             earlier_failures=len(earlier),
             earlier_sent=any(o.driver is None or o.driver["outcome"] != "NOT_SENT"
                              for o in earlier),
             target_accepts_keys=bool(choice.detail.get("idempotency")),
             recreate=op.effect_generation > 1, ask_all_writes=self.cfg.ask_all_writes))
-        mark = self._fingerprint(p, tool, choice.route) if choice.route else None
+        mark = self._fingerprint(p, tool, choice.route) if usable else None
         items = [(E.POLICY_EVALUATED, op.operation_id, T.PolicyEvaluated(
             decision=d.decision, risk=d.risk, route=choice.route,
             policy_version=rules.POLICY_VERSION, fingerprint=mark, reasons=d.reasons))]
@@ -403,11 +408,13 @@ class Core:
     def _context(self, tool: Tool, op: Operation) -> Context:
         detail = self.registry.routes(tool.app_id).get(Route(op.route), {}).get("detail", {})
         return Context(detail, self.cfg.folders,
-                       fp.idempotency_key(self.key, op.effect_key, op.effect_generation))
+                       fp.idempotency_key(self.key, op.effect_key, op.effect_generation),
+                       Route(op.route))
 
     def _reader(self, tool: Tool) -> Callable[[dict], dict]:
         def read(req):
-            return self.pool.call(f"read-{tool.worker}", req, req.get("timeout", 5.0) + 1.0)
+            worker = "browser" if req["driver"].startswith("browser_") else tool.worker
+            return self.pool.call(f"read-{worker}", req, req.get("timeout", 5.0) + 1.0)
         return read
 
     def _cancel(self, op: Operation, reason: str, detail: str = "") -> None:
@@ -460,9 +467,9 @@ class Core:
         if self.pool.control.stopped or self.pool.control.stop_number != stop_number:
             return self._cancel(op, "STOP")
         self.log.append(task_id, (E.DISPATCH_STARTED, op_id, T.DispatchStarted(
-            worker=f"act-{tool.worker}", stop_number=stop_number,
+            worker=f"act-{tool.worker_for(op.route)}", stop_number=stop_number,
             approval_id=op.approval_id if op.needs_person else None)))
-        r = self.pool.call(f"act-{tool.worker}", {**req, "stop_number": stop_number},
+        r = self.pool.call(f"act-{tool.worker_for(op.route)}", {**req, "stop_number": stop_number},
                            req.get("timeout", 5.0) + 1.0)
         return self.finish(self._find(op_id), tool, r)
 
@@ -488,14 +495,14 @@ class Core:
             self._verify(op, "INITIAL", None, r["detail_code"])
             return None
         self.log.append(op.task_id, (E.DRIVER_RETURNED, op.operation_id, T.DriverReturned(
-            driver=tool.worker, outcome=outcome, reported_success=ok,
+            driver=tool.worker_for(op.route), outcome=outcome, reported_success=ok,
             detail_code=r["detail_code"], object_id=oid)))
         op = self._find(op.operation_id)
         self._verify(op, "INITIAL", body if ok else None)
         op = self._find(op.operation_id)
         if tool.kind == "READ" and body is not None and op.state in (
                 State.VERIFIED, State.UNCERTAIN):
-            return self._observe(op.task_id, tool, body)
+            return self._observe(op.task_id, tool, body, tool.worker_for(op.route))
         return None
 
     def _note_workers(self, op: Operation) -> None:
@@ -503,9 +510,9 @@ class Core:
             self.log.append(op.task_id, (E.WORKER_TERMINATED, op.operation_id, T.Note(detail=w)))
         self.pool.terminated.clear()
 
-    def _observe(self, task_id: str, tool: Tool, body: Any) -> Any:
+    def _observe(self, task_id: str, tool: Tool, body: Any, worker: str) -> Any:
         """Mask secrets and remember where each value came from."""
-        origin = {"files": Origin.FILE, "app": Origin.APP}[tool.worker].value
+        origin = {"files": Origin.FILE, "app": Origin.APP, "browser": Origin.WEB}[worker].value
         if tool.name.startswith("mcp."):
             origin = Origin.MCP.value
         seen = self.origins.setdefault(task_id, {})
@@ -690,7 +697,7 @@ class Core:
             r = self.pool.call("read-files", {"driver": "read_table", "path": path,
                                               "folders": self.cfg.folders}, 6.0)
             if r["outcome"] == "RESPONDED" and r["body"]["sha256"] == digest:
-                self._observe(t.task_id, self.tools.get("files.read_table"), r["body"])
+                self._observe(t.task_id, self.tools.get("files.read_table"), r["body"], "files")
 
     def history(self, task_id: str) -> list[dict[str, Any]]:
         """What the agent may know about its own task, for example after a restart."""
