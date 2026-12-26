@@ -18,6 +18,18 @@ jobs:
         with:
           python-version: "3.13"
           architecture: x64
+      - name: Finish the first-time setup of the test machine
+        # Its desktop does not answer until then. This is a throw-away machine.
+        if: contains(github.event.head_commit.message, 'windows 11')
+        shell: pwsh
+        run: |
+          $k = 'HKCU:\Software\Microsoft\Windows\CurrentVersion\UserProfileEngagement'
+          New-Item $k -Force | Out-Null
+          Set-ItemProperty $k ScoobeSystemSettingEnabled 0 -Type DWord
+          Get-Process explorer, WWAHost, UserOOBEBroker -ErrorAction SilentlyContinue | Stop-Process -Force
+          Start-Sleep 5
+          if (-not (Get-Process explorer -ErrorAction SilentlyContinue)) { Start-Process explorer.exe }
+          Start-Sleep 8
       - name: Probe
         if: contains(github.event.head_commit.message, '[desktop probe]')
         run: |

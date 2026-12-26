@@ -250,7 +250,10 @@ class Desktop:
             def each(h, _):
                 if not win32gui.IsWindowVisible(h) or not win32gui.GetWindowText(h):
                     return
-                if req["class"] and win32gui.GetClassName(h) != req["class"]:
+                kind = win32gui.GetClassName(h)
+                if req["class"] and kind != req["class"]:
+                    return
+                if kind == "Windows.UI.Core.CoreWindow":     # it moves into its frame in a moment
                     return
                 pid = win32process.GetWindowThreadProcessId(h)[1]
                 exe = Path(program_of(pid))
@@ -278,9 +281,21 @@ class Desktop:
         while time.monotonic() < end:
             if new := [(h, p) for h, p in ours().items() if h not in before]:
                 self.raise_(new[0][0])
+                self._drawn({"hwnd": new[0][0], "pid": new[0][1]})
                 return done("RESPONDED", "OK", body={"hwnd": new[0][0], "pid": new[0][1]})
             time.sleep(0.1)
         return done("UNKNOWN", "NO_NEW_WINDOW")
+
+    def _drawn(self, req: dict[str, Any]) -> None:
+        """Newer applications, such as the Windows 11 calculator, show an empty frame at first."""
+        end = time.monotonic() + 8
+        while time.monotonic() < end:
+            try:
+                if self._read(req)["elements"]:
+                    return
+            except comtypes.COMError:
+                pass
+            time.sleep(0.2)
 
     # -- acting --------------------------------------------------------------------------------
 

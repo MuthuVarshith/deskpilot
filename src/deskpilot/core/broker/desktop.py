@@ -240,7 +240,7 @@ def target(a: Any, ctx: Context) -> dict[str, Any]:
 def open_request(a: Open, ctx: Context) -> dict[str, Any]:
     known = ctx.profile["apps"][a.app]
     return {"driver": "desktop_open", "start": known["start"], "programs": known["programs"],
-            "class": known.get("class", ""), "path": a.path, "timeout": 20.0}
+            "class": known.get("class", ""), "path": a.path, "timeout": 28.0}
 
 
 def open_check(a: Open, ctx: Context, reader: Reader) -> str | None:

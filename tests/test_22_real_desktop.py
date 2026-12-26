@@ -18,7 +18,8 @@ def tidy():
     yield
     import psutil
     for p in psutil.process_iter(["name"]):       # only what these tests opened on a test machine
-        if (p.info["name"] or "").lower() in ("notepad.exe", "win32calc.exe"):
+        if (p.info["name"] or "").lower() in ("notepad.exe", "win32calc.exe",
+                                                 "calculatorapp.exe"):
             p.kill()
 
 
@@ -29,10 +30,13 @@ def run(lab, tmp_path, body):
     return Env(lab, tmp_path.resolve()).run(inside)
 
 
+NEW = {"1": "One", "2": "Two", "3": "Three", "4": "Four", "7": "Seven", "Multiply": "Multiply by"}
+
+
 def find(r, name, role=None):
     assert isinstance(r.observation, dict) and "elements" in r.observation, r
     got = [e["n"] for e in r.observation["elements"]
-           if e.get("name") == name and role in (None, e["role"])]
+           if e.get("name") in (name, NEW.get(name)) and role in (None, e["role"])]
     assert got, (name, r.observation)
     return got[0]
 
@@ -48,6 +52,7 @@ def test_calculator_by_mouse(lab, tmp_path):
             times.append(round(time.monotonic() - begun, 2))
             assert r.state == "VERIFIED", (name, r.state, r.detail)
         c = do("check", app="calculator", shows=["408"])
+        print(c.detail, c.observation)
         return [c.state, do.finish(), times]
     state, outcome, times = run(lab, tmp_path, body)
     print("seconds for each click", times)
