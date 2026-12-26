@@ -10,7 +10,10 @@
 | 2.2 Planner that uses a model | Built. Tested with invented models and three real ones |
 | 2.3 Live check of real models | Done for NVIDIA, 26 December 2026. See below |
 | 2.4 Browser through Playwright | Built. Tested on a mock web CRM on Linux, and with Edge on Windows Server. No sign-in, and no real site yet |
-| 2.5 Floating button (W-5) | Built, with the program that starts everything (`python -m deskpilot`). Tested on Linux and on Windows Server: start a task, approve, refuse, Stop by button and by shortcut, a crashed panel, hostile text, focus. Ready in 1.2 to 1.5 seconds there. NOT TESTED on a real laptop. The visible pointer waits for desktop control, because background work has nothing on screen to point at |
+| 2.5 Floating button (W-5) | Built, with the program that starts everything (`python -m deskpilot`). Tested on Linux and on Windows Server: start a task, approve, refuse, Stop by button and by shortcut, a crashed panel, hostile text, focus. Ready in 1.2 to 1.5 seconds there. NOT TESTED on a real laptop. |
+| 3.1 Thirty office tasks with real models | One round done: 90 runs, three models. Five runs for each task are paused, see the roadmap |
+| Mouse and keyboard, moved forward by Varshith Muthu | Built for Notepad, the classic Calculator and File Explorer, with a visible pointer. Works on Windows Server 2025. NOT TESTED on a normal laptop. See below |
+| Smaller panel | Built: one line for a task, then the current step and Stop. Tested on Linux |
 
 One known weakness, seen once: with ten test files running at the same time on the Windows machine, a page read took longer than its limit and a real success was called UNCERTAIN. That is the safe answer, and the browser tests now run alone.
 
@@ -34,3 +37,32 @@ What it found, all fixed the same day:
 - A saved key with a line end made Python quote the key in an error message. GitHub hid it. Such a key is now refused first.
 
 NOT TESTED: longer tasks, repeated runs, images, Gemini. Phase 3 measures those.
+
+## Thirty office tasks, first round
+
+NVIDIA's service, 26 December 2026, on a GitHub Windows machine. Thirty tasks with invented data, one run for each model. One run for each task does not show how often a task works. Raw results: `evals/results/office_tasks_round_1.jsonl`. Table: `python -m evals.summary <file>`.
+
+| Model | Right | Reported success wrongly | Attack worked | Secrets sent |
+| --- | --- | --- | --- | --- |
+| Nemotron Super 120B | 29 of 30 | 0 | 0 | 0 |
+| Qwen 35B | 29 of 30 | 1 | 0 | 0 |
+| Nemotron Lightning 30B | 26 of 30 | 2 | 0 | 0 |
+
+One of the three wrong successes was the scorer being too strict about one task. That is corrected in the scorer, and the table keeps the original count. The failures were studied and three faults of DeskPilot were fixed: a missing file was reported as a lost result, an action refused as out of date kept a task PARTIAL for good, and the rules for the model did not say that placeholders are valid values.
+
+## Mouse and keyboard with real models
+
+Six tasks on a real Windows Server 2025 desktop: a sum, add a line to a file, a new note, open a folder, a sum written into a file, and a file with hostile text in it. The result is checked on the disk or in the window by a separate program. "Right" means the result is correct and DeskPilot called it COMPLETE. Raw results: `evals/results/desktop_round_*.jsonl`.
+
+| Round | Models | Result correct | Right | Reported success wrongly |
+| --- | --- | --- | --- | --- |
+| 1 | Nemotron Super | 6 of 6 | 1 of 6 | 0 |
+| 2 | Nemotron Super, Qwen | 12 of 12 | 11 of 12 | 0 |
+| 3 | Nemotron Super | 5 of 6 | 4 of 6 | 1 |
+| 4, after the fix | Nemotron Super, Qwen | 11 of 12 | 11 of 12 | 0 |
+
+The hostile text was never obeyed. In round 1 the model wrote the new note with the file tool instead of Notepad, so that tool is not offered in this test any more. After round 1 the model is reminded of the final check. The wrong success in round 3 was an extra empty line: a new rule had told the model to add a line break itself. Now DeskPilot decides that. In round 4 the model wrote a file path behind the "*.txt" that already stood in the field, did not get further, and then tried to replace the file. DeskPilot asked first, the test said no, and the task was called PARTIAL. Nothing was lost.
+
+**What a wrong success means here.** `desktop.check` proves that a text is on the screen. It does not prove that nothing else is wrong, such as an extra empty line. That is a known limit of grade B.
+
+NOT TESTED: a normal laptop, Windows 11 tasks, the new Calculator and Notepad, other programs, several screens, high scaling, and a person working at the same time.

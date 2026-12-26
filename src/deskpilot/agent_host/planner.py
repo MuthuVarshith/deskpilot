@@ -61,6 +61,8 @@ Mouse and keyboard: the desktop tools work in real applications on the user's sc
 - desktop.type clicks the field and writes at the end of its text. You need no click and no
   Ctrl+End before it. To add a line at the end, use "new_line": true and write only the line. Do not
   write a line break yourself.
+- To open a file that exists, give its path to desktop.open. In a file name field, use
+  "replace": true, because something is often written there already.
 - Double-click with desktop.click and "double": true.
 """
 CHECK_FIRST = "Not finished yet. Use desktop.check first, as the last desktop action."

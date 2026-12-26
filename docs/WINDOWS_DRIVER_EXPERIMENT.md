@@ -1,6 +1,8 @@
 # Windows driver experiment
 
-Owner of: the driver comparison, desktop capability model and Windows-only checks. **Status: NOT RUN.** No permanent driver is chosen until it has been.
+Owner of: the driver comparison, desktop capability model and Windows-only checks. **Status: the comparison is NOT RUN.** A first driver is in use, see below. No permanent driver is chosen until the comparison has been run.
+
+**First driver, 26 December 2026.** Varshith Muthu asked for visible mouse and keyboard work now, so one combination was built without waiting for the comparison: Microsoft UI Automation through comtypes for reading, and `SendInput` for acting. It works in the foreground only. Tested on Windows Server 2025 in Notepad, the classic Calculator and File Explorer. On a Windows 11 machine (build 26200) the windows were only read once. Notepad there was the classic one, and the new Calculator listed no buttons in that one early reading, so it does not work yet. NOT TESTED: other drivers, background work, a covered or minimised window, 150% scaling, several screens, and every count in section 4.
 
 ## 1. Question
 
@@ -96,7 +98,7 @@ Each capability is `CONFIRMED`, `FAILED`, `NOT_REPORTED` or `UNTESTED`. Only CON
 | W-2 | Named pipe access list, first-instance flag and remote refusal | Phase 1 gate 10 on Windows |
 | W-3 | Real and injected input told apart, with a hook and with raw input, mouse and precision touchpad | Foreground mode |
 | W-4 | Held keys released after a worker is ended while typing | Foreground mode |
-| W-5 | Button and pointer never take focus, and stay out of screenshots | Phase 2 interface. Button: PASS on Windows Server 2025 (GitHub Actions). Windows confirms the “exclude from capture” setting; no screenshot was taken to compare. Pointer: NOT TESTED, it comes with desktop control |
+| W-5 | Button and pointer never take focus, and stay out of screenshots | Phase 2 interface. Button: PASS on Windows Server 2025 (GitHub Actions). Windows confirms the “exclude from capture” setting; no screenshot was taken to compare. Pointer: real clicks and typing reach the application while it is shown. Focus was not measured separately. It is not kept out of screenshots, because it is meant to be seen |
 | W-6 | Credential Manager storage | Phase 2. PASS on Windows Server 2025 (GitHub Actions) |
 | W-7 | Installer size, start-up time and idle memory | Phase 7, measured early |
 | W-8 | The driver comparison above | Phase 4 |
