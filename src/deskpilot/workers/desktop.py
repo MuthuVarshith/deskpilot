@@ -156,14 +156,20 @@ class Desktop:
                                       self.cache)
 
     def _read(self, req: dict[str, Any]) -> dict[str, Any]:
-        windows, out = self.group(req), []
+        windows, out, seen = self.group(req), [], set()
         for h in windows:
             all_ = self._elements(h)
             for i in range(all_.Length):
                 el = all_.GetElement(i)
                 p = {k: el.GetCachedPropertyValue(v) for k, v in self.ids.items()}
                 e = self._describe(el, p)
-                if e and len(out) < MAX_ELEMENTS:
+                if not e:
+                    continue
+                same = (e["role"], e["name"], e["auto"], *e["rect"])
+                if same in seen:                  # an open menu is listed by its owner too
+                    continue
+                seen.add(same)
+                if len(out) < MAX_ELEMENTS:
                     out.append({"n": len(out) + 1, **e})
         return {"title": " / ".join(win32gui.GetWindowText(h) or "Menu" for h in windows),
                 "program": Path(program_of(req["pid"])).name.lower(), "elements": out}
@@ -287,7 +293,8 @@ class Desktop:
 
     def _find(self, req: dict[str, Any]):
         """The element that the reading process described. Internal numbers differ between
-        processes, so role, name and place must match, and only one element may fit."""
+        processes, so role, name and place must match. The front one is taken if two are
+        in the same place, such as an open menu."""
         found = []
         for h in self.group(req):
             all_ = self._elements(h)
@@ -299,17 +306,21 @@ class Desktop:
                         and (el.CachedAutomationId or "") == req["auto"] \
                         and [int(x) for x in rect] == req["rect"]:
                     found.append((el, h))
-        if len(found) != 1:
-            raise NotSent("ELEMENT_IS_GONE" if not found else "ELEMENT_NOT_UNIQUE")
+        if not found:
+            raise NotSent("ELEMENT_IS_GONE")
         return found[0]
 
-    def _is(self, el, wanted: list[int]) -> bool:
+    def _is(self, el, wanted: list[int], req: dict[str, Any]) -> bool:
         """Is this the wanted element, or a part of it?"""
+        def same(r) -> bool:
+            return [r.left, r.top, r.right - r.left, r.bottom - r.top] == req["rect"]
         walk = self.uia.ControlViewWalker
         for _ in range(15):
             if not el:
                 return False
-            if list(el.GetRuntimeId()) == wanted:
+            if list(el.GetRuntimeId()) == wanted or same(el.CurrentBoundingRectangle) \
+                    and ROLES.get(el.CurrentControlType) == req["role"] \
+                    and (el.CurrentName or "")[:MAX_NAME] == req["name"]:
                 return True
             el = walk.GetParentElement(el)
         return False
@@ -348,7 +359,7 @@ class Desktop:
         self._move(x, y, may_send)
         time.sleep(0.08)
         under = self.uia.ElementFromPoint(wt.POINT(x, y))
-        if not self._is(under, own):
+        if not self._is(under, own, req):
             raise NotSent("SOMETHING_COVERS_IT")
         if pointer() != (x, y):
             raise NotSent("USER_MOVED_THE_MOUSE")
@@ -396,7 +407,7 @@ class Desktop:
             own = self._click(req, may_send)      # the field gets the keyboard as with a person
             time.sleep(0.1)
             focused = self.uia.GetFocusedElement()
-            if not self._is(focused, own):
+            if not self._is(focused, own, req):
                 raise NotSent("FIELD_HAS_NO_FOCUS")
             if focused.CurrentIsPassword:
                 raise NotSent("PASSWORD_FIELD")

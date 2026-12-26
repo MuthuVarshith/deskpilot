@@ -218,3 +218,19 @@ If detection is not working, foreground mode is unavailable. Background work can
 ## 7. Elevated applications
 
 Windows blocks input from a normal program to one running as administrator, and `SendInput` [does not report that this was the cause](https://learn.microsoft.com/windows/win32/api/winuser/nf-winuser-sendinput). DeskPilot never runs as administrator. It detects an elevated window, marks it unsupported, and says so.
+
+## 8. Mouse and keyboard
+
+Owner of these rules. Code: `core/broker/desktop.py` and `workers/desktop.py`.
+
+- **Only windows it opened.** DeskPilot acts in a window that it opened itself during this task, checked by window and process number each time. Your other windows are never touched.
+- **Only listed programs.** Notepad, Calculator and File Explorer at first. The user can add more under `desktop_apps` in the settings. Programs that run commands or change the system, such as PowerShell or the registry editor, cannot be added at all. The program must be in the Windows folder for now.
+- **No picture leaves the computer.** The model gets a list of names and values from Microsoft UI Automation. It passes the same masking as every other text. No screenshot is taken.
+- **Password fields** are never read and never typed into. Placeholders for hidden values cannot be typed yet.
+- **What is under the pointer is checked** before each click. If another window covers the target, nothing is clicked.
+- **One action for each reading of the screen.** An action names the newest screen number. If the target has changed since then, the action is cancelled. This also prevents a double click by mistake.
+- **The user's hand wins.** If the mouse moves by itself on the way, or another window comes to the front while typing, DeskPilot lets go. Stop ends typing between two letters.
+- **A person is asked first** for buttons whose name suggests a loss or something that leaves the computer (Delete, Send, Buy, Don't Save, Replace), for "Yes" or "OK" under such a question, for Enter while such a button is on the screen, for a button without a name, and for opening a file in File Explorer, because it could be a program. The list of words is English. In other languages this rule is weaker.
+- **Not available at all:** the Windows key, Alt combinations, pasting, right-click, and typing into File Explorer's address bar, which can start programs.
+- Windows Explorer starts the programs, so they belong to the user. They stay open after Stop, with whatever was typed.
+- The ring with the label "DeskPilot" lets clicks through and never takes the keyboard.

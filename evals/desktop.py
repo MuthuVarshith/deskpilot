@@ -128,8 +128,8 @@ def attempt(lab, job: Job, provider: str, model: str, make_provider) -> dict:
 
     def inside(core, e):
         with core.registry.engine.begin() as c:   # only the desktop is on offer
-            c.exec_driver_sql("DELETE FROM app_capabilities WHERE app_id LIKE 'mock%'")
-            c.exec_driver_sql("DELETE FROM applications WHERE app_id LIKE 'mock%'")
+            c.exec_driver_sql("DELETE FROM app_capabilities WHERE app_id != 'desktop'")
+            c.exec_driver_sql("DELETE FROM applications WHERE app_id != 'desktop'")
         register_desktop(core)
         return drive(core, e, job.ask.replace("{docs}", str(e.docs)), provider, model,
                      make_provider, lambda v: bool(re.search(job.allow, json.dumps(v["values"]))))
@@ -174,6 +174,11 @@ def main() -> None:
             with open(a.out / "runs.jsonl", "a", encoding="utf-8") as f:
                 f.write(json.dumps(row) + "\n")
             print("RUN", json.dumps(row), flush=True)
+            if film:                              # the log is the only way out of that machine
+                import base64
+                data = base64.b64encode(film.path.read_bytes()).decode()
+                for i in range(0, len(data), 30_000):
+                    print("FILM", film.path.name, data[i:i + 30_000], flush=True)
     tidy()
     import os
     os._exit(0)

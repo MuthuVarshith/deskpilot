@@ -55,6 +55,13 @@ Reading is treated in the same way. A read is VERIFIED when the answer is well f
 | `tasks.create` | Tasks API create | Read by ID and by customer; exactly one match | A | UNCERTAIN |
 | `email.create_draft` | Email API create | Read the draft; compare recipients, subject, body and attachments | A | UNCERTAIN |
 | `email.send` | Email API send, always approved | Read the Sent folder by message ID | A, for “accepted by the mail system” only | UNCERTAIN, never sent again |
+| `desktop.open` | Windows Explorer starts a listed program | Another process finds the new window and its program | B | UNCERTAIN |
+| `desktop.look` | Reads the window through UI Automation | A second process reads it again; both must agree | B | UNCERTAIN |
+| `desktop.click`, `desktop.press` | Real mouse or keyboard input | Another process reads the window again; it must look different. This proves only that the application reacted | B | UNCERTAIN |
+| `desktop.type` | Real keyboard input | Another process reads the field; it must hold the old text plus exactly the typed text | B | UNCERTAIN |
+| `desktop.check` | Reads the window | Named texts must be on the screen now, and at least one must be new since the window was opened | B | UNCERTAIN |
+
+**A click proves little, so a task with desktop actions is COMPLETE only when a VERIFIED `desktop.check` is its last desktop step.** That check also settles earlier attempts that never reached the application. It never settles an UNCERTAIN one. If the driver says that it pressed nothing, and the window also looks as before, the action is FAILED with the driver's reason, and may be tried again on a new screen.
 
 Verification of `email.send` does not show that the message was delivered or read. Reports say “sent”, never “delivered”.
 

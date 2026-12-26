@@ -204,3 +204,56 @@ def test_the_address_bar_of_explorer_is_closed():
     assert desktop.cautions(double, ctx) == ()
     enter = desktop.Press(app="explorer", screen=1, keys=("Enter",))
     assert desktop.cautions(enter, ctx) == ("OPENS_OR_DELETES_A_FILE",)
+
+
+def test_unsaved_changes_do_not_pass_the_check():
+    from deskpilot.core.broker.tools import Context
+    s = desktop.Screens()
+    s.windows["notepad"], s.first["notepad"] = {"hwnd": 1, "pid": 1}, []
+    now = {"title": "*a.txt - Notepad", "elements": [
+        {"n": 1, "role": "Edit", "name": "Text", "value": "Milk", "state": []}]}
+
+    def back(**kw):
+        f = desktop.check_back(desktop.Check(app="notepad", shows=("Milk",), **kw),
+                               Context({}, [], screens=s), None,
+                               lambda r: {"outcome": "RESPONDED", "body": now}, now)
+        return f.records[0]["shows"], f.detail
+    assert back() == (False, "CHANGES_ARE_NOT_SAVED")
+    assert back(unsaved_is_fine=True) == (True, "")
+    now["title"] = "a.txt - Notepad"
+    assert back() == (True, "")
+
+
+def test_ctrl_and_s_are_joined_but_nothing_forbidden_gets_in():
+    ok = desktop.Press.model_validate_json('{"app":"notepad","screen":1,"keys":["Ctrl","s"]}')
+    assert ok.keys == ("Ctrl+S",)
+    for keys in ('["Ctrl","V"]', '["Alt","F4"]', '["Win"]', '["Ctrl"]'):
+        with pytest.raises(ValueError):
+            desktop.Press.model_validate_json('{"app":"notepad","screen":1,"keys":%s}' % keys)
+
+
+def test_the_model_is_reminded_of_the_check(env):
+    """A model that says finish too early gets one more chance, and it is told why."""
+    import json
+
+    from deskpilot.agent_host.planner import Planner
+    script = iter([("desktop.open", {"app": "calculator"}),
+                   ("desktop.press", {"app": "calculator", "screen": 1, "keys": ["1", "2"]}),
+                   ("finish", {}),
+                   ("desktop.check", {"app": "calculator", "shows": ["3"]}), ("finish", {})])
+
+    def body(do, core):
+        class Port:
+            propose = staticmethod(lambda raw: core.propose(raw).as_dict())
+            wait = staticmethod(lambda r: r)
+            history = staticmethod(list)
+
+        def ask(messages):
+            assert "calculator" in messages[0]["text"]
+            name, args = next(script)
+            return {"action": {"action": name, "arguments": args, "reason": "",
+                               "expected_effect": {}}}
+        p = Planner(Port, do.task, core.context(do.task), ask,
+                    lambda gave_up: core.complete(do.task, gave_up))
+        return [p.run(), json.dumps(p.steps).count("Not finished yet")]
+    assert on(env, body, FakeDesktop()) == ["COMPLETE", 1]

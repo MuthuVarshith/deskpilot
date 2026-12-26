@@ -754,6 +754,8 @@ class Core:
         t = self.log.tasks[task_id]
         return {"request": json.loads(self.log.value(t.request_ref) or '""'),
                 "folders": list(self.cfg.folders),
+                "desktop_apps": [a for r in self.registry.routes("desktop").values()
+                                 for a in r["detail"]["apps"]],
                 "tools": [x.describe() for x in self.tools.tools.values()
                           if not x.name.startswith("mcp.")        # not before the user sees them
                           and self.registry.identity(x.app_id) is not None]}

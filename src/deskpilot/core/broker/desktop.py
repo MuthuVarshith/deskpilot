@@ -8,7 +8,7 @@ import re
 from pathlib import PureWindowsPath
 from typing import Annotated, Any, Literal
 
-from pydantic import Field, StringConstraints
+from pydantic import BeforeValidator, Field, StringConstraints
 
 from ..contract.models import Risk, Strict
 from ..verify.grade import Finding
@@ -78,16 +78,30 @@ class TypeText(Strict):
     replace: bool = False
 
 
+def joined(keys: Any) -> Any:
+    """Models often write ["Ctrl", "S"] for ["Ctrl+S"]. A lone Ctrl or Shift means nothing else."""
+    if not isinstance(keys, (list, tuple)) or not all(isinstance(k, str) for k in keys):
+        return keys
+    out: list[str] = []
+    for k in keys:
+        if out and out[-1] in ("Ctrl", "Shift"):
+            out[-1] += "+" + (k.upper() if len(k) == 1 else k)
+        else:
+            out.append(k)
+    return tuple(out)
+
+
 class Press(Strict):
     app: App
     screen: Number
-    keys: Annotated[tuple[Key, ...], Field(min_length=1, max_length=40)]
+    keys: Annotated[tuple[Key, ...], BeforeValidator(joined), Field(min_length=1, max_length=40)]
 
 
 class Check(Strict):
     app: App
     shows: Annotated[tuple[Annotated[str, StringConstraints(min_length=1, max_length=2000)], ...],
                      Field(min_length=1, max_length=10)]
+    unsaved_is_fine: bool = False
 
 
 # -- what is known about the windows of one task ------------------------------------------
@@ -292,6 +306,8 @@ def check_back(a: Check, ctx: Context, oid, reader: Reader, body) -> Finding:
         return Finding(False, detail="SCREEN_NOT_READ")
     def count(t: str, where: list[str]) -> int:
         return sum(plain(t).strip() in h for h in where)
+    if now["title"].startswith("*") and not a.unsaved_is_fine:      # how Notepad marks it
+        return Finding(True, [{"shows": False}], detail="CHANGES_ARE_NOT_SAVED")
     here, first = texts(now), ctx.screens.first.get(a.app, [])
     if not all(count(t, here) for t in a.shows):
         return Finding(True, [{"shows": False}], detail="NOT_SHOWN")

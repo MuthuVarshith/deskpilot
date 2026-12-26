@@ -46,7 +46,8 @@ Results:
 
 DESKTOP_RULES = """
 Mouse and keyboard: the desktop tools work in real applications on the user's screen.
-- Start with desktop.open. You can only use windows that you opened yourself.
+- Start with desktop.open. The apps you may open: APPS. You can only use windows that you
+  opened yourself.
 - A result shows the window as a numbered list of elements, with a "screen" number. Give the
   newest screen number and an element number from it. Every action returns the new screen. If a
   result has none, use desktop.look.
@@ -56,8 +57,10 @@ Mouse and keyboard: the desktop tools work in real applications on the user's sc
   such as ["1", "2", "*", "3", "Enter"].
 - When the work is done, use desktop.check with a text that is visible now and proves the result,
   such as the number a calculator shows. It must not have been there at the start. Without this
-  check the task does not count as complete.
+  check, as the last desktop action, the task does not count as complete. Save files first.
+- Double-click with desktop.click and "double": true.
 """
+CHECK_FIRST = "Not finished yet. Use desktop.check first, as the last desktop action."
 
 
 class Planner:
@@ -72,7 +75,8 @@ class Planner:
         self.start = [
             {"role": "system", "text": RULES + "\nTools:\n" + "\n".join(
                 json.dumps(t, ensure_ascii=False) for t in context["tools"])
-                + (DESKTOP_RULES if "desktop.open" in self.tools else "")
+                + (DESKTOP_RULES.replace("APPS", ", ".join(context.get("desktop_apps", [])))
+                   if "desktop.open" in self.tools else "")
                 + "\nFolders you may use: " + json.dumps(context["folders"])},
             {"role": "user", "text": context["request"]}]
         self.steps: list[tuple[str, dict[str, Any]]] = []
@@ -94,12 +98,18 @@ class Planner:
         if done:
             self.steps.append(("(DeskPilot was restarted.)", {"already_done": [
                 {k: h[k] for k in ("tool", "arguments", "state", "object_id")} for h in done]}))
+        reminders = 2
         for _ in range(self.max_steps):
             answer = self.ask(self.messages())
             if "action" not in answer:
                 self.why = "MODEL_" + answer.get("error", "GAVE_NO_ACTION")
                 return self.finish(True)
             a = answer["action"]
+            if a["action"] == "finish" and reminders and self.unchecked():
+                reminders -= 1
+                self.steps.append((json.dumps(a, ensure_ascii=False), {
+                    "state": "NOT_FINISHED", "detail": CHECK_FIRST}))
+                continue
             if a["action"] in ("finish", "give_up"):
                 self.why = a["action"].upper()
                 return self.finish(a["action"] == "give_up")
@@ -118,6 +128,13 @@ class Planner:
                     return self.finish(True)
         self.why = "TOO_MANY_STEPS"
         return self.finish(True)
+
+    def unchecked(self) -> bool:
+        """The core decides what counts. This only saves the model from forgetting."""
+        done = [(json.loads(s)["action"], r["state"]) for s, r in self.steps
+                if s.startswith("{") and '"desktop.' in s]
+        return any(x != "desktop.check" for x, _ in done) \
+            and done[-1] != ("desktop.check", "VERIFIED")
 
     def act(self, a: dict[str, Any]) -> dict[str, Any]:
         t = self.tools.get(a["action"])
