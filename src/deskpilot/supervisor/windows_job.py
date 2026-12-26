@@ -19,7 +19,8 @@ import win32process
 
 # Nothing else from our environment reaches a child, so a key in it cannot leak that way.
 KEEP_ENV = ("PATH", "PYTHONPATH", "SYSTEMROOT", "TEMP", "TMP", "USERPROFILE", "LOCALAPPDATA",
-            "PROCESSOR_ARCHITECTURE", "NUMBER_OF_PROCESSORS")
+            "PROCESSOR_ARCHITECTURE", "NUMBER_OF_PROCESSORS", "SYSTEMDRIVE", "WINDIR",
+            "PROGRAMFILES", "PROGRAMFILES(X86)", "PROGRAMW6432", "PROGRAMDATA", "APPDATA")
 
 
 def interpreter() -> tuple[str, dict[str, str]]:

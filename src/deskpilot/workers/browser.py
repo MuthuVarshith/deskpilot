@@ -28,7 +28,7 @@ class Browser:
 
     def _start(self):
         if self._browser is None or not self._browser.is_connected():
-            from playwright.sync_api import sync_playwright
+            from playwright.sync_api import Error, sync_playwright
             if self._play is None:
                 self._play = sync_playwright().start()
             # Edge is part of Windows, so nothing has to be downloaded. Playwright controls it
@@ -36,8 +36,12 @@ class Browser:
             path = os.environ.get("DESKPILOT_BROWSER")
             how = {"channel": "msedge"} if sys.platform == "win32" and not path else \
                 {"executable_path": path} if path else {}
-            self._browser = self._play.chromium.launch(
-                headless=True, chromium_sandbox=sys.platform == "win32", **how)
+            try:
+                self._browser = self._play.chromium.launch(
+                    headless=True, chromium_sandbox=sys.platform == "win32", **how)
+            except Error as exc:                 # no page is open yet, so this holds no content
+                print("browser did not start:", str(exc)[:1500], file=sys.stderr, flush=True)
+                raise
         return self._browser
 
     def _open(self, req: dict[str, Any], path: str):

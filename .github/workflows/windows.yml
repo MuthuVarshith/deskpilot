@@ -30,7 +30,7 @@ jobs:
         run: cat evals/results/windows_stop.json || true
       - name: The whole test suite in real Windows processes
         if: always()
-        timeout-minutes: 8
+        timeout-minutes: 12
         shell: bash
         run: |                        # a test that hangs prints where, and ends its file's run
           for f in tests/test_*.py; do

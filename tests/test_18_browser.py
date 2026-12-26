@@ -28,6 +28,19 @@ def one_customer(core, e):
     return [r.state, r.grade, r.effect, r.detail]
 
 
+def test_the_browser_starts(env):
+    def body(core, e):
+        register_web(core, e.base)
+        return core.pool.call("read-browser", {
+            "driver": "browser_about", "base_url": f"{e.base}/web", "path": "/home",
+            "timeout": 15.0}, 30)
+    e = env()
+    r = e.run(body)
+    log = e.data / "stderr.log"
+    assert r["detail_code"] == "OK", log.read_text() if log.exists() else r
+    assert r["body"]["app"] == "mock_web_crm"
+
+
 def test_a_customer_is_created_through_the_page_and_read_back(env):
     e = env("M3")
     assert e.run(one_customer)[:3] == ["VERIFIED", "B", "PRESENT"]      # a page is never grade A
