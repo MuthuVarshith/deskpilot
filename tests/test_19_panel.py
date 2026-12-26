@@ -79,7 +79,8 @@ def hears(real):
 class Running:
     """DeskPilot as a person sees it: a page to look at and press."""
 
-    def __init__(self, e, tool, agent, script=None, settings=None, shell_start=None):
+    def __init__(self, e, tool, agent, script=None, settings=None, shell_start=None,
+                 change=None):
         self.e, self.settings = e, settings
         data, base, mode, docs = e.data, e.base, e.mode, str(e.docs)
         sink = str(data.parent / "sent.jsonl")
@@ -91,6 +92,8 @@ class Running:
                         gateway={"sink": sink, "script": script or []})
             register(p.core, base, mode)
             p.core.pool.call = hears(p.core.pool.call)
+            if change:
+                change(p)
             p.run()
             os._exit(0)
         shell = [str(ELECTRON), str(DESKTOP), "--remote-debugging-port=0",
@@ -192,7 +195,8 @@ class Running:
 def desk(env, browser_tool):
     made = []
 
-    def new(count=2, mode="M1", agent="", script=None, settings=None, shell_start=None, **kw):
+    def new(count=2, mode="M1", agent="", script=None, settings=None, shell_start=None,
+            change=None, **kw):
         e = env(mode, **kw)
         make_sheet(e.docs / "in.xlsx", people_for(1, count))
         what = {"sheet": str(e.docs / "in.xlsx"), "report": str(e.docs / "out.csv"),
@@ -201,7 +205,7 @@ def desk(env, browser_tool):
         made.append(d)                             # also ended when its start goes wrong
         d.__init__(e, browser_tool, {
             "dies": {"test": 1}, "none": {}, "model": {"provider": "fake", "model": "fake-1"}
-            }.get(agent, what), script, settings, shell_start)
+            }.get(agent, what), script, settings, shell_start, change)
         return d
     yield new
     for d in made:
@@ -400,8 +404,9 @@ def test_the_page_has_no_power_of_its_own(desk):
     names = d.page.evaluate("Object.keys(window.deskpilot).sort()")
     assert names == ["allowTool", "blockTool", "checkAgain", "clearStop", "decide", "forget",
                      "giveCode", "goOn", "hear", "listen", "onOpen", "onView", "planTask", "quit",
-                     "runNow", "runSaved", "save", "setOpen", "setSize", "start", "stop", "teach",
-                     "tools", "unplan", "unteach"]
+                     "runNow", "runSaved", "save", "setOpen", "setSize", "start", "stop",
+                     "talkGo", "talkHeard", "talkNext", "talkOff", "talkOn", "teach", "tools",
+                     "unplan", "unteach"]
     assert d.page.evaluate(
         "fetch('http://127.0.0.1:1/').then(() => 'ok', e => e.name)") == "TypeError"
     assert d.page.evaluate("""() => { const s = document.createElement('script');

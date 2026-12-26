@@ -20,6 +20,10 @@ export type Planned = {
   next: string | null; state: "WAITING" | "MISSED" | "DAMAGED";
 };
 export type Answer = { refused?: string };
+export type Heard = Answer & { text?: string; doubtful?: boolean; stop?: boolean };
+/** One sentence to be spoken. After one that starts a task the person can still object. */
+export type Said = { id: string; text: string; pcm: string; rate: number; starts: boolean;
+  refused?: undefined };
 export type View = {
   stopped: boolean;
   model: string | null;
@@ -31,6 +35,7 @@ export type View = {
   question: { task_id: string; kind: "PLAN" | "STUCK"; lines: string[] } | null;
   saved: Saved[];
   planned: Planned[];
+  talk?: { on: boolean; waiting: number; lines: { who: "YOU" | "DESKPILOT"; text: string }[] };
   lessons: { lesson_id: string; saved_id: string | null; lesson: string }[];
 };
 export type Bridge = {
@@ -50,6 +55,11 @@ export type Bridge = {
   blockTool(server: string, name: string): Promise<unknown>;
   listen(on: boolean): Promise<unknown>;          // the microphone is refused at all other times
   hear(pcm: string, more: boolean): Promise<{ text?: string; doubtful?: boolean; refused?: string }>;
+  talkOn(): Promise<Answer | null>;
+  talkOff(): Promise<unknown>;
+  talkHeard(pcm: string, more: boolean): Promise<Heard>;
+  talkNext(): Promise<Said | { refused: string } | null>;
+  talkGo(id: string): Promise<Answer | null>;
   decide(approvalId: string, fingerprint: string, approve: boolean): Promise<unknown>;
   /** A sign-in code. It goes to the page, and nothing keeps it. */
   giveCode(approvalId: string, fingerprint: string, code: string):
