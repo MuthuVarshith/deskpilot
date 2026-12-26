@@ -68,7 +68,7 @@ Varshith Muthu approved the first whole version on 26 December 2026 and chose we
 5. Saved tasks with a loop, such as “for each row in the sheet”.
 6. A look at what OpenAI's desktop agent does, from public material only, and a ranked list of what is worth building.
 7. A model on this computer. Set aside: the best small one did 8 to 10 of 10 office tasks and needed about 100 seconds for each, against 12 seconds at NVIDIA (SCORE.md).
-8. Spoken answers, and a signed, smaller installer.
+8. A signed, smaller installer. Spoken answers were moved forward, see section 2a.
 
 ### 2a. Voice
 
@@ -79,7 +79,9 @@ Varshith Muthu asked for this on 26 December 2026: DeskPilot must listen to them
 | V-1 | A speech program that runs on the computer, compared on short recordings in the chosen languages. First candidate: Whisper (MIT licence, many languages). Faster ones such as Parakeet cover mostly European languages | Words right for each language, seconds on a normal processor, memory |
 | V-2 | A microphone button and a shortcut in the panel. It listens only while it is held or switched on, and shows that it does | No sound is recorded at any other time, saved, or sent away |
 | V-3 | The heard text appears in the input line and can be corrected before it starts | A misheard word never starts a task unseen |
-| V-4 | Spoken answers, and starting without looking at the text | Decide after V-3 |
+| V-4 | A conversation that the user switches on: DeskPilot reads back what it heard, starts if nobody objects, takes corrections while it works, and answers aloud | An unread-back, doubtful or withdrawn sentence starts nothing. No spoken word answers an approval (`tests/test_32_talk.py`) |
+
+Varshith Muthu asked for the live conversation on 26 December 2026. **Hearing still starts nothing with the microphone button.** Only in a conversation that the user switched on does a sentence start a task, after it was read back and nobody objected. The rules are in SYSTEM_ARCHITECTURE.md, section 8.
 
 Proposed limits, until Varshith Muthu says otherwise: a spoken “yes” does not approve a risky action, because another voice or a video could say it. “Stop” may be spoken. The spoken text is hidden from outside models by the same rules as typed text.
 

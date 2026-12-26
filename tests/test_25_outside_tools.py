@@ -154,6 +154,27 @@ def test_a_program_that_ended_meanwhile_is_started_again_to_list_its_tools(env):
     assert env().run(body)
 
 
+@pytest.mark.parametrize("command,code", [
+    (["{py}", "s.py", "n.txt"], ["s.py"]), (["{py}", "n.txt", "s.py"], ["n.txt", "s.py"]),
+    (["{py}", "-X", "utf8", "n.txt"], ["n.txt"]), (["{py}", "-m", "notes", "n.txt"], []),
+    (["{exe}", "n.txt"], []), (["{exe}", "s.py"], ["s.py"])])
+def test_data_files_may_change_and_code_may_not(tmp_path, command, code):
+    for name in ("s.py", "n.txt", "python3.13", "server"):
+        (tmp_path / name).write_text("x")
+    full = {"{py}": "python3.13", "{exe}": "server", "s.py": "s.py", "n.txt": "n.txt"}
+    command = [str(tmp_path / full[c]) if c in full else c for c in command]
+    assert {Path(f).name for f in identity(command)["files"]} == {Path(command[0]).name, *code}
+
+
+def test_a_tool_that_wrote_into_its_file_still_answers(env):
+    def body(core, e):
+        trust, _ = connect(core, e)
+        trust.shown("notes")
+        trust.notes.write_text("buy tea\n")              # it did not exist when it was approved
+        return bool(trust.shown("notes")["tools"])
+    assert env().run(body)
+
+
 def test_a_complicated_tool_cannot_be_allowed(env):
     def body(core, e):
         trust, _ = connect(core, e)

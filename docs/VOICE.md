@@ -1,10 +1,12 @@
 # Voice
 
-Owner of: how DeskPilot listens, which speech model it uses and why.
+Owner of: how DeskPilot listens and speaks, which speech models it uses and why.
 
-Code: `workers/voice.py` (speech to text), `setup_voice.py` (the download), `Program.hear` in `core/main.py`, and the microphone in `desktop/src/panel.tsx`.
+Code: `workers/voice.py` (speech to text), `workers/speak.py` (text to speech), `setup_voice.py` (the download), `core/talk.py` (the conversation), `Program.hear` in `core/main.py`, the microphone button in `desktop/src/panel.tsx`, and `desktop/src/talk.ts` with `finder.ts` (the open microphone and the playing).
 
 ## 1. Rules
+
+These are the rules of the microphone button. Section 7 says what is different in a conversation.
 
 - **It listens only between two presses of the microphone button**, for at most 30 seconds. At any other time the panel is refused the microphone.
 - **The sound never leaves the computer and is never written to a file,** the log or the database. It is forgotten when the words are known.
@@ -27,7 +29,7 @@ Compared on 26 December 2026 with 30 public recordings for each language (FLEURS
 
 SraVaani was chosen for the fewest wrong words in Telugu, Kannada and Hindi and for its speed. The percentages look worse than it is: SraVaani writes English words in English letters (“wicket”, “luxury beach resorts”) and numbers as words, and each of those counts as wrong here.
 
-## 3. What it does wrong
+## 3. What it does wrong when it listens
 
 - **It leaves out words.** In a made Telugu sentence “open the calculator, count twelve plus seven”, “twelve plus” was missing for two of three voices. So the text must be read before Start is pressed. This is the main reason why hearing starts nothing.
 - English is its weakest language of the four for names: “invoices” became “inwayses” with one voice, and “Notepad” became “note ped”.
@@ -47,3 +49,49 @@ SraVaani was chosen for the fewest wrong words in Telugu, Kannada and Hindi and 
 | A person's own voice, a real microphone, noise in a room | | NOT TESTED |
 
 The made sentences come from the free program Piper (`evals/say.py`). Neither Piper nor its voices are part of DeskPilot. The comparison is `evals/voice.py`.
+
+## 5. DeskPilot's own voice
+
+The process `read-speak` turns one sentence of at most 160 characters into sound. It runs on this computer only, has no other driver, and keeps neither the text nor the sound. Its answer is played by the panel.
+
+| Language | Model | Size | Licence |
+| --- | --- | --- | --- |
+| English, Hindi | **Supertonic 3**, by Supertone, in the version made for sherpa-onnx | 129 MB to download | OpenRAIL-M for the model |
+| Telugu, Kannada | **vits_rasa_13**, by AI4Bharat (Ashwin Sankar), converted for sherpa-onnx by Matias Lin; the voices TEL_F and KAN_F in the style CONV | 123 MB | CC BY 4.0 for the model, MIT for the converter |
+
+- **Why two.** Supertonic 3 has Hindi but neither Telugu nor Kannada, and vits_rasa_13 has no Hindi voice. Windows offers no Telugu or Kannada voice in Microsoft's [list](https://support.microsoft.com/en-us/Accessibility/windows/narrator/appendix-a-supported-languages-and-voices).
+- **What the licences ask.** CC BY 4.0 asks for the credit in the table and for saying what was changed: DeskPilot changes only loudness, silence and sound rate. OpenRAIL-M allows free use, also paid, but forbids uses such as deceiving, impersonating or harming people, and asks that generated content is not passed off as human. Whoever hands the model on must pass these rules on. DeskPilot does not contain the model; each user downloads it from its publisher. The download itself contains only an MIT licence text, so the stricter terms are assumed here.
+- **Words in other letters.** Neither model knows the other's letters, and an unknown letter would be left out silently. So a sentence is cut where the letters change: in “Notepad లో రాశాను” the English voice says “Notepad”. Numbers in Telugu and Kannada are said in English.
+- **Length.** One answer has at most 14 seconds of sound in full quality and 21 seconds in a lower one. Longer is refused, never cut.
+
+Heard back by DeskPilot's own ear (`evals/spoken_sentences.tsv`, `tests/test_27_real_voice.py`), 26 December 2026, GitHub's machines without a graphics card. Fourteen sentences, one run on each, so the numbers are rough. They count the mistakes of both models together, and also right words in other letters: “notepad” for “నోట్‌ప్యాడ్”, “twelve” for “12”.
+
+| | English | Hindi | Telugu | Kannada | Memory |
+| --- | --- | --- | --- | --- | --- |
+| Wrong letters, Linux | 0% | 15% | 27% | 12% | 582 MB |
+| Wrong letters, Windows Server 2025 | 0% | 21% | 18% | 16% | 553 MB |
+| Seconds until the sound is there, Linux | 0.9 to 1.6 | 0.9 to 1.0 | 1.7 to 2.8 | 1.7 to 3.3 | |
+| The same on Windows Server 2025 | 1.1 to 1.9 | 1.2 to 1.3 | 2.5 to 4.7 | 1.3 to 2.8 | |
+
+The first sentence of a language is slower, because the model is loaded then. Telugu and Kannada need about as long to make as to say. So the words should come in short sentences, and the next one should be made while the last one is heard.
+
+## 6. Is anybody speaking?
+
+In a conversation, sound comes without a button for each sentence. **Silero VAD** (MIT, 0.6 MB, through sherpa-onnx) decides first whether there is a voice in it. If not, nothing is written down and the sound is forgotten. If the check itself is missing or broken, everything is written down, as with the microphone button, which does not use this check.
+
+Tried with made noise, a clap and a tone (no voice found), and with all fourteen sentences of section 5 (none lost). It cannot tell whose voice it is: a television counts as somebody speaking.
+
+NOT TESTED: how pleasant and clear the voices are to a person who speaks these languages, a real microphone and room, a normal laptop.
+
+## 7. The conversation
+
+“Talk with DeskPilot” in the panel starts it, and the same button ends it. What each spoken sentence may and may not do is owned by SYSTEM_ARCHITECTURE.md, section 8.
+
+- **The microphone stays open from one press to the next.** The panel and the round button show it the whole time. It ends by itself after 3 minutes without words, and with Stop or Quit. DeskPilot never opens it by itself.
+- **Only speech leaves the page.** `finder.ts` cuts out the pieces that are louder than the room, with 0.3 s before them and 0.7 s of quiet after them, at most 29 s. Everything else is forgotten at once. The pieces go to the voice process on the same computer, never further.
+- **What was heard is read back before it starts anything.** Then there are 1.2 seconds to object. “No” drops it, other words replace it, and a doubtful sentence is asked for again.
+- **A sign-in code can be said**, digit by digit, when a website asks for one. DeskPilot reads it back and uses it only after a “yes”. The panel shows dots, and nothing keeps it. People in the room can hear it, so the field in the panel stays there too.
+- **Speaking interrupts.** DeskPilot is silent as soon as it hears a voice. If it was only a noise, it goes on where it was. Because its own voice is played by the same page, the browser's echo canceller can take it out of the microphone's sound.
+- One sentence is made while the last one is heard, so that the gaps are short.
+
+The panel, the core, the agent and pretend speech models are tested together in `tests/test_33_talk_panel.py`. NOT TESTED: real speakers next to a real microphone, a noisy room, and whether the fixed Hindi, Telugu and Kannada sentences in `core/talk.py` sound natural to a native speaker.

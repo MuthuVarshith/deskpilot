@@ -96,6 +96,7 @@ class Core:
         self.tools.add(self.schedule.tool())
         self.vaults: dict[str, Vault] = {}
         self.origins: dict[str, dict[str, str]] = {}
+        self.read: dict[str, int] = {}        # task: how many added words its agent has
         self.identified: set[str] = set()
         self.screens: dict[str, desktop.Screens] = {}
         self.webs: dict[str, web.Web] = {}
@@ -118,9 +119,49 @@ class Core:
             request_ref=ref["$ref"], limits={"operations": self.cfg.max_operations},
             saved_id=saved_id)),
             values=[value])
-        for word in re.findall(r"[^\s,;]+", request):
-            self.origins.setdefault(task_id, {})[word] = Origin.USER.value
+        self._from_user(task_id, request)
         return task_id
+
+    def _from_user(self, task_id: str, words: str) -> None:
+        for word in re.findall(r"[^\s,;]+", words):
+            self.origins.setdefault(task_id, {})[word] = Origin.USER.value
+
+    def add_words(self, task_id: str, words: str) -> bool:
+        """What the person says while the task runs. It counts as their request does, and like the
+        request it is saved without its secrets."""
+        t = self.log.tasks[task_id]
+        if t.status != "RUNNING" or self.one_command(task_id):
+            return False                           # one command takes a moment, and no model hears
+        ref, value = self._ref(self.vault(task_id).mask(words))
+        self.log.append(task_id, (E.WORDS_ADDED, None, T.WordsAdded(words_ref=ref["$ref"])),
+                        values=[value])
+        self._from_user(task_id, words)
+        if task_id in self.webs:
+            self.webs[task_id].request = self.asked(task_id)
+        return True
+
+    def one_command(self, task_id: str) -> bool:
+        """Is the whole task one command about what is in front, such as "scroll down"?"""
+        made = quick.steps(self.asked(task_id), list(quick.DESKTOP))
+        return bool(made) and made[0]["action"].startswith("command.")
+
+    def added(self, task_id: str) -> list[str]:
+        refs = self.log.tasks[task_id].words
+        return [json.loads(v) for r in refs if (v := self.log.value(r))]
+
+    def asked(self, task_id: str) -> str:
+        """Everything the person asked for in this task: the request, then the later words."""
+        return "\n".join([json.loads(self.log.value(self.log.tasks[task_id].request_ref) or '""'),
+                          *self.added(task_id)])
+
+    def unread(self, task_id: str) -> bool:
+        return len(self.log.tasks[task_id].words) > self.read.get(task_id, 0)
+
+    def new_words(self, task_id: str) -> list[str]:
+        """Each only once. After a restart the agent gets all of them again."""
+        start = self.read.get(task_id, 0)
+        self.read[task_id] = len(self.log.tasks[task_id].words)
+        return self.added(task_id)[start:]
 
     def vault(self, task_id: str) -> Vault:
         return self.vaults.setdefault(task_id, Vault())
@@ -470,7 +511,7 @@ class Core:
         if task_id not in self.webs:
             route = self.registry.routes("web").get(Route.BROWSER_DOM, {})
             self.webs[task_id] = web.Web(
-                json.loads(self.log.value(self.log.tasks[task_id].request_ref) or '""'),
+                self.asked(task_id),
                 tuple(route.get("detail", {}).get("local_sites", ())), self.vault(task_id))
         return self.webs[task_id]
 
@@ -800,9 +841,7 @@ class Core:
                                         State.AWAITING_APPROVAL, State.INTENT_COMMITTED):
                             self._cancel(op, "STOP")
         if stops:                             # the supervisor ended every worker
-            for _, sock in self.pool.workers.values():
-                sock.close()
-            self.pool.workers.clear()
+            self.pool.forget_workers()
         return len(stops)
 
     def clear_stop(self) -> None:
@@ -957,6 +996,8 @@ class Core:
         `gave_up` can only make the result worse, so the agent cannot use it to claim anything.
         """
         t = self.log.tasks[task_id]
+        if gave_up is False and self.unread(task_id):
+            return "NEW_WORDS"                    # the person said something just now
         for op in t.operations.values():
             if op.state not in FINAL and op.state is not State.UNCERTAIN:
                 return "NOT_FINISHED"

@@ -45,7 +45,7 @@ INTERACTIVE = (*FIELDS, *PICKERS, "button", "link", "checkbox", "radio", "switch
 SET_BY_VALUE = ("date", "time", "month", "week", "datetime-local")
 INLINE = {"SPAN", "B", "I", "EM", "STRONG", "SMALL", "FONT", "U", "SUP", "SUB", "MARK", "BDI",
           "TIME", "ABBR", "S", "DEL", "INS", "CODE"}
-STATES = ("disabled", "checked", "selected", "required", "readonly", "pressed")
+STATES = ("focused", "disabled", "checked", "selected", "required", "readonly", "pressed")
 
 CODE = re.compile(
     r"\botp\b|otp[_-]?(code|input|field|box|digit)|one[ -]?time[ -]?(pass|code|pin)|"
@@ -420,6 +420,16 @@ def listed(tree: list[dict[str, Any]], dom: Dom, pressable: set[int], frames: An
     name = lambda n: tidy(n.get("name", {}).get("value"))
     named = {name(n) for n in tree if not n.get("ignored") and role(n) in INTERACTIVE}
 
+    def within(n: dict[str, Any]) -> bool:
+        """Chrome gives the focus to the day, month or year inside a date field."""
+        todo = [*n.get("childIds", [])]
+        while todo:
+            x = by.get(todo.pop(), {})
+            if "focused" in states(x):
+                return True
+            todo += x.get("childIds", [])
+        return False
+
     def day(n: dict[str, Any]) -> bool:
         """A cell of a calendar that is itself the button."""
         todo = [by[c] for c in n.get("childIds", []) if c in by]
@@ -452,6 +462,8 @@ def listed(tree: list[dict[str, Any]], dom: Dom, pressable: set[int], frames: An
                 inside = r == "listbox" and node.get("nodeName") != "SELECT" or \
                     node.get("nodeName") not in ("INPUT", "SELECT", "TEXTAREA") and r == "combobox"
                 shown = "" if r != "combobox" or not inside else shown
+                if r in PICKERS and "focused" not in e["state"] and within(n):
+                    e["state"].insert(0, "focused")
             if node.get("nodeName") == "SELECT":
                 e["options"] = dom.options(i)
             if shown and shown != t:

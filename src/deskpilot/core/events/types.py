@@ -10,6 +10,7 @@ from ..contract.models import Grade, Risk, Route, State, Strict
 
 class E(StrEnum):
     TASK_CREATED = "TASK_CREATED"
+    WORDS_ADDED = "WORDS_ADDED"
     PROPOSAL_REFUSED = "PROPOSAL_REFUSED"
     ACTION_PROPOSED = "ACTION_PROPOSED"
     ACTION_VALIDATED = "ACTION_VALIDATED"
@@ -44,6 +45,10 @@ class TaskCreated(Strict):
     request_ref: str
     limits: dict[str, int]
     saved_id: str | None = None         # the saved task it came from
+
+
+class WordsAdded(Strict):
+    words_ref: str                      # what the person said while the task was running
 
 
 class ProposalRefused(Strict):
@@ -138,6 +143,7 @@ class TaskCompleted(Strict):
 
 PAYLOADS: dict[E, type[Strict]] = {
     E.TASK_CREATED: TaskCreated,
+    E.WORDS_ADDED: WordsAdded,
     E.PROPOSAL_REFUSED: ProposalRefused,
     E.ACTION_PROPOSED: ActionProposed,
     E.ACTION_VALIDATED: ActionValidated,

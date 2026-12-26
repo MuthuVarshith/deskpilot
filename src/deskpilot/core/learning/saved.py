@@ -45,6 +45,13 @@ DAY = re.compile(r"\b(?:(\d{1,2})(?:st|nd|rd|th)? (?:of )?([a-z]{3,9})|([a-z]{3,
                  r"th)?),? (\d{4})\b", re.I)
 HAND_OVER = {"tool": "finish", "model": "ALWAYS"}   # here a model decides what comes next
 
+BACK = set(unicodedata.normalize("NFC", """
+    it its that this these those there here them they he she him her his again same before previous
+    last earlier also too more another other instead back continue go on next yes redo repeat undo
+    वह वही यह यही इसे उसे इसको उसको इसमें उसमें इसका उसका फिर दोबारा दुबारा वहाँ वहां यहाँ यहां भी और उन्हें इन्हें पिछला जारी
+    అది ఇది అదే ఇదే దాన్ని దీన్ని దానిని దీనిని దానిలో దీనిలో అందులో ఇందులో మళ్లీ మళ్ళీ అక్కడ ఇక్కడ కూడా ఇంకా అవి ఇవి ఆ ఈ కొనసాగించు
+    ಅದು ಇದು ಅದೇ ಇದೇ ಅದನ್ನು ಇದನ್ನು ಅದರಲ್ಲಿ ಇದರಲ್ಲಿ ಮತ್ತೆ ಅಲ್ಲಿ ಇಲ್ಲಿ ಕೂಡ ಇನ್ನೂ ಅವು ಇವು ಆ ಈ ಮುಂದುವರಿಸು""").split())
+
 
 class NotSaved(Exception):
     pass
@@ -120,9 +127,11 @@ def learn(core, task_id: str) -> dict[str, Any]:
     t = core.log.tasks.get(task_id)
     if t is None or t.status != "COMPLETE":
         raise NotSaved("NOT_PROVEN")
-    request = json.loads(core.log.value(t.request_ref) or '""')
+    request = core.asked(task_id)                  # with what the person added while it ran
     if not request or PLACEHOLDER.search(request) or OPEN in request:
         raise NotSaved("HOLDS_A_SECRET")
+    if any(op.tool.startswith("command.") for op in t.operations.values()):
+        raise NotSaved("KNOWN_ALREADY")            # such a command never needs a model
     kept, sound, data, cut = [], True, False, False
     site = any(op.tool.startswith("web.") for op in t.operations.values())
     for op in t.operations.values():
@@ -331,6 +340,12 @@ def depends(request: str) -> bool:
     return CONDITION.search(QUOTED.sub(" ", request)) is not None
 
 
+def points_back(request: str) -> bool:
+    """Does it need the talk before it, as "write that there again" does? The list is not complete."""
+    return any(w in BACK for w in LETTERS.findall(QUOTED.sub(" ", unicodedata.normalize(
+        "NFC", request)).casefold()))
+
+
 def one_form(request: str) -> str:
     return unicodedata.normalize("NFC", request).strip().rstrip(".!?।").rstrip()
 
@@ -507,6 +522,8 @@ class Learning:
     def keep(self, task_id: str) -> str | None:
         """After a finished task: save its steps if they can be repeated and a model chose them."""
         t = self.core.log.tasks[task_id]
+        if t.words:                                # its steps belong to no single sentence
+            return None
         if t.status != "COMPLETE" or not self.by_itself or not self._model_was_asked(task_id) \
                 or self._did_it_twice(task_id):
             return None

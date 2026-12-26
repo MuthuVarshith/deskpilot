@@ -125,11 +125,11 @@ def test_a_whole_booking_up_to_the_review_page(site):
     assert (field["kind"], field["length"]) == ("CODE", 0)
     s.well("code", field, code=code)
     field = s.find("Code sent")
-    assert (field["value"], field["length"], field["state"]) == ("", 6, ["filled"])
+    assert (field["value"], field["length"], field["state"]) == ("", 6, ["focused", "filled"])
     s.well("click", "Verify")
     assert s.truth("CODE_TRIED")[0]["ok"]
     s.well("click", "not a robot")                   # the test stands for the person here
-    assert s.find("not a robot")["state"] == ["checked"]
+    assert "checked" in s.find("not a robot")["state"]
     s.well("click", "Go on")
     s.well("type", "Passenger name", text="Asha रेड्डी", replace=False)
     s.well("type", "Age", text="34", replace=False)
@@ -142,6 +142,16 @@ def test_a_whole_booking_up_to_the_review_page(site):
         "Asha रेड्डी", "F", "2027-01-15", "b2")
     assert not s.truth("PAID")
     assert not any(code in b for b in s.bodies)
+
+
+def test_the_cursor_is_seen_also_inside_a_date_field(site):
+    s = site()
+    s.open("home")
+    for name in ("Travel date", "Offer code"):
+        assert "focused" not in s.find(name)["state"]
+        s.well("click", name)
+        assert "focused" in s.find(name)["state"]
+    assert "focused" not in s.find("Travel date")["state"]
 
 
 def test_both_connections_see_the_same_elements(site):

@@ -5,12 +5,13 @@ import json
 
 import pytest
 
+from deskpilot.agent_host import scripted
 from deskpilot.agent_host.ahead import Dropped, ready
 from deskpilot.core.broker import desktop
 from deskpilot.core.learning import quick
 from testlab.fake_desktop import FakeDesktop
 from tests.test_17_planner import plan
-from deskpilot.agent_host import scripted
+from tests.test_32_saved_by_itself import Desk
 
 APPS = ["notepad", "calculator", "explorer"]
 OPEN = ("desktop.open", {"app": "notepad"})
@@ -320,3 +321,95 @@ def test_nothing_of_the_persons_window_is_kept(env):
         plan(core, e, None, quick=quick.steps("Scroll down", APPS))
         return json.dumps([dict(x) for x in core.log.rows(e.task)], default=str)
     assert "My bank" not in env().run(body)
+
+
+# -- together with live voice and saved tasks ------------------------------------------------------
+
+def test_new_words_stop_the_steps_that_are_still_waiting(env):
+    def body(core, e):
+        fake = FakeDesktop(files=True)
+        fake.attach(core)
+        desktop.register(core.registry)
+        core.complete(e.task, True)
+        e.task = core.create_task("Write Milk")
+        asked = []
+
+        def think(results):
+            asked.append(results)
+            if len(asked) == 1:
+                return says(OPEN, TYPE, CHECK)
+            return says(("give_up", {}))
+        real = core.pool.call
+
+        def call(worker, req, *a, **kw):
+            r = real(worker, req, *a, **kw)
+            if req.get("driver") == "desktop_open" and not core.added(e.task):
+                assert core.add_words(e.task, "no, write Eggs")
+            return r
+        core.pool.call = call
+        r = plan(core, e, think)
+        return r["states"], fake.text, json.dumps(r["bodies"][-1], ensure_ascii=False)
+    states, text, last = env().run(body)
+    assert [s for s, _ in states] == ["desktop.open"] and text == ""
+    assert "NEW_WORDS" in last and "MORE: no, write Eggs" in last
+
+
+def test_words_during_one_command_are_not_lost_silently(env):
+    """No model hears them there, so the talk says that they came too late."""
+    def body(core, e):
+        core.complete(e.task, True)
+        a = core.add_words(core.create_task("Scroll down"), "and read it to me")
+        return a, core.add_words(core.create_task("Write a poem"), "scroll down")
+    assert env().run(body) == [False, True]
+
+
+def desk_test(env, fake, body):
+    return env().run(lambda core, e: body(Desk(core, e, fake)))
+
+
+def test_steps_named_ahead_are_saved_like_single_ones_and_dropped_ones_are_not(env):
+    fake = FakeDesktop(files=True)
+
+    def body(d):
+        # The third step names an element that is not there, so it is dropped with the fourth.
+        first = says(OPEN, TYPE, ("desktop.click", {"app": "notepad", "element": "No such button"}),
+                     CHECK)
+        r = d.ask("Write Milk", one_by_one([first, says(CHECK), says(("finish", {}))]))
+        steps = [x["tool"] for x in d.core.learning.all()[0]["steps"]]
+        fake.text = ""
+        again = d.ask("Write Milk")
+        return r["outcome"], steps, again["calls"], again["outcome"]
+    outcome, steps, calls, again = desk_test(env, fake, body)
+    assert (outcome, calls, again) == ("COMPLETE", 0, "COMPLETE")
+    assert steps == ["desktop.open", "desktop.type", "desktop.check"]
+
+
+def test_the_core_finds_a_command_by_itself_and_never_saves_it(env):
+    fake = person()
+
+    def body(d):
+        seen = []
+        d.p.start_agent = lambda task, steps=None, plan=False, quick=None: seen.append(quick)
+        out = []
+        for line in ("Scroll down", "Open Notepad", "Scroll down and buy it"):
+            task = d.p.start_task(line)["task_id"]
+            out.append(seen[-1] and [x["action"] for x in seen[-1]])
+            if out[-1] == ["command.scroll"]:
+                d.e.task = task
+                plan(d.core, d.e, None, quick=seen[-1],
+                     finish=lambda gave_up: d.p.finished(task, gave_up))
+                out += [d.core.log.tasks[task].status, d.p.save(task, "x"), d.saved()]
+            else:
+                d.core.complete(task, True)
+        return out
+    assert desk_test(env, fake, body) == [
+        ["command.scroll"], "COMPLETE", {"refused": "KNOWN_ALREADY"}, [], ["desktop.open"], None]
+
+
+def test_a_command_needs_no_model_at_all(env):
+    def body(core, e):
+        d = Desk(core, e, person(), model=False)
+        d.p.start_agent = lambda *a, **kw: None
+        return ["task_id" in d.p.start_task("Scroll down"), core.complete(d.p.current, True) and
+                d.p.start_task("Write a poem")]
+    assert env().run(body) == [True, {"refused": "NO_MODEL"}]
