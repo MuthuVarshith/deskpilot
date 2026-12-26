@@ -36,7 +36,7 @@ if (!app.commandLine.hasSwitch("no-sandbox")) app.enableSandbox();
 let win: BrowserWindow;
 let core: CoreClient;
 let open = false;
-let listening = false;               // true only between the person's two presses of the microphone
+let listening = false;               // true only after the person pressed the microphone or Talk
 const LISTEN_LIMIT = 30_000;
 
 /** The page is as large as what it shows. The bottom right corner stays where it is. */
@@ -132,6 +132,11 @@ async function start(): Promise<void> {
     if (listening) limit = setTimeout(() => { listening = false; }, LISTEN_LIMIT + 2000);
   });
   answer("hear", (pcm, more) => core.call("voice.hear", { pcm, more: more === true }));
+  answer("talkOn", () => core.call("talk.on"));
+  answer("talkOff", () => core.call("talk.off"));
+  answer("talkHeard", (pcm, more) => core.call("talk.heard", { pcm, more: more === true }));
+  answer("talkNext", () => core.call("talk.next"));
+  answer("talkGo", (id) => core.call("talk.go", { id }));
   answer("decide", (approval_id, fingerprint, approve) =>
     core.call("approval.decide", { approval_id, fingerprint, approve: approve === true }));
   answer("giveCode", (approval_id, fingerprint, code) =>

@@ -1,10 +1,14 @@
 // Everything from an application is shown as plain text. React never treats it as HTML.
-import { useEffect, useLayoutEffect, useRef, useState, type ReactNode } from "react";
+import { useEffect, useLayoutEffect, useRef, useState, useSyncExternalStore, type ReactNode }
+  from "react";
 import { createRoot } from "react-dom/client";
+import { inParts, pcm16, Talk, type Mood } from "./talk";
 import type { Answer, Approval, Bridge, Planned, Saved, Step, ToolServer, View } from "./types";
 
 declare global { interface Window { deskpilot: Bridge } }
 const dp = window.deskpilot;
+const talk = new Talk(dp);                                  // goes on while the panel is closed
+const useTalk = () => { useSyncExternalStore(talk.subscribe, talk.look); return talk; };
 const HOLD = 700;     // ms before Allow can be pressed, so a click meant for elsewhere cannot allow
 
 const STATES: Record<string, [string, string]> = {
@@ -42,6 +46,10 @@ const REFUSED: Record<string, string> = {
   BUSY: "Another task is still running.",
   NO_MODEL: "No AI model is set up yet. Open “Set up DeskPilot” in the Start menu.",
   NO_SPEECH_MODEL: "Voice is not set up on this computer yet.",
+  NO_VOICE_MODEL: "DeskPilot’s own voice is not set up yet. Open “Set up DeskPilot”.",
+  SILENCE: "The talk ended, because nobody spoke for 3 minutes.",
+  STOP: "Stop did not get through. Press the shortcut, or quit.",
+  TALK: "The voice part did not work. Type it instead.",
   DOUBTFUL: "Some words were not understood well. Correct them, or speak again.",
   NOTHING_HEARD: "Nothing was heard. Try again, a little closer to the microphone.",
   TOO_LONG: "That was longer than 30 seconds. Say it in a shorter way.",
@@ -78,6 +86,43 @@ const SOURCES: Record<string, string> = {
   MCP: "a connected tool", MODEL: "the AI model",
 };
 const action = (tool: string) => ACTIONS[tool] ?? words(tool);
+
+const MOODS: Record<Mood, string> = { off: "", starting: "Getting ready", listening: "Listening",
+  hearing: "Hearing you", thinking: "Understanding", speaking: "Speaking" };
+
+/** In place of the pointer while the microphone is on, so that this can always be seen. */
+function TalkMark({ mood, size }: { mood: Mood; size: number }) {
+  const full = mood === "hearing" || mood === "speaking";
+  return (
+    <svg width={size} height={size} viewBox="0 0 40 40" aria-hidden
+      className={mood === "speaking" ? "text-pine" : "text-red"}>
+      {full && <circle cx="20" cy="20" r="19" fill="currentColor" fillOpacity=".3"
+        className="beating" />}
+      <circle cx="20" cy="20" r="15" fill={full ? "currentColor" : "none"} stroke="currentColor"
+        strokeWidth="3" strokeDasharray={mood === "thinking" || mood === "starting" ? "26 70" : "95 0"}
+        className={mood === "thinking" || mood === "starting" ? "turning" : ""} />
+      <g fill="none" stroke="currentColor" strokeWidth="2.2" strokeLinecap="round"
+        className={full ? "text-card" : ""}>
+        {mood === "speaking" ? <path d="M13 17.5v5M17.7 14v12M22.3 11.5v17M27 16v8" />
+          : <><rect x="17" y="11.5" width="6" height="10" rx="3" fill="currentColor" stroke="none" />
+            <path d="M14 19.5a6 6 0 0 0 12 0M20 25.5v3" /></>}</g>
+    </svg>
+  );
+}
+
+/** One press starts a conversation, the next one ends it. */
+function TalkButton({ off }: { off: boolean }) {
+  const t = useTalk(), on = t.mood !== "off", label = on ? "End the talk" : "Talk with DeskPilot";
+  return (
+    <button type="button" aria-label={label} title={label} aria-pressed={on} disabled={off && !on}
+      onClick={() => void t.press()} className={`grid size-9 shrink-0 place-items-center rounded-full
+        disabled:opacity-45 ${on ? "bg-red text-card" : "bg-well text-ink"}`}>
+      <svg width="18" height="18" viewBox="0 0 24 24" fill="none" stroke="currentColor"
+        strokeWidth="2.2" strokeLinecap="round" aria-hidden>
+        {on ? <path d="M6 6l12 12M18 6L6 18" /> : <path d="M4 10v4M8 7v10M12 4v16M16 7v10M20 10v4" />}
+      </svg>
+    </button>);
+}
 
 function Mark({ tone, busy, size }: { tone: string; busy: boolean; size: number }) {
   return (
@@ -346,6 +391,8 @@ function line(v: View | null): [string, string] {
   if (v.task.status !== "RUNNING" && v.task.declined) return ["Stopped, as you said", "text-soft"];
   if (v.task.status === "COMPLETE" && v.task.your_turn)
     return ["Filled in. Check it and pay in the browser", "text-pine"];
+  if (v.talk?.on && v.task.status === "BLOCKED" && !v.task.steps.length)
+    return ["Nothing was done", "text-soft"];                 // often only a question was answered
   if (v.task.status !== "RUNNING") return OUTCOMES[v.task.status] ?? [words(v.task.status), "text-soft"];
   if (v.task.repeats) return ["Repeating steps I learned", "text-pine"];
   const last = v.task.steps.at(-1);
@@ -371,7 +418,7 @@ const stopNow = async (failed: (why: string) => void) => {
     failed("Stop did not get through. Press the shortcut, or quit.");
 };
 
-const LISTEN_LIMIT = 30_000, PIECE = 480_000;             // bytes; one message is limited to 1 MB
+const LISTEN_LIMIT = 30_000;
 
 /** Records until `stop` is called. The sound stays in this page's memory. */
 async function record(): Promise<{ stop: () => Promise<Uint8Array> }> {
@@ -387,29 +434,14 @@ async function record(): Promise<{ stop: () => Promise<Uint8Array> }> {
     const raw = await new Blob(parts).arrayBuffer();
     const sound = (await new OfflineAudioContext(1, 1, 16000).decodeAudioData(raw))
       .getChannelData(0);
-    const pcm = new DataView(new ArrayBuffer(sound.length * 2));
-    sound.forEach((x, i) => pcm.setInt16(i * 2, Math.max(-1, Math.min(1, x)) * 32767, true));
-    return new Uint8Array(pcm.buffer);
+    return pcm16(sound);
   } };
 }
 
-const base64 = (b: Uint8Array) => {
-  let s = "";
-  for (let i = 0; i < b.length; i += 8192) s += String.fromCharCode(...b.subarray(i, i + 8192));
-  return btoa(s);
-};
-
-async function understand(pcm: Uint8Array): ReturnType<typeof dp.hear> {
-  for (let i = 0; ; i += PIECE) {
-    const more = i + PIECE < pcm.length;
-    const r = await dp.hear(base64(pcm.subarray(i, i + PIECE)), more);
-    if (!more || r.refused !== undefined) return r;
-  }
-}
-
 /** Press, speak, press again. What was heard goes into the line above. It starts nothing. */
-function Microphone({ heard, failed }: {
-  heard: (t: string) => void; failed: (w: string) => void }) {
+function Microphone({ heard, failed, using }: {
+  heard: (t: string) => void; failed: (w: string) => void; using?: (on: boolean) => void }) {
+  const talking = useTalk().mood !== "off";                  // one microphone for one thing
   const [state, setState] = useState<"off" | "on" | "writing">("off");
   const now = useRef<{ stop: () => Promise<Uint8Array> } | null>(null);
   const timer = useRef<number | undefined>(undefined);
@@ -422,7 +454,7 @@ function Microphone({ heard, failed }: {
     try {
       const pcm = await r.stop();
       await dp.listen(false);
-      const a = await understand(pcm);
+      const a = await inParts(pcm, dp.hear);
       if (a.text) heard(a.text); else failed(a.refused ?? "NOTHING_HEARD");
       if (a.text && a.doubtful) failed("DOUBTFUL");
     } catch { failed(""); }
@@ -444,10 +476,11 @@ function Microphone({ heard, failed }: {
     setState("on");
     timer.current = window.setTimeout(() => void finish(), LISTEN_LIMIT);
   };
+  useEffect(() => using?.(state !== "off"), [state]);
   const label = { off: "Speak", on: "Finish speaking", writing: "Writing it down" }[state];
   return (
     <button type="button" aria-label={label} title={label} aria-pressed={state === "on"}
-      disabled={state === "writing"} onClick={() => void press()}
+      disabled={state === "writing" || talking} onClick={() => void press()}
       className={`grid size-9 shrink-0 place-items-center rounded-full disabled:opacity-45 ${
         state === "on" ? "bg-red text-card" : "bg-well text-ink"}`}>
       <svg width="18" height="18" viewBox="0 0 24 24" fill="none" stroke="currentColor"
@@ -469,6 +502,8 @@ function Panel({ v }: { v: View | null }) {
   const [at, setAt] = useState("");
   const [repeat, setRepeat] = useState<Planned["repeat"]>("ONCE");
   const [note, setNote] = useState("");
+  const [dictating, setDictating] = useState(false);
+  const t = useTalk();
   const [saves, setSaves] = useState<boolean | null>(null);  // until the core has answered
   const ended = v?.task && v.task.status !== "RUNNING" ? v.task : null;
   const box = useRef<HTMLInputElement>(null);
@@ -568,7 +603,17 @@ function Panel({ v }: { v: View | null }) {
               <div className="mt-2 text-xs"><Tick on={film} set={setFilm}>Record the run</Tick></div>
             </section>)}
         </div>)}
-      {problem && <p role="alert" className="mb-1 px-1 text-sm text-red">{problem}</p>}
+      {t.mood !== "off" && (
+        <section aria-label="Talk" className="mb-1.5 px-1 text-sm">
+          {v?.talk?.lines.slice(-3).map((x, i) => (
+            <p key={i} className={`line-clamp-3 break-words select-text ${
+              x.who === "YOU" ? "text-soft" : ""}`}>
+              <span className="sr-only">{x.who === "YOU" ? "You: " : "DeskPilot: "}</span>{x.text}</p>))}
+          <p className={`text-xs font-semibold ${t.mood === "speaking" ? "text-pine" : "text-red"}`}>
+            {MOODS[t.mood]}</p>
+        </section>)}
+      {(problem || t.problem) && <p role="alert" className="mb-1 px-1 text-sm text-red">
+        {problem || (REFUSED[t.problem] ?? REFUSED["TALK"])}</p>}
       {!busy && <div className="flex items-center gap-2">
         <span className="drag"><Mark tone="text-pine" busy={false} size={30} /></span>
         <label htmlFor="task" className="sr-only">
@@ -583,7 +628,8 @@ function Panel({ v }: { v: View | null }) {
         <Microphone heard={(t) => { setText((old) => (old.trim() ? `${old.trim()} ` : "") + t);
             box.current?.focus(); }}
           failed={(w) => setProblem(w === "-" ? "" : REFUSED[w]
-            ?? "The voice part did not work. Type it instead.")} />
+            ?? "The voice part did not work. Type it instead.")} using={setDictating} />
+        <TalkButton off={dictating} />
         <Button kind="main" disabled={!text.trim()} onClick={() => void send()}>
           {teaching ? "Remember" : later ? "Plan" : "Start"}</Button>
       </div>}
@@ -628,6 +674,7 @@ function Panel({ v }: { v: View | null }) {
           onClick={() => setShown(details ? "" : "details")}>Details</button>
         <button type="button" className="text-soft underline"
           onClick={() => dp.setOpen(false)}>Close</button>
+        {busy && <TalkButton off={false} />}
         {busy && <Button kind="stop" onClick={() => void stopNow(setProblem)}>Stop</Button>}
       </div>
     </main>
@@ -638,11 +685,12 @@ function Panel({ v }: { v: View | null }) {
 function Closed({ v, seen }: { v: View | null; seen: string }) {
   const [problem, setProblem] = useState("");
   const waiting = (v?.waiting.length ?? 0) + (v?.question ? 1 : 0), busy = v?.task?.status === "RUNNING";
-  const [status, tone] = line(v);
-  const label = v?.stopped ? "DeskPilot is stopped" : waiting ? "DeskPilot needs your answer"
+  const [status, tone] = line(v), mood = useTalk().mood;
+  const says = v?.stopped ? "DeskPilot is stopped" : waiting ? "DeskPilot needs your answer"
     : busy ? "DeskPilot is working" : "Open DeskPilot";
+  const label = mood === "off" ? says : `${says}. The microphone is on. ${MOODS[mood]}`;
   const strip = v?.stopped || waiting || busy || (v?.task && v.task.task_id !== seen);
-  const mark = <Mark tone={v?.stopped || waiting ? tone : "text-pine"}
+  const mark = mood !== "off" ? <TalkMark mood={mood} size={strip ? 34 : 46} /> : <Mark tone={v?.stopped || waiting ? tone : "text-pine"}
     busy={busy && !v?.stopped && !waiting} size={strip ? 34 : 46} />;
   if (!strip) return (
     <button type="button" aria-label={label} title={label} onClick={() => dp.setOpen(true)}
@@ -664,7 +712,10 @@ function App() {
   const [v, setView] = useState<View | null>(null);
   const [open, setOpen] = useState(false);
   const [seen, setSeen] = useState("");                      // the finished task already looked at
-  useEffect(() => { dp.onView(setView); dp.onOpen(setOpen); }, []);
+  useEffect(() => {
+    dp.onView((x) => { setView(x); talk.seen(x); });
+    dp.onOpen(setOpen);
+  }, []);
   const ended = v?.task && v.task.status !== "RUNNING" ? v.task.task_id : "";
   useEffect(() => { if (open && ended) setSeen(ended); }, [open, ended]);
   return <Fit>{open ? <Panel v={v} /> : <Closed v={v} seen={seen} />}</Fit>;

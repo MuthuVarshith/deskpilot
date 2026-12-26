@@ -16,6 +16,7 @@ RATE, LONGEST = 16000, 30                          # sounds a second, seconds
 PART = 12                                         # seconds given to the model at once, at most
 LESS_SILENT = 1.0                                 # against words that are left out
 QUIET = (0.5, 0.25, 1.0)                          # seconds of silence around a part; see heard_well
+DETECTOR = "silero_vad.onnx"                      # finds out whether anybody speaks
 Hear = Callable[[Any], str]
 
 
@@ -75,9 +76,46 @@ def sherpa(folder: Path) -> Hear:
     return hear
 
 
+def silero(folder: Path) -> Callable[[Any], bool]:
+    """Is there a voice in the sound? Without this, a cough or a closing door in a conversation
+    would be written down as some word."""
+    import numpy as np
+    import sherpa_onnx as s
+    config = s.VadModelConfig(silero_vad=s.SileroVadModelConfig(
+        model=str(folder / DETECTOR), min_silence_duration=0.25, min_speech_duration=0.1),
+        sample_rate=RATE)
+    if not config.validate():
+        raise ValueError(DETECTOR)
+    detector, step = s.VoiceActivityDetector(config, LONGEST + 5), 512
+
+    def voice_in(sound) -> bool:
+        detector.reset()
+        sound = np.concatenate([sound, np.zeros(RATE // 2, np.float32)])
+        for i in range(0, len(sound) - step + 1, step):
+            detector.accept_waveform(sound[i:i + step])
+        detector.flush()
+        found = not detector.empty()
+        while not detector.empty():               # it keeps the sound otherwise
+            detector.pop()
+        return found
+    return voice_in
+
+
 class Ear:
-    def __init__(self, load: Callable[[Path], Hear] = sherpa) -> None:
+    def __init__(self, load: Callable[[Path], Hear] = sherpa,
+                 load_check: Callable[[Path], Callable[[Any], bool]] = silero) -> None:
         self.load, self.program, self.sound = load, None, bytearray()
+        self.load_check, self.check = load_check, None
+
+    def voice_in(self, sound: Any, folder: Path) -> bool:
+        """If the check is missing or broken, everything is written down, as without it."""
+        if not (folder / DETECTOR).exists():
+            return True
+        try:
+            self.check = self.check or self.load_check(folder)
+            return self.check(sound)
+        except Exception:
+            return True
 
     def hear(self, req: dict[str, Any]) -> dict[str, Any]:
         def done(outcome, code, **kw):
@@ -99,6 +137,8 @@ class Ear:
         import numpy as np
         sound = np.frombuffer(bytes(self.sound), "<i2").astype(np.float32) / 32768
         if float(np.abs(sound).max()) < 0.003:
+            return done("NOT_SENT", "NOTHING_HEARD")
+        if req.get("live") is True and not self.voice_in(sound, folder):
             return done("NOT_SENT", "NOTHING_HEARD")
         try:
             if self.program is None:

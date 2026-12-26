@@ -264,6 +264,15 @@ def states(e: dict[str, Any]) -> tuple[str, ...]:
     return tuple(x for x in e.get("state") or () if x != "focused")
 
 
+def has_cursor(e: dict[str, Any]) -> bool:
+    return "focused" in (e.get("state") or ())
+
+
+def writes_in(e: dict[str, Any]) -> bool:
+    return e["role"].lower() in ("textbox", "searchbox", "spinbutton", "date", "datetime",
+                                 "inputtime")
+
+
 def look_of(s: dict[str, Any]) -> tuple:
     """Running clocks do not count as a change."""
     return s["tab"], s["loader"], s["url"], tuple(
@@ -519,6 +528,8 @@ def still_the_same(a: Any, ctx: Context, reader: Reader) -> str | None:
     if why := never(a, w, now, found):
         return why
     if isinstance(a, Click):
+        if writes_in(found) and has_cursor(found) and has_cursor(e):
+            return "CURSOR_IS_THERE_USE_WEB_TYPE"  # nothing would change, so nothing could be proven
         old, new = risks(s, e), risks(now, found)
         if new != old or old and amounts(s) != amounts(now):
             return "SCREEN_CHANGED"                # not what the person agreed to
@@ -607,6 +618,11 @@ def changed_back(a: Any, ctx: Context, oid, reader: Reader, body) -> Finding:
     if now is None:
         return Finding(False, detail="PAGE_NOT_READ")
     different = ctx.web.before is not None and look_of(now) != look_of(ctx.web.before)
+    if isinstance(a, Click) and not different and ctx.web.before and (was := ctx.web.target) \
+            and now["loader"] == ctx.web.before["loader"] and writes_in(was):
+        # In a field, the cursor is all that a click changes.
+        x = next((x for x in now["elements"] if x["id"] == was["id"]), {})
+        different = has_cursor(x) and not has_cursor(was)
     return Finding(True, [{"changed": different}], authoritative=False,
                    detail="" if different else "NOTHING_CHANGED")
 

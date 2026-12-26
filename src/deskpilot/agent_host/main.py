@@ -55,9 +55,10 @@ def main() -> None:
             return answer == "YES"
 
         Planner(IpcPort(core), cfg["task"], core.call("task.context"), ask,
-                lambda gave_up: core.call("task.finish", gave_up=gave_up),
+                lambda gave_up, says="": core.call("task.finish", gave_up=gave_up, says=says),
                 replay=Replay(cfg["steps"]) if cfg.get("steps") else None,
                 may_use_model=lambda why: person("STUCK", [why]),
+                news=lambda: core.call("task.words"),
                 agree=(lambda steps: person("PLAN", steps)) if cfg.get("plan_first") else None
                 ).run()
         return

@@ -3,6 +3,7 @@ for. An invented desktop and invented models. The real program and its panel are
 
 import json
 import re
+import threading
 from datetime import timedelta
 from pathlib import Path
 from types import SimpleNamespace
@@ -14,6 +15,7 @@ from deskpilot.core.broker import desktop
 from deskpilot.core.db import engine as db
 from deskpilot.core.learning import saved as L
 from deskpilot.core.main import Program
+from deskpilot.core.talk import Talk
 from testlab.fake_desktop import FakeDesktop
 from testlab.fake_web import FakeWeb
 from tests.test_17_planner import plan
@@ -36,7 +38,8 @@ class Desk:
         p = self.p = Program.__new__(Program)
         p.core, p.data, p.films, p.question, p.current = core, e.data, {}, None, None
         p.agent_config = {"provider": "brain", "model": "m"} if model else {}
-        p.servers = {}
+        p.servers, p.leaning, p.lock = {}, set(), threading.Lock()
+        p.talk = Talk(p)
         p.start_agent = lambda task, steps=None, plan=False: setattr(self, "begun", (steps, plan))
 
     def go(self, started, think=never, approve=True, agree=True):
@@ -560,3 +563,49 @@ def test_an_older_database_still_opens(tmp_path):
     learning.by_itself = False
     db.migrate(engine)                             # and once more
     assert learning.by_itself is False
+
+
+# -- in a conversation ---------------------------------------------------------------------------
+
+@pytest.mark.parametrize(("request_", "want"), [
+    ("do it again", True), ("Write that there", True), ("అదే మళ్లీ రాయి", True),
+    ("वही फिर से लिखो", True), ("ಅದನ್ನು ಮತ್ತೆ ಬರೆ", True), ('Write "do it again"', False),
+    (NOTE, False), ("నోట్‌ప్యాడ్ తెరిచి నమస్కారం అని రాయి", False)])
+def test_words_that_point_back_are_known(request_, want):
+    assert L.points_back(request_) is want
+
+
+def test_a_task_corrected_while_it_ran_is_not_saved_by_itself(env):
+    """Its first sentence with the corrected steps would write the wrong thing next time."""
+    fake = FakeDesktop(files=True)
+
+    def body(d, e):
+        steps = note(e, line="Rice")
+
+        def think(results):
+            if len(results) == 1:
+                assert d.core.add_words(e.task, 'no, the line "Rice"')
+            return steps(results)
+        r = d.ask(NOTE, think)
+        return r["outcome"], "Rice" in fake.text, d.saved(), d.core.learning.look_up(NOTE)
+    assert run(env, body, fake) == ["COMPLETE", True, [], [None, None]]
+
+
+def test_talk_before_a_task_does_not_mix_with_saved_steps(env):
+    fake = FakeDesktop(files=True)
+    before = [{"who": "YOU", "text": "about the other file"}]
+
+    def body(d, e):
+        start = lambda text: d.p.start_task(text, earlier=before)  # noqa: E731
+        d.go(start(NOTE), note(e))
+        out = [len(d.saved())]                     # the talk may have explained it
+        d.ask(NOTE, note(e))
+        out.append(len(d.saved()))
+        out.append(d.go(start(NOTE))["calls"])     # clear by itself: the saved steps are used
+        w = d.core.learning.all()[0]
+        w = {"request": "write it again", "inputs": [], "steps": L.fill(w["steps"], w["inputs"])}
+        d.core.learning._write("again", 1, "Again", w, None, True)
+        found = d.core.learning.look_up("write it again")[0]
+        d.go(start("write it again"), note(e))
+        return [*out, found, d.begun[0]]
+    assert run(env, body, fake) == [0, 1, 0, "again", None]

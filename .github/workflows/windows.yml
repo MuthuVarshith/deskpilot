@@ -12,8 +12,13 @@ permissions:
 jobs:
   windows:
     if: ${{ !inputs.only && !contains(github.event.head_commit.message, '[live') && !contains(github.event.head_commit.message, '[desktop') && !contains(github.event.head_commit.message, '[local') && !contains(github.event.head_commit.message, '[voice') && !contains(github.event.head_commit.message, '[whole]') && !contains(github.event.head_commit.message, '[quick]') && !contains(github.event.head_commit.message, '[panel]') }}       # their own workflows
+    name: windows (${{ matrix.part }})
     runs-on: windows-latest
-    timeout-minutes: 120
+    timeout-minutes: 60
+    strategy:
+      fail-fast: false
+      matrix:
+        part: [suite, panel, web]                  # side by side, so the answer comes sooner
     env:
       PYTHONPATH: src;.
     steps:
@@ -39,13 +44,14 @@ jobs:
           python -c "import platform,sqlite3,sys;print(platform.platform(),sys.version,'shipped SQLite',sqlite3.sqlite_version)"
           python -c "import deskpilot.core.db.engine as e;print('SQLite in use',e.sqlite3.sqlite_version)"
       - name: W-1 and W-2
+        if: matrix.part == 'suite'
         run: python -m pytest -v -rs tests/windows
       - name: Results
-        if: always()
+        if: always() && matrix.part == 'suite'
         shell: bash
         run: cat evals/results/windows_stop.json || true
       - name: The whole test suite in real Windows processes
-        if: always()
+        if: always() && matrix.part == 'suite'
         timeout-minutes: 15
         shell: bash
         # A test that hangs prints where, and ends its file's run. Eight files at a time: with all of
@@ -56,10 +62,15 @@ jobs:
             'python -X utf8 -m pytest -v -rs --tb=short --durations=5 -o faulthandler_timeout=60 \
               -o faulthandler_exit_on_timeout=true {} > $(basename {}).log 2>&1' || bad=1
           cat test_*.log; exit $bad
-      - name: Browser, button and panel, one at a time because they need a calm machine and the front window
-        if: always()
+      # One at a time, because they need a calm machine and the front window.
+      - name: Button and panel
+        if: matrix.part == 'panel'
         timeout-minutes: 30
-        run: python -X utf8 -m pytest -v -s -rs --tb=short -o faulthandler_timeout=90 tests/test_18_browser.py tests/test_19_panel.py tests/test_27_web_driver.py tests/test_30_whole_booking.py tests/test_31_frames.py tests/test_31_practice_sites.py tests/test_32_misheard.py tests/test_33_web_again.py
+        run: python -X utf8 -m pytest -v -s -rs --tb=short -o faulthandler_timeout=90 tests/test_19_panel.py tests/test_33_talk_panel.py tests/test_32_misheard.py tests/test_30_whole_booking.py
+      - name: Browser and websites
+        if: matrix.part == 'web'
+        timeout-minutes: 30
+        run: python -X utf8 -m pytest -v -s -rs --tb=short -o faulthandler_timeout=90 tests/test_18_browser.py tests/test_27_web_driver.py tests/test_31_frames.py tests/test_31_practice_sites.py tests/test_33_web_again.py
   only:
     if: ${{ inputs.only }}
     runs-on: windows-latest
@@ -104,7 +115,7 @@ jobs:
           npm ci --ignore-scripts
           npx --no-install install-electron
           npm run build
-      - run: python -X utf8 -m pytest -v -s -rs --tb=short -o faulthandler_timeout=90 tests/test_19_panel.py tests/test_26_desktop_again.py
+      - run: python -X utf8 -m pytest -v -s -rs --tb=short -o faulthandler_timeout=90 tests/test_19_panel.py tests/test_33_talk_panel.py tests/test_26_desktop_again.py
   # Slow, so only when the commit message asks for it.
   sweep:
     if: contains(github.event.head_commit.message, '[sweep]')
