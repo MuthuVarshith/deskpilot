@@ -4,7 +4,7 @@ name: Voice check
 # No key, and nobody's own voice.
 on:
   push:
-    branches: [main, claude/project-thread-uq22ve]
+    branches: [main]
 permissions:
   contents: read
 env:
