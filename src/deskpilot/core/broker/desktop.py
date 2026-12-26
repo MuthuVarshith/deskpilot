@@ -385,7 +385,10 @@ def check_back(a: Check, ctx: Context, oid, reader: Reader, body) -> Finding:
     if now is None:
         return Finding(False, detail="SCREEN_NOT_READ")
     def count(t: str, where: list[str]) -> int:
-        return sum(h.count(plain(t).strip()) for h in where)
+        t = plain(t).strip()                       # 5 is not shown by 15 or 5.2
+        whole = (r"(?<!\d)(?<!\d[.,])" if t[:1].isdigit() else "") + re.escape(t) \
+            + (r"(?!\d|[.,]\d)" if t[-1:].isdigit() else "")
+        return sum(len(re.findall(whole, h)) for h in where)
     if now["title"].startswith("*") and not a.unsaved_is_fine:      # how Notepad marks it
         return Finding(True, [{"shows": False}], detail="CHANGES_ARE_NOT_SAVED")
     here, first = texts(now), ctx.screens.first.get(a.app, [])

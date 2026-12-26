@@ -242,7 +242,9 @@ def repeat(core, e, saved, values, film=False):
 
 
 def saved_film(core, e):
-    program = SimpleNamespace(core=core, data=e.data, films={})
+    program = SimpleNamespace(
+        core=core, data=e.data, films={}, leaning=set(),
+        talk=SimpleNamespace(ended=lambda *a: None))
     Program.finished(program, e.task)
     return program.films.get(e.task)
 

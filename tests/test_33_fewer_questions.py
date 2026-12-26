@@ -2,12 +2,13 @@
 invented desktop and invented models."""
 
 import json
+from types import SimpleNamespace
 
 import pytest
 
-from deskpilot.agent_host import scripted
+from deskpilot.agent_host import ahead, scripted
 from deskpilot.agent_host.ahead import Dropped, ready
-from deskpilot.core.broker import desktop
+from deskpilot.core.broker import desktop, front
 from deskpilot.core.learning import quick
 from testlab.fake_desktop import FakeDesktop
 from tests.test_17_planner import plan
@@ -136,7 +137,7 @@ def test_a_web_form_is_filled_in_from_one_answer():
 
 
 @pytest.mark.parametrize("change, why", [
-    ({"address": "https://a.example/other"}, "ELEMENT_NOT_FOUND"),
+    ({"address": "https://a.example/other"}, "ANOTHER_PAGE"),
     ({"needs_person": "PAYMENT"}, "NEEDS_PERSON"),
     ({"elements": PAGE["elements"][:2]}, "SCREEN_LOOKS_DIFFERENT")])
 def test_a_web_step_is_dropped_when_the_page_is_another_one(change, why):
@@ -255,7 +256,7 @@ def test_what_is_said_about_the_window_in_front(tool, args, line):
 @pytest.mark.parametrize("line", [
     "Do not scroll down", "scroll down and click Buy", "scroll down until you see the price",
     "close Chrome", "minimize", "Open Chrome and pay the bill", "open youtube and play a song",
-    "नीचे स्क्रॉल मत करो", "delete this window", "open chrome.exe", "open https://evil.example"])
+    "नीचे स्क्रॉल मत करो", "delete this window", "open chrome.exe", "move this right", "minimize this", "open\nyoutube", "open https://evil.example"])
 def test_what_is_not_exactly_such_a_command_goes_to_the_model(line):
     assert quick.steps(line, APPS) is None
 
@@ -413,3 +414,135 @@ def test_a_command_needs_no_model_at_all(env):
         return ["task_id" in d.p.start_task("Scroll down"), core.complete(d.p.current, True) and
                 d.p.start_task("Write a poem")]
     assert env().run(body) == [True, {"refused": "NO_MODEL"}]
+
+
+# -- found in the safety check of this code --------------------------------------------------------
+
+def test_words_after_open_mean_that_opening_is_not_all(env):
+    def body(core, e):
+        fake = FakeDesktop(files=True)
+        fake.attach(core)
+        desktop.register(core.registry)
+        core.complete(e.task, True)
+        e.task = core.create_task("Open Notepad")
+        answers = [says(OPEN), says(("finish", {})), says(("give_up", {}))]
+
+        def think(results):
+            if len(answers) == 2:
+                core.add_words(e.task, "and write Eggs in it")
+            return answers.pop(0) if answers else says(("give_up", {}))
+        return plan(core, e, think)["outcome"]
+    assert env().run(body) == "PARTIAL"
+
+
+@pytest.mark.parametrize("line", ["Scroll down", "Minimize this window"])
+def test_a_command_works_also_in_the_middle_of_a_talk(env, line):
+    fake = person()
+
+    def body(d):
+        seen = []
+        d.p.start_agent = lambda task, steps=None, plan=False, quick=None: seen.append(quick)
+        d.e.task = d.p.start_task(line, earlier=[{"YOU": "hello"}])["task_id"]
+        context = {**d.core.context(d.e.task), "earlier": [{"YOU": "hello"}]}
+        d.core.context = lambda task: context
+        return plan(d.core, d.e, None, quick=seen[0])["outcome"], len(fake.pressed)
+    assert desk_test(env, fake, body) == ["COMPLETE", 1]
+
+
+def test_another_application_in_the_same_frame_is_not_the_calculator(env):
+    fake = person()
+    fake.front["program"] = "applicationframehost.exe"
+    r = run(env, fake, None, "Minimize Calculator", by_quick=True)
+    assert r["outcome"] != "COMPLETE" and r["pressed"] == []
+
+
+BASE = {"rect": [0, 0, 9, 9], "bars": [], "marks": []}
+
+
+@pytest.mark.parametrize("old, now, down, moved", [
+    ({"bars": [[10, 5]]}, {"bars": [[20, 5]]}, True, True),
+    ({"bars": [[10, 5]]}, {"bars": [[20, 5]]}, False, False),
+    ({"bars": [[50, 5]]}, {"bars": [[40, 4]]}, False, False),                  # the page grew
+    ({"marks": [["a", 50], ["b", 90]]}, {"marks": [["a", 10], ["b", 50]]}, True, True),
+    ({"marks": [["a", 50], ["b", 90]]}, {"marks": [["a", 10], ["b", 90]]}, True, False),
+    ({"marks": [["a", 50], ["b", 90]]}, {"marks": [["a", 10], ["b", 50]], "rect": [0, -40, 9, 9]},
+     True, False)])                                                            # the window moved
+def test_what_proves_scrolling(old, now, down, moved):
+    assert front.scrolled({**BASE, **old}, {**BASE, **now}, down) is moved
+
+
+@pytest.mark.parametrize("line", ["New tab", "Open YouTube"])
+def test_a_title_that_changes_by_itself_proves_no_tab(env, line):
+    fake = person(lies=True)
+    old = fake.in_front
+
+    def in_front(what, req):
+        out = old(what, req)
+        if what != "front":
+            fake.front["title"] = "(1) YouTube"
+        return out
+    fake.in_front = in_front
+    assert run(env, fake, None, line, by_quick=True)["outcome"] != "COMPLETE"
+
+
+def page(screen, *elements, address="https://a.example/x"):
+    return {"screen": screen, "title": "T", "address": address, "elements": [
+        {"n": i, "role": r, "name": x} for i, (r, x) in enumerate(elements, 1)]}
+
+
+def test_steps_ahead_do_not_answer_another_question():
+    go = {"action": "web.click", "arguments": {"element": 2, "screen": None}}
+    one = page(4, ("Text", "Keep the seat?"), ("button", "Continue"))
+    two = page(5, ("Text", "Cancel your old ticket?"), ("button", "Continue"))
+    same = page(6, ("Text", "Keep the seat?"), ("button", "Continue"))
+    assert ahead.ready(go, one, same)["arguments"] == {"element": 2, "screen": 6}
+    with pytest.raises(ahead.Dropped, match="SCREEN_LOOKS_DIFFERENT"):
+        ahead.ready(go, one, two)
+    with pytest.raises(ahead.Dropped, match="ANOTHER_PAGE"):
+        ahead.ready({"action": "web.back", "arguments": {}}, one, {**same, "address": "https://b"})
+    keys = {"action": "desktop.press", "arguments": {"app": "x", "keys": ["Delete"]}}
+    with pytest.raises(ahead.Dropped, match="SCREEN_LOOKS_DIFFERENT"):
+        ahead.ready(keys, page(1, ("Edit", "Name")), page(2, ("Text", "Something else")))
+
+
+def test_an_older_draft_is_not_written_into(env):
+    fake = FakeDesktop(files=True)
+    fake.text = "my draft"
+    r = run(env, fake, lambda results: says(("give_up", {})), 'Open Notepad and write "Milk"',
+            by_quick=True)
+    assert (r["outcome"], r["text"], len(r["bodies"])) == ("PARTIAL", "my draft", 1)
+
+
+def test_a_five_is_not_shown_by_a_fifteen(env):
+    fake = FakeDesktop()
+    old = fake.call
+
+    def call(kind, req):
+        out = old(kind, req)
+        if req["driver"] == "desktop_press":
+            fake.shown = "15"
+        return out
+    fake.call = call
+    assert run(env, fake, lambda results: says(("give_up", {})), "What is 9 minus 4",
+               by_quick=True)["outcome"] != "COMPLETE"
+
+
+def test_a_window_comes_back_as_large_as_it_was():
+    f = {"hwnd": 1, "pid": 1, "reader": "r", "state": "minimized"}
+    ctx = SimpleNamespace(screens=SimpleNamespace(front=f))
+    back = front.window_back(front.Window(do="restore"), ctx, None, lambda req: {
+        "outcome": "RESPONDED", "body": {**f, "state": "maximized"}}, None)
+    assert back.available and back.detail == ""
+
+
+def test_after_a_restart_no_model_gets_a_command(env):
+    def body(d):
+        begun = []
+        d.p.start_agent = lambda *a, **kw: begun.append(a)
+        out = []
+        for line in ("Scroll down", "Write a poem"):
+            task = d.core.create_task(line)
+            d.p.carry_on()
+            out += [d.core.log.tasks[task].status == "RUNNING", len(begun)]
+        return out
+    assert desk_test(env, person(), body) == [False, 0, True, 1]

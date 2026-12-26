@@ -1,4 +1,4 @@
-"""Exact commands that need no model. Rules: docs/SYSTEM_ARCHITECTURE.md, section 8.
+"""Exact commands that need no model. Rules: docs/SYSTEM_ARCHITECTURE.md, section 9.
 
 The whole request must be one of these sentences. A wrong yes would do the wrong thing, a wrong no
 only asks the model. The steps made here are ordinary proposals and pass the same gateway.
@@ -15,7 +15,7 @@ from .saved import QUOTED
 # What the core may start by name and address by name. The first program is the one to start.
 PROGRAMS = {
     "notepad": ["notepad.exe"], "explorer": ["explorer.exe"],
-    "calculator": ["calc.exe", "win32calc.exe", "calculatorapp.exe", "applicationframehost.exe"],
+    "calculator": ["calc.exe", "win32calc.exe", "calculatorapp.exe"],
     "chrome": ["chrome.exe"], "edge": ["msedge.exe"], "firefox": ["firefox.exe"],
     "word": ["winword.exe"], "excel": ["excel.exe"], "powerpoint": ["powerpnt.exe"],
     "paint": ["mspaint.exe"],
@@ -80,7 +80,7 @@ WINDOW = {                                         # English, Hindi, Telugu, Kan
     "maximize": ("maximi[sz]e", "मैक्सिमाइज", "మాక్సిమైజ్|మ్యాక్సిమైజ్", "ಮ್ಯಾಕ್ಸಿಮೈಜ್"),
     "restore": ("restore", "रिस्टोर", "రీస్టోర్", "ರಿಸ್ಟೋರ್"),
 }
-HERE = ("(?:this|the|the current) window|this", "(?:यह |इस )?विंडो", "(?:ఈ )?విండో", "(?:ಈ )?ವಿಂಡೋ")
+HERE = ("(?:this|the|the current) window", "(?:यह |इस )?विंडो", "(?:ఈ )?విండో", "(?:ಈ )?ವಿಂಡೋ")
 SIDE = {"left": ("left", "बाएं|बायीं ओर", "ఎడమవైపు|ఎడమ వైపు|ఎడమవైపుకు", "ಎಡಕ್ಕೆ|ಎಡಗಡೆ"),
         "right": ("right", "दाएं|दायीं ओर", "కుడివైపు|కుడి వైపు|కుడివైపుకు", "ಬಲಕ್ಕೆ|ಬಲಗಡೆ")}
 TABS = {
@@ -103,7 +103,10 @@ def tidy(line: str) -> str:
 
 
 def one_form(line: str) -> str:
-    """The sentence without what does not count. Only the rest is compared, and as a whole."""
+    """The sentence without what does not count. Only the rest is compared, and as a whole. Two
+    lines are never one command: the second one may have been said later."""
+    if "\n" in line.strip():
+        return ""
     line = re.sub(r"\s+", " ", tidy(line).casefold()).strip().rstrip(".!?।").rstrip()
     return re.sub(r",? please$", "", re.sub(r"^(?:please,? |(?:can|could) you )+", "", line))
 

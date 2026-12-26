@@ -132,7 +132,9 @@ class Program:
         for t in self.core.log.tasks.values():
             if t.status == "RUNNING":
                 self.current = t.task_id
-                if not self.core.pool.control.stopped:
+                if self.core.one_command(t.task_id) or not (self.agent_config or t.saved_id):
+                    self.finished(t.task_id, True)           # nobody can or may go on
+                elif not self.core.pool.control.stopped:
                     self.start_agent(t.task_id, [{"model": True}] if t.saved_id else None)
                 break
 
@@ -343,9 +345,13 @@ class Program:
             return {"refused": "BUSY"}
         found, quick = False, None
         # Typed, spoken or planned: a plain command, or done before?
-        if saved_id is None and steps is None and not (earlier and points_back(request)):
+        if saved_id is None and steps is None:
             quick = quick_steps(request, self.core.desktop_apps())
-            if not quick or not quick[0]["action"].startswith("command."):
+            if quick and quick[0]["action"].startswith("command."):
+                pass                               # "this window" is the one in front
+            elif earlier and points_back(request):
+                quick = None
+            else:
                 saved_id, steps = self.core.learning.look_up(request)
                 found = bool(steps)
                 if saved_id or self.core.learning.lessons():               # for the model

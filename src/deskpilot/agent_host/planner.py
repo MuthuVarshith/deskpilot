@@ -239,6 +239,8 @@ class Planner:
         """Between two steps: did the person say something?"""
         new = self.news()
         self.more += [(len(self.steps), x) for x in new]
+        if new:
+            self.open_only = None                  # they want more than that now
         if new and self.replay:                    # the saved steps know nothing of it
             self.replay.why = self.replay.why or "NEEDS_A_DECISION"
         return bool(new)
@@ -355,7 +357,9 @@ class Planner:
     def named_ahead(self) -> dict[str, Any] | None:
         """The next step that was named ahead. If it does not fit any more, the rest is dropped and
         the model is told with the last result."""
-        if self.queue and self.steps and self.steps[-1][1].get("state") != "VERIFIED":
+        last = self.steps[-1][1] if self.steps else {}
+        if self.queue and self.steps and last.get("state") != "VERIFIED" \
+                and "earlier_talk" not in last:    # that is no step
             return self.drop("STEP_NOT_PROVEN")
         if not self.queue:
             done, self.quick = self.quick, False
@@ -365,7 +369,8 @@ class Planner:
             return self.drop("NOT_AHEAD")
         try:
             app = ahead.whose(a)
-            a = ahead.ready(a, self.newest(app, self.looked), self.newest(app, len(self.steps)))
+            a = ahead.ready(a, self.newest(app, self.looked), self.newest(app, len(self.steps)),
+                            self.steps and self.steps[-1][0].startswith('{"action": "desktop.open"'))
         except ahead.Dropped as why:
             return self.drop(str(why))
         self.queue.pop(0)

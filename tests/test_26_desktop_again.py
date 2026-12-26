@@ -240,7 +240,8 @@ def test_after_a_restart_no_model_takes_over_unasked(env):
         got = first(core, e, fake, NOTE, note(e))
         e.task = core.create_task("Again", saved_id=got["saved_id"])
         started = []
-        p = SimpleNamespace(core=core, start_agent=lambda *a: started.append(a), current=None)
+        p = SimpleNamespace(core=core, start_agent=lambda *a: started.append(a), current=None,
+                            agent_config={"model": "m"})
         Program.carry_on(p)
         asked = []
         r = plan(core, e, None, replay=Replay(started[0][1]),
