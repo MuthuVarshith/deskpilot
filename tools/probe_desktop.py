@@ -86,6 +86,10 @@ for app, command in (("notepad", ["notepad.exe"]), ("calc", ["calc.exe"]),
         begun = time.monotonic()
         show(uia.ElementFromHandle(new[0]))
         print("tree took", round(time.monotonic() - begun, 2), "s")
+        if app == "calc":                         # the new one draws its buttons later
+            time.sleep(6)
+            print("-- calc again")
+            show(uia.ElementFromHandle(new[0]))
 picture("all")
 
 if "notepad" in hwnd:                                     # one real click and real typing
