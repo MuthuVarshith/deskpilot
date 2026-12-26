@@ -220,9 +220,14 @@ class Whole:
         """Wait for the end of the task. With `yes`, allow what is asked, as a person might."""
         def look():
             if yes and (self.button("DeskPilot needs your answer").count() or self.card.count()):
-                if not self.card.count():          # a planned task can find the panel still open
-                    self.button("DeskPilot needs your answer").click()
-                self.card.wait_for()
+                try:                               # a planned task can find the panel still open
+                    if not self.card.count():
+                        self.button("DeskPilot needs your answer").click(timeout=5000)
+                    self.card.wait_for(timeout=5000)
+                except Exception:                  # answered a moment ago: the button was old
+                    if self.button("Close").count():
+                        self.close()
+                    return None
                 stays = True
                 while asked := self.asked():           # the next question can follow at once
                     print("ASKED", asked.replace("\n", " | "), flush=True)
