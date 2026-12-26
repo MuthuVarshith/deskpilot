@@ -171,6 +171,8 @@ class Planner:
         self.max_steps, self.replay, self.may_use_model = max_steps, replay, may_use_model
         self.queue = list(quick or [])             # steps named ahead, by code or by the model
         self.quick = bool(quick)                   # by code: nothing is left when they are done
+        # A window that DeskPilot did not open: no model can go on there.
+        self.alone = any(x["action"].startswith("command.") for x in self.queue)
         self.looked = 0                            # how many results the model has seen
         self.open_only = context.get("open_only")
         self.agree = agree                         # shows the person the plan first
@@ -299,6 +301,8 @@ class Planner:
             self.replay = None
         if a := self.named_ahead():
             return {"action": a}
+        if self.alone:
+            return {"error": "NOT_ASKED"}
         self.looked = len(self.steps)
         return self.ask(self.messages())
 

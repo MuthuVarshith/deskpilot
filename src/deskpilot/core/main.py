@@ -322,13 +322,14 @@ class Program:
             return {"refused": "STOPPED"}
         if self.busy():
             return {"refused": "BUSY"}
-        found = False
-        if saved_id is None and steps is None:     # typed, spoken or planned: done before?
-            saved_id, steps = self.core.learning.look_up(request)
-            found = bool(steps)
-        quick = None
-        if saved_id is None and steps is None and not self.core.learning.lessons():
-            quick = quick_steps(request, self.core.desktop_apps())     # a lesson needs the model
+        found, quick = False, None
+        if saved_id is None and steps is None:     # typed, spoken or planned
+            quick = quick_steps(request, self.core.desktop_apps())
+            if not quick or not quick[0]["action"].startswith("command."):
+                saved_id, steps = self.core.learning.look_up(request)      # done before?
+                found = bool(steps)
+                if saved_id or self.core.learning.lessons():               # for the model
+                    quick = None
         if not self.agent_config and not steps and not quick:
             return {"refused": "NO_MODEL"}
         self.current = self.core.create_task(request.strip(), saved_id=saved_id)

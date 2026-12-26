@@ -313,6 +313,10 @@ def test_a_seat_through_the_core(env, chrome):  # noqa: F811
             web.register(core.registry, {"browser": e.id_of_browser, "local_sites": sites})
             t = Tab(core, "Take a seat")
             t("open", url=f"{e.base}/bus/seats")
+            for _ in range(5):                     # on a busy machine the frame can come later
+                if any(x.get("site") == OTHER for x in t.seen):
+                    break
+                t("look")
             out.append([x["name"] for x in t.seen if x.get("site") == OTHER])
             if len(sites) == 1:
                 out.append([t("click", element=t.n(OTHER))["detail"],

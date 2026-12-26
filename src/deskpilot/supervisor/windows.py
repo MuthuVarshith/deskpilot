@@ -132,7 +132,7 @@ class WindowsSupervisor:
             win32gui.RegisterHotKey(None, 1, STOP_KEYS, win32con.VK_BACK)
             self.shortcut = "Ctrl+Alt+Backspace"
         except pw.pywintypes.error:
-            return                                # another program has it; the panel shows none
+            return                                # another program has it; the panel says so
         finally:
             tried.set()
         while win32gui.GetMessage(None, 0, 0)[0] > 0:

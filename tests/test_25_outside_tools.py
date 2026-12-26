@@ -5,6 +5,7 @@ import shutil
 import sys
 from pathlib import Path
 
+import psutil
 import pytest
 
 from deskpilot.agent_host.scripted import make
@@ -136,6 +137,21 @@ def test_only_an_exact_program_can_be_a_server(command):
         who = identity(command)
         if not who["files"]:
             raise ValueError("no file")
+
+
+def test_a_program_that_ended_meanwhile_is_started_again_to_list_its_tools(env):
+    def body(core, e):
+        trust, _ = connect(core, e)
+        assert trust.shown("notes")["tools"]
+        mine = [p for p in psutil.process_iter(["cmdline"])
+                if str(e.docs.parent / "notes_server.py") in (p.info["cmdline"] or [])]
+        assert mine
+        for p in mine:
+            p.kill()
+        psutil.wait_procs(mine, timeout=10)
+        assert trust.shown("notes")["tools"]
+        return True
+    assert env().run(body)
 
 
 def test_a_complicated_tool_cannot_be_allowed(env):

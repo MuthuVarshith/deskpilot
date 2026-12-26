@@ -662,13 +662,13 @@ def test_secrets_on_a_page_are_masked(env):
     assert "4111" not in on(env, fake, body)[0]
 
 
-def test_a_website_task_is_saved_without_its_steps(env):
+def test_a_website_task_can_be_saved_with_the_button(env):
     def body(t, core):
         t("check", shows=["Search buses"])
         core.complete(t.task)
         core.learning.save(t.task, "Bus")
-        return core.learning.all()[0]["steps"]
-    assert on(env, FakeWeb(), body)[0] == []
+        return [s["tool"] for s in core.learning.all()[0]["steps"]]
+    assert on(env, FakeWeb(), body)[0] == ["web.open", "web.check"]
 
 
 def test_without_the_setting_there_are_no_web_tools(env):

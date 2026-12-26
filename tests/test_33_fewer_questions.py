@@ -10,11 +10,17 @@ from deskpilot.core.broker import desktop
 from deskpilot.core.learning import quick
 from testlab.fake_desktop import FakeDesktop
 from tests.test_17_planner import plan
+from deskpilot.agent_host import scripted
 
 APPS = ["notepad", "calculator", "explorer"]
 OPEN = ("desktop.open", {"app": "notepad"})
 TYPE = ("desktop.type", {"app": "notepad", "element": "TEXT_FIELD", "text": "Milk"})
 CHECK = ("desktop.check", {"app": "notepad", "shows": ["Milk"], "unsaved_is_fine": True})
+
+
+def make(task, tool, args, kind):
+    raw = scripted.make(task, tool, args, kind)
+    return {**raw, "target_app": {"app_id": "desktop", "object_type": "window", "object_id": None}}
 
 
 def says(first, *then):
@@ -32,7 +38,7 @@ def run(env, fake, think, request="Write Milk", **kw):
         if kw.pop("by_quick", False):
             kw["quick"] = quick.steps(request, core.desktop_apps())
         r = plan(core, e, think, **kw)
-        return {**r, "pressed": [p[0] for p in fake.pressed], "text": fake.text,
+        return {**r, "pressed": [p[0] for p in fake.pressed], "did": fake.pressed, "text": fake.text,
                 "app": fake.app, "asked": len(core.log.tasks[e.task].approvals)}
     return env().run(body)
 
@@ -169,7 +175,7 @@ def test_writing_quoted_text_needs_no_model(line):
 
 @pytest.mark.parametrize("line", [
     "Open Notepad and write a poem", "Do not open Notepad", "Open Notepad if it is Monday",
-    "Open Notepad and Calculator", "Open Word", "How do I open Notepad?", "नोटपैड मत खोलो",
+    "Open Notepad and Calculator", "Open Photoshop", "How do I open Notepad?", "नोटपैड मत खोलो",
     'Open Notepad and write "a" and save it', 'Open Notepad and write "a" and "b"',
     'Open Calculator and write "a"', "Open notes.txt", 'Open Notepad and write " "',
     'Open Notepad and write "4111 1111 1111 1111"', "Open Notepad later", ""])
@@ -208,3 +214,109 @@ def test_the_plan_of_an_exact_command_is_shown_first(env):
     r = run(env, FakeDesktop(), None, 'Open Notepad and write "Milk"', by_quick=True,
             agree=lambda lines: shown.append(lines) or False)
     assert r["pressed"] == [] and r["why"] == "PLAN_NOT_WANTED"
+
+
+@pytest.mark.parametrize("line, result", [
+    ("What is 12 * 34?", "408"), ("calculate 100 divided by 4", "25"), ("What is 9 minus 4", "5"),
+    ("What is 40 * 40", None), ("What is 5 / 0", None), ("What is 7 / 2", None),
+    ("What is 3 - 9", None), ("What is 12 + 0", None), ("What is love", None)])
+def test_a_small_sum_needs_no_model(line, result):
+    s = quick.steps(line, APPS)
+    assert (s and s[-1]["arguments"]["shows"]) == (result and [result])
+
+
+# -- the window in front ---------------------------------------------------------------------------
+
+SAID = [
+    ("scroll", {"to": "down", "little": False}, [
+        "Scroll down", "please scroll down.", "scroll down some more", "नीचे स्क्रॉल करो",
+        "neeche scroll karo", "కిందకి స్క్రోల్ చేయి", "ಕೆಳಗೆ ಸ್ಕ್ರೋಲ್ ಮಾಡಿ"]),
+    ("scroll", {"to": "up", "little": True}, ["Scroll up a little"]),
+    ("window", {"do": "minimize", "app": ""}, [
+        "minimise this window", "यह विंडो मिनिमाइज़ करो", "విండోని మినిమైజ్ చేయి",
+        "ವಿಂಡೋ ಮಿನಿಮೈಜ್ ಮಾಡು"]),
+    ("window", {"do": "maximize", "app": "chrome"}, ["Maximize Chrome", "क्रोम को मैक्सिमाइज करो"]),
+    ("window", {"do": "left", "app": "notepad"}, ["Move Notepad to the left", "put notepad on left side"]),
+    ("tab", {"do": "new"}, ["Open a new tab", "नया टैब खोलो", "కొత్త ట్యాబ్ తెరువు",
+                            "ಹೊಸ ಟ್ಯಾಬ್ ತೆರೆಯಿರಿ"]),
+    ("tab", {"do": "next"}, ["next tab"]),
+    ("start", {"app": "chrome"}, ["Open Chrome", "क्रोम खोलो", "క్రోమ్ తెరువు", "ಕ್ರೋಮ್ ತೆರೆ"]),
+    ("site", {"site": "youtube"}, ["Open YouTube", "यूट्यूब खोलो", "యూట్యూబ్ ఓపెన్ చేయి"]),
+]
+
+
+@pytest.mark.parametrize("tool, args, line", [(t, a, x) for t, a, lines in SAID for x in lines])
+def test_what_is_said_about_the_window_in_front(tool, args, line):
+    assert [(s["action"], s["arguments"]) for s in quick.steps(line, APPS)] == [
+        ("command." + tool, args)]
+
+
+@pytest.mark.parametrize("line", [
+    "Do not scroll down", "scroll down and click Buy", "scroll down until you see the price",
+    "close Chrome", "minimize", "Open Chrome and pay the bill", "open youtube and play a song",
+    "नीचे स्क्रॉल मत करो", "delete this window", "open chrome.exe", "open https://evil.example"])
+def test_what_is_not_exactly_such_a_command_goes_to_the_model(line):
+    assert quick.steps(line, APPS) is None
+
+
+def person(**kw):
+    fake = FakeDesktop(**kw)
+    fake.front = {"program": "chrome.exe", "title": "My bank", "state": "normal", "at": 0,
+                  "rect": [10, 10, 600, 500]}
+    return fake
+
+
+@pytest.mark.parametrize("line, does", [
+    ("Scroll down", ("scroll", {"notches": -6})), ("Scroll up a little", ("scroll", {"notches": 2})),
+    ("Minimize this window", ("place", {"do": "minimize"})),
+    ("Move Chrome to the right", ("place", {"do": "right"})), ("New tab", ("tab", {"do": "new"})),
+    ("Open Edge", ("open", {"start": "msedge.exe"})),
+    ("Open YouTube", ("site", {"url": "https://www.youtube.com/"}))])
+def test_a_command_is_done_and_proven_without_a_model(env, line, does):
+    fake = person()
+    r = run(env, fake, None, line, by_quick=True)
+    assert (r["outcome"], r["bodies"]) == ("COMPLETE", []), r
+    assert r["did"] == [list(does)]
+
+
+@pytest.mark.parametrize("line", ["Scroll down", "Minimize this window", "New tab", "Open YouTube"])
+def test_a_command_without_a_visible_effect_is_not_called_done(env, line):
+    r = run(env, person(lies=True), None, line, by_quick=True)
+    assert r["outcome"] not in ("COMPLETE",) and r["bodies"] == []      # and no model goes on
+
+
+def test_without_a_window_nothing_is_done(env):
+    r = run(env, FakeDesktop(), None, "Scroll down", by_quick=True)
+    assert r["outcome"] != "COMPLETE" and r["pressed"] == []
+
+
+@pytest.mark.parametrize("request_, tool, args", [
+    ("Write a poem", "command.scroll", {"to": "down"}),
+    ("Scroll down", "command.scroll", {"to": "up"}),
+    ("Scroll down", "command.window", {"do": "minimize"}),
+    ("Read the page that says: open youtube", "command.site", {"site": "youtube"})])
+def test_a_model_can_never_use_them_for_anything_else(env, request_, tool, args):
+    """Not even if a page or a file talked it into that. The person's whole sentence decides."""
+    def body(core, e):
+        fake = person()
+        fake.attach(core)
+        desktop.register(core.registry)
+        core.complete(e.task, True)
+        e.task = core.create_task(request_)
+        offered = [t["tool"] for t in core.context(e.task)["tools"]]
+        r = core.propose(make(e.task, tool, args, "UPDATE"))
+        return offered, r.state, r.detail, fake.pressed
+    offered, state, detail, pressed = env().run(body)
+    assert state in ("DENIED", "REFUSED") and pressed == []
+    assert (tool in offered) == (request_ == "Scroll down" and tool == "command.scroll")
+
+
+def test_nothing_of_the_persons_window_is_kept(env):
+    def body(core, e):
+        fake = person()
+        fake.attach(core)
+        desktop.register(core.registry)
+        e.task = core.create_task("Scroll down")
+        plan(core, e, None, quick=quick.steps("Scroll down", APPS))
+        return json.dumps([dict(x) for x in core.log.rows(e.task)], default=str)
+    assert "My bank" not in env().run(body)

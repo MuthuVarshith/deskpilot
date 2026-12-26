@@ -10,7 +10,7 @@ jobs:
   whole:
     if: contains(github.event.head_commit.message, '[whole]')
     runs-on: windows-latest
-    timeout-minutes: 40
+    timeout-minutes: 50
     strategy:
       fail-fast: false
       matrix:

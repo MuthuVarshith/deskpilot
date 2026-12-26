@@ -26,12 +26,12 @@ from ..events.types import E
 from ..policy import approval_view, rules
 from ..privacy.detectors import has_secret
 from ..learning import quick
-from ..learning.place import place
+from ..learning.place import place, spot
 from ..learning.saved import Learning
 from ..privacy.vault import PLACEHOLDER, Vault
 from ..schedule import Schedule
 from ..verify.grade import Finding, Verdict, grade
-from . import desktop, web
+from . import desktop, front, web
 from .pool import WorkerPool
 from .registry import CapabilityRegistry
 from .tools import Context, Tool, ToolRegistry, phase1_tools
@@ -90,7 +90,7 @@ class Core:
         self.log = EventLog(self.db, self.launch_id, on_commit)
         self.registry = CapabilityRegistry(self.db)
         self.tools = ToolRegistry()
-        for t in (*phase1_tools(), *desktop.desktop_tools(), *web.web_tools()):
+        for t in (*phase1_tools(), *desktop.desktop_tools(), *front.front_tools(), *web.web_tools()):
             self.tools.add(t)
         self.schedule = Schedule(cfg.data_dir / "schedule", lambda: self.clock())
         self.tools.add(self.schedule.tool())
@@ -541,6 +541,10 @@ class Core:
         if tool.worker == "desktop" and hasattr(args, "screen"):
             self.touched[op_id] = place(self._screens(task_id).shown[args.app],
                                         getattr(args, "element", None))
+        if tool.worker == "web" and hasattr(args, "screen"):
+            seen = self._web(task_id).shown
+            if seen.get("screen") == args.screen:
+                self.touched[op_id] = spot(seen, getattr(args, "element", None))
         self.log.append(task_id, (E.DISPATCH_STARTED, op_id, T.DispatchStarted(
             worker=f"act-{tool.worker_for(op.route)}", stop_number=stop_number,
             approval_id=op.approval_id if op.needs_person else None)))
@@ -598,8 +602,11 @@ class Core:
             args = self._tool_args(op)[1]
         except Exception:                         # the data was deleted
             return None
-        return self._observe(op.task_id, tool, tool.after(
+        seen = self._observe(op.task_id, tool, tool.after(
             args, self._context(tool, op), reader or self._reader(tool)), "browser")
+        if tool.worker == "web" and "screen" in seen:
+            self._web(op.task_id).shown = seen
+        return seen
 
     def _show_screen(self, op: Operation, tool: Tool, reader: Callable | None = None) -> Any:
         """After every desktop action the agent sees the window again, masked."""
@@ -880,6 +887,8 @@ class Core:
     def context(self, task_id: str) -> dict[str, Any]:
         """The task and the tools, for a planner. Secrets in the request are already hidden."""
         t = self.log.tasks[task_id]
+        own = {x["action"] for x in quick.steps(self._web(task_id).request, self.desktop_apps())
+               or ()}
         return {"request": json.loads(self.log.value(t.request_ref) or '""'),
                 "taught": self.learning.for_task(task_id),
                 "now": self.clock().astimezone().strftime("%A %Y-%m-%d %H:%M, UTC%:z"),
@@ -887,7 +896,8 @@ class Core:
                 "open_only": self._open_only(t),
                 "desktop_apps": self.desktop_apps(),
                 "tools": [x.describe() for x in self.tools.tools.values()
-                          if not (x.name.startswith("mcp.")       # not before the user allows it
+                          if (x.name in own or not x.name.startswith("command."))
+                          and not (x.name.startswith("mcp.")       # not before the user allows it
                                   and (self.mcp is None or self.mcp.blocked(x.name)))
                           and self.registry.identity(x.app_id) is not None]}
 

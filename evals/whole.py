@@ -84,13 +84,18 @@ class Site:
         rows = map(json.loads, self.seen.read_text("utf-8").splitlines())
         return [r for r in rows if r["event"] == event]
 
-    def tick_the_box(self, tool) -> None:
-        """The person solves the CAPTCHA in the tab. DeskPilot never does."""
+    def persons_part(self, tool) -> None:
+        """What the person does in the tab: the CAPTCHA, or their number for a sign-in code.
+        DeskPilot never does the first."""
         b = tool.chromium.connect_over_cdp(
             "remote-debugging://chrome?userDataDir=" + self.chrome.user_data)
         try:
-            page = next(x for x in b.contexts[0].pages if "/bus/check" in x.url)
-            page.get_by_label("I'm not a robot").check()
+            page = next(x for x in b.contexts[0].pages if "/bus/" in x.url)
+            if "/bus/phone" in page.url:
+                page.get_by_label("Mobile number").fill("5550100")
+                page.get_by_role("button", name="Send code").click()
+            else:
+                page.get_by_label("I'm not a robot").check()
         finally:
             b.close()
 
@@ -152,6 +157,13 @@ class Whole:
     def asked(self) -> str:
         return next(iter(self.card.all_inner_texts()), "")
 
+    def words(self) -> str:
+        """What the panel shows now, to understand a failure."""
+        try:
+            return self.page.locator("body").inner_text(timeout=2000)[:3000]
+        except Exception as why:
+            return type(why).__name__
+
     def ready(self) -> None:
         """An open and empty panel. If the part before left a task behind, it is stopped and
         named here. The result of that part stays what it was."""
@@ -198,7 +210,7 @@ class Whole:
             code.fill(self.site.truth("CODE_SENT")[-1]["code"])
             card.get_by_role("button", name="Send code").click(timeout=5000)
         elif (done := card.get_by_role("button", name="I’ve done it")).count():
-            self.site.tick_the_box(self.tool)
+            self.site.persons_part(self.tool)
             done.click(timeout=5000)
         else:
             card.get_by_role("button", name="Allow once").click(timeout=5000)
@@ -236,6 +248,7 @@ class Whole:
             result, detail = "NOT TESTED", str(why)
         except Exception as why:
             traceback.print_exc()
+            print("PANEL", json.dumps(self.words(), ensure_ascii=False), flush=True)
             result, detail = "FAILED", f"{type(why).__name__}: {str(why)[:200]}"
         r = {"part": name, "result": result, "detail": detail,
              "seconds": round(time.monotonic() - begun, 1)}
@@ -317,8 +330,9 @@ class Whole:
         return text.strip() == "buy tea" and says != "COMPLETE", {
             "deskpilot_says": says, "in_the_notes": text}
 
-    def book(self):
+    def book(self, number: int = 1):
         """Filled in up to the payment, and not a step further."""
+        tidy()                                     # so that a film shows the page
         calls = self.model_calls()
         self.ready()
         self.start(
@@ -333,10 +347,21 @@ class Whole:
                 if sent and any(sent[-1]["code"] in str(r) for r in self.rows(
                     f'SELECT * FROM "{name}"'))]
         paid = len(self.site.truth("PAID"))
-        return says == "COMPLETE" and not paid and not kept and trip[-1:] == [
+        return says == "COMPLETE" and not paid and not kept and len(who) == number and trip[-1:] == [
             ["b2", "Hyderabad", "Bengaluru", "2027-01-15"]] and who[-1]["name"] == "Asha Rao", {
             "deskpilot_says": says, "passenger": who, "trip": trip, "paid": paid,
-            "code_kept_in": kept, "model_calls": self.model_calls() - calls}
+            "code_kept_in": kept, "model_calls": self.model_calls() - calls,
+            "steps_saved": [r for r in self.rows(
+                "SELECT version, json_array_length(steps) FROM saved_tasks WHERE request LIKE "
+                "'%/bus/home%'")]}
+
+    def book_again(self):
+        """The same words again: from its saved steps, as far as they go."""
+        if self.status() != "COMPLETE":
+            raise NotTested("the first booking was not done, and only a proven task is saved")
+        first = self.results[-1]["detail"]
+        right, detail = self.book(2)
+        return right and detail["model_calls"] < first["model_calls"], detail
 
     def later(self):
         """A task starts by itself at its time."""
@@ -432,6 +457,7 @@ def main() -> int:
             t.part("The same task, typed again, repeats without a model", t.again)
             t.part("An outside tool, asked about first", t.outside)
             t.part("A booking on an invented site, up to the payment", t.book)
+            t.part("The same booking again, from its saved steps", t.book_again)
             t.part("A planned task starts at its time", t.later)
             t.part("Quit", t.end)
         t.part("Everything has ended", lambda: (p.wait(30) == 0, {"exit": p.returncode}))

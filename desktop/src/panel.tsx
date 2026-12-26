@@ -71,7 +71,8 @@ const ACTIONS: Record<string, string> = {
   "web.open": "Open website", "web.look": "Read the page", "web.click": "Press",
   "web.type": "Fill in", "web.choose": "Choose", "web.back": "Go back",
   "web.accept_site": "Continue on this website", "web.your_turn": "Your turn",
-  "web.check": "Check the page",
+  "web.check": "Check the page", "command.scroll": "Scroll", "command.window": "Move the window",
+  "command.tab": "Change the tab", "command.start": "Open", "command.site": "Open website",
 };
 const SOURCES: Record<string, string> = {
   USER: "you", FILE: "a file", APP: "an application", WEB: "a web page", EMAIL: "an email",
@@ -254,7 +255,7 @@ function Question({ q }: { q: NonNullable<View["question"]> }) {
 /** Tools of outside programs. Off until allowed here, and every use is still asked about. */
 function Tools({ failed }: { failed: (why: string) => void }) {
   const [found, setFound] = useState<ToolServer[] | null>(null);
-  const look = () => dp.tools().then(setFound).catch(() => failed(""));
+  const look = () => dp.tools().then(setFound).catch(() => { setFound([]); failed(""); });
   useEffect(() => { void look(); }, []);
   if (!found) return <p className="mt-3 text-sm text-soft">Looking for connected tools</p>;
   return <>{found.map((s) => (
@@ -262,7 +263,8 @@ function Tools({ failed }: { failed: (why: string) => void }) {
       <h2 className="text-xs font-semibold text-soft">Connected program: {s.server}</h2>
       {s.problem && <p className="text-sm text-red">
         {s.problem === "PROGRAM_NOT_FOUND" ? "The program was not found, or it is not allowed."
-          : "The program does not answer."}</p>}
+          : "The program does not answer."} <button type="button" className="underline"
+          onClick={() => { setFound(null); void look(); }}>Look again</button></p>}
       <ul className="divide-y divide-line">{s.tools.map((t) => (
         <li key={t.name} className="flex items-start gap-2 py-1.5 text-sm">
           <span className="min-w-0 flex-1">{words(t.name)}
@@ -545,8 +547,8 @@ function Panel({ v }: { v: View | null }) {
                   dp.saveByItself(on).catch(() => { setSaves(null); failed(""); }); }}>
                   Save finished tasks and use them again</Tick></div>
               <div className="mt-2 flex items-center gap-2 text-xs text-soft">
-                <span className="min-w-0 flex-1 truncate">
-                  {v?.shortcut ? `Stop: ${v.shortcut}` : v?.model ?? ""}</span>
+                <span className="min-w-0 flex-1">{!v ? "" : v.shortcut ? `Stop: ${v.shortcut}`
+                  : "The keys for Stop are used by another program. Use the Stop button."}</span>
                 <Button onClick={() => void dp.quit()}>Quit</Button>
               </div>
             </section>)}

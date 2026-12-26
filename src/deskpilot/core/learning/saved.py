@@ -12,13 +12,14 @@ import re
 import unicodedata
 import uuid
 from typing import Any
+from urllib.parse import parse_qsl, urlsplit
 
 from sqlalchemy import text
 
 from ..contract.models import State
 from ..privacy.detectors import has_secret
 from ..privacy.vault import PLACEHOLDER
-from .place import COMMANDS, FIELDS
+from .place import COMMANDS, FIELDS, WEB_FIELDS, holds
 
 OPEN, CLOSE = "\ue000", "\ue001"                   # around the number of a slot
 SLOT = re.compile(f"{OPEN}(\\d+){CLOSE}")
@@ -35,6 +36,14 @@ CONDITION = re.compile(
     r"\b(if|unless|whether|otherwise|else|depend(s|ing)|until|while|as long as|in case|each|every|"
     r"all|any|only)\b|अगर|यदि|वरना|नहीं तो|जब तक|प्रत्येक|सभी|(?<!\S)हर(?!\S)|ఒకవేళ|ంటే|"
     r"లేకపోతే|ప్రతి|అన్ని|ಒಂದು ವೇಳೆ|ದರೆ|ಪ್ರತಿ|ಎಲ್ಲಾ", re.I)
+# On a website a button can be a choice, such as a bus. Only these are commands for sure.
+COMMAND = re.compile(
+    r"(search|find|go on|go|continue|next|proceed|submit|send|get (?:the |an? )?(?:code|otp)|verify|"
+    r"log ?in|sign ?in|save|done|आगे बढ|जारी रख|కొనసాగ|ముందుకు|ಮುಂದುವರ)(?!\w)", re.I)
+MONTHS = "jan feb mar apr may jun jul aug sep oct nov dec".split()
+DAY = re.compile(r"\b(?:(\d{1,2})(?:st|nd|rd|th)? (?:of )?([a-z]{3,9})|([a-z]{3,9}) (\d{1,2})(?:st|nd|rd|"
+                 r"th)?),? (\d{4})\b", re.I)
+HAND_OVER = {"tool": "finish", "model": "ALWAYS"}   # here a model decides what comes next
 
 
 class NotSaved(Exception):
@@ -106,20 +115,21 @@ def explained(line: str, request: str) -> bool:
 
 def learn(core, task_id: str) -> dict[str, Any]:
     """From a finished, proven task. Steps that cannot be repeated safely are not guessed: then
-    only the request is kept, and the model plans it again each time."""
+    only the request is kept, and the model plans it again each time. Of a website task the
+    beginning is kept, up to the first step that a model must decide again."""
     t = core.log.tasks.get(task_id)
     if t is None or t.status != "COMPLETE":
         raise NotSaved("NOT_PROVEN")
     request = json.loads(core.log.value(t.request_ref) or '""')
     if not request or PLACEHOLDER.search(request) or OPEN in request:
         raise NotSaved("HOLDS_A_SECRET")
-    kept, sound, data = [], True, False
+    kept, sound, data, cut = [], True, False, False
+    site = any(op.tool.startswith("web.") for op in t.operations.values())
     for op in t.operations.values():
         if op.state is State.VERIFIED:
-            if op.tool == "desktop.look":
+            if op.tool in ("desktop.look", "web.look"):
                 continue
-            sound = sound and not op.tool.startswith("web.")     # websites change too often
-            data = data or op.effect_kind == "READ" and not op.tool.startswith("desktop.")
+            data = data or op.effect_kind == "READ" and not op.tool.startswith(("desktop.", "web."))
             try:
                 p = core.proposal(op)
             except Exception:
@@ -127,44 +137,154 @@ def learn(core, task_id: str) -> dict[str, Any]:
             args = p.model_dump(mode="json")["arguments"]
             step = {"tool": op.tool, "arguments": args, "data": data,
                     "expected": dict(p.expected_effect.values)}
-            if "screen" in args:
+            if op.tool == "web.open":              # the same from every page
+                args["screen"] = None
+            elif "screen" in args:
                 step["place"] = core.touched.get(op.operation_id)
                 sound = sound and step["place"] is not None
-            kept.append(step)
+            if op.tool.startswith("web."):         # these numbers are new each time
+                args |= {k: 0 for k in ("screen", "element") if args.get(k)}
+            sound = sound and not any(PLACEHOLDER.search(x) or OPEN in x for x in leaves(
+                [args, step["expected"], {k: v for k, v in step.get("place", {}).items()
+                                          if k != "others"}]))
+            if sound:
+                kept.append(step)
         elif not (op.state in (State.CANCELLED, State.DENIED)
-                  or op.state is State.FAILED and op.effect == "ABSENT"):
+                  or op.state is State.FAILED and op.effect == "ABSENT"
+                  or op.tool in ("web.look", "web.check")):
             sound = False                          # it may have changed something
-    flat = [x for s in kept for x in leaves([s["arguments"], s["expected"], s.get("place")])]
-    sound = sound and not any(PLACEHOLDER.search(x) or OPEN in x for x in flat) and any(
+        if site and not sound:                     # what was proven before it can still be used
+            sound = cut = True
+            break
+    sound = sound and any(
         s["tool"] == "desktop.check" or core.tools.get(s["tool"]).kind != "READ" for s in kept)
     if not sound:
         return {"request": request, "inputs": [], "steps": []}
 
-    named = [x for s in kept for k, v in s["arguments"].items() if k not in ("app", "keys")
+    named = [x for s in kept for k, v in s["arguments"].items() if k not in ("app", "keys", "what")
              for x in leaves(v) if len(x) > 1 and inside(x).search(request)]
     values = list(dict.fromkeys([*words(request), *named]))
-    steps = []
+    hosts = {urlsplit(s["arguments"]["url"]).netloc for s in kept if s["tool"] == "web.open"}
+    values = [v for v in values if not any(inside(v).search(h) or h in v for h in hosts)]
+    typed = {x for s in kept for k, x in s["arguments"].items() if k in ("text", "option")}
+    steps, opened = [], False
     for s in kept:
         args = dict(s["arguments"])
         if "keys" in args:
             args["keys"] = as_text(args["keys"])
-        new = {k: v if k == "app" else swap(v, lambda x: slots(x, values))
+        who, near = None, dict(s.get("place", {}))
+        if s["tool"].startswith("web."):
+            who, more = on_a_site(s, request, values, typed, opened)
+            near = {k: v for k, v in near.items() if k not in ("others", "empty")} | more
+            opened = True
+        new = {k: v if k in ("app", "what") else swap(v, lambda x: slots(x, values))
                for k, v in args.items()}
-        where = {k: v if k == "controls" else swap(v, lambda x: slots(x, values))
-                 for k, v in s.get("place", {}).items()}
+        where = {k: v if k in ("controls", "needs", "kind", "role") else
+                 swap(v, lambda x: slots(x, values)) for k, v in near.items()}
         steps.append({
             "tool": s["tool"], "arguments": new,
             "expected": swap(s["expected"], lambda x: slots(x, values)),
             "place": where,
-            "model": who_decides(s["tool"], new, request, s["data"], where)})
+            "model": "ALWAYS" if s["data"] and who else who or who_decides(
+                s["tool"], new, request, s["data"], where)})
     used = sorted({int(n) for s in steps for x in leaves([s["arguments"], s["place"]])
                    for n in SLOT.findall(x)})
     place = {old: str(i) for i, old in enumerate(used)}
     steps = swap(steps, lambda x: SLOT.sub(lambda m: f"{OPEN}{place[int(m[1])]}{CLOSE}", x))
     values = [values[i] for i in used]
-    if data:                                       # what was read decides what comes next
-        steps.append({"tool": "finish", "model": "ALWAYS"})
+    if site:                                       # the names of later places are not needed
+        end = next((i for i, s in enumerate(steps) if s["model"] == "ALWAYS"), len(steps))
+        steps = steps[:end] + [HAND_OVER] * bool(end and (cut or data or end < len(steps)))
+    elif data:                                     # what was read decides what comes next
+        steps.append(HAND_OVER)
     return {"request": slots(request, values), "inputs": values, "steps": steps}
+
+
+def on_a_site(s: dict[str, Any], request: str, values: list[str], typed: set[str],
+              opened: bool) -> tuple[str, dict[str, Any]]:
+    """Who decides a step on a website, and what else the replay must compare. Offers change, so a
+    choice repeats only if the person named it. The words of the page decide nothing here except
+    that a model is asked."""
+    tool, a, w = s["tool"].removeprefix("web."), s["arguments"], s.get("place") or {}
+    said = lambda v: explained(slots(v, values), request)      # noqa: E731
+    if tool == "open":
+        return "ALWAYS" if not same_address(a["url"], said, opened) else "IF_CHANGED" \
+            if SLOT.search(slots(a["url"], values)) else "NEVER", {}
+    if tool == "check":                            # one that is not there is not found, see below
+        return "NEVER" if all(map(said, a["shows"])) else "IF_CHANGED", {}
+    if tool == "back" or tool == "your_turn" and a["what"] != "CODE":
+        return "NEVER", {}
+    if tool == "your_turn":                        # the person is asked; the code is in no step
+        return "NEVER" if w["kind"] == "CODE" and w["nth"] == 0 else "ALWAYS", {}
+    if tool not in ("click", "type", "choose") or w["of"] > 1:         # which of its equals?
+        return "ALWAYS", {}
+    if tool != "click":
+        text_ = a["option"] if tool == "choose" else a["text"]
+        more = {} if a.get("replace", True) else {"empty": True}
+        if more and not w["empty"] or w["role"].lower() not in WEB_FIELDS:
+            return "ALWAYS", {}
+        return "NEVER" if said(text_) else "IF_CHANGED" if same_day(text_, request) \
+            else "ALWAYS", more
+    if w["role"].lower() in WEB_FIELDS:
+        return "NEVER", {}
+    more: dict[str, Any] = {}
+    names = names_in(request, values)
+    if w["role"].lower() != "option":              # the city typed before does not name a bus
+        names = [x for x in names if not any(holds(x).search(t) for t in typed)]
+    for label in filter(None, (w["name"], w["text"], w["face"])):
+        one = named_by(label, w["others"], request, values, names)
+        if one is None or more and one and one != more:
+            return "ALWAYS", {}
+        more |= one
+    return "NEVER" if w["name"] else "ALWAYS", more
+
+
+def names_in(request: str, values: list[str]) -> list[str]:
+    """What can name a choice: a value with letters, or words with capitals that stand together."""
+    out = {v for v in values if re.search(r"[^\W\d_]{2}", v)}
+    for run in re.findall(r"[A-Z][\w'-]+(?: [A-Z][\w'-]+)+", request):
+        w = run.split()
+        out |= {" ".join(w[i:j]) for i in range(len(w)) for j in range(i + 2, len(w) + 1)}
+    return sorted(out, key=lambda x: (-len(x), x))
+
+
+def named_by(label: str, others: list[str], request: str, values: list[str], names: list[str]
+             ) -> dict[str, str] | None:
+    """Did the person name this button, link or choice, or is it a plain command? Then what makes
+    it the only one. A number alone, such as a day in a calendar, can mean several things."""
+    line = slots(label, values)
+    if explained(line, request):
+        return {} if re.search(r"[^\W\d_]{2}", label) else None
+    if NUMBER.search(SLOT.sub(" ", line)) or len(label) > 100:
+        return None
+    if m := COMMAND.match(label):
+        start = m[1].casefold()
+        return None if any(x.casefold().startswith(start) for x in others) else {"starts": start}
+    for x in names:
+        if holds(x).search(label):
+            return None if any(map(holds(x).search, others)) else {"named": x}
+    return None
+
+
+def same_address(url: str, said: Any, opened: bool) -> bool:
+    """The site was agreed to. The rest of the address must not hold what a page gave, or what the
+    model worked out, such as a date."""
+    if said(url):
+        return True
+    u = urlsplit(url)
+    parts = [x for x in u.path.split("/") if x and not said(x)]
+    return not u.fragment and not (opened and parts) and not any(
+        re.search(r"\d", x) or len(x) > 40 for x in parts) and (
+        not u.query or bool(q := parse_qsl(u.query, keep_blank_values=True))
+        and all(said(v) for _, v in q))
+
+
+def same_day(text_: str, request: str) -> bool:
+    """2027-01-15, when the request says 15 January 2027. Not "tomorrow", which moves on."""
+    days = {(int(m[5]), MONTHS.index(mon) + 1, int(m[1] or m[4])) for m in DAY.finditer(request)
+            if (mon := (m[2] or m[3])[:3].casefold()) in MONTHS}
+    m = re.fullmatch(r"(\d{4})-(\d\d)-(\d\d)", text_)
+    return m is not None and tuple(map(int, m.groups())) in days
 
 
 def who_decides(tool: str, args: dict[str, Any], request: str, data: bool,
@@ -250,7 +370,8 @@ def fixed_words(steps: list[dict[str, Any]]) -> set[str]:
     out: set[str] = set()
     for s in steps:
         if s["model"] == "NEVER":
-            where = {k: v for k, v in s["place"].items() if k != "controls"}
+            where = {k: v for k, v in s["place"].items() if k not in (
+                "controls", "page", "needs", "state", "kind", "starts")}
             for x in leaves([s["arguments"], s["expected"], where]):
                 out.update(LETTERS.findall(SLOT.sub(" ", x).casefold()))
     return out
@@ -429,11 +550,12 @@ class Learning:
             out = set()
             for o in some:
                 if o.state is State.VERIFIED and o.effect_kind != "READ" \
-                        and o.tool != "desktop.open":
+                        and o.tool not in ("desktop.open", "web.open"):
                     a = self.core.proposal(o).model_dump(mode="json")["arguments"]
                     where = self.core.touched.get(o.operation_id, {})
                     out.add(json.dumps([o.tool, {k: v for k, v in a.items() if k not in (
-                        "screen", "element")}, where.get("name"), where.get("nth")]))
+                        "screen", "element")}, where.get("name"), where.get("nth"),
+                        where.get("page"), where.get("under")]))
             return out
         return bool(n) and bool(did(ops[:n]) & did(ops[n:]))
 
