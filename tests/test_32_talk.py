@@ -437,8 +437,24 @@ def test_only_the_evidence_claims_success(env, done, gave_up, want, never):
         p.finished(e.task, gave_up, "Asha is in the list.")
         return about, x.listen()[0]
     about, said = env().run(body)
-    assert about == {"talk": True, "earlier": []} and said == want
+    assert about == {"talk": True, "language": "English", "earlier": []} and said == want
     assert never is None or never not in said
+
+
+@pytest.mark.parametrize(("answer", "want"), [
+    ("Notepad is open and contains the Telugu word నమస్కారం as requested.", "అయింది. Notepad is"),
+    ("Notepad లో Hello అని రాశాను.", "Notepad లో Hello")])
+def test_an_answer_in_another_language_follows_a_word_in_the_spoken_one(env, answer, want):
+    def body(core, e):
+        p, x = small(core, e)
+        x.say("ఆశాను చేర్చు")
+        p.current = e.task = core.create_task("Add asha@shop.example")
+        about = p.talk.about(e.task)["language"]
+        assert core.propose(e.customer()).state == "VERIFIED"
+        p.finished(e.task, False, answer)
+        return about, x.listen()[0]
+    about, said = env().run(body)
+    assert about == "Telugu" and said.startswith(want)
 
 
 def test_a_wrong_claim_is_replaced(env):

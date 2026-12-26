@@ -93,7 +93,8 @@ NOT TESTED: how pleasant and clear the voices are to a person who speaks these l
 - **What was heard is read back before it starts anything,** except a simple command that only opens, looks or scrolls (SYSTEM_ARCHITECTURE.md, section 8). Then there are 1.2 seconds to object. “No” drops it, other words replace it, and a doubtful sentence is asked for again.
 - **A sign-in code can be said**, digit by digit, when a website asks for one. DeskPilot reads it back and uses it only after a “yes”. The panel shows dots, and nothing keeps it. People in the room can hear it, so the field in the panel stays there too.
 - **Speaking interrupts.** DeskPilot is silent as soon as it hears a voice. If it was only a noise, it goes on where it was. Because its own voice is played by the same page, the browser's echo canceller can take it out of the microphone's sound.
-- When the talk begins, DeskPilot says that it listens, and loads the speech model meanwhile. The sound of “Okay” and “Done” is made once for each language and kept in memory, so that these answers come at once.
+- When the talk begins, DeskPilot says that it listens, and loads the speech model and both voices meanwhile. The sound of “Okay” and “Done” is made once for each language and kept in memory, so that these answers come at once.
+- **It answers in the language that was spoken.** The model is told which one it is. If a proven task still ends with an answer in another language, “Done” in the spoken language comes first. This was seen once with a real model, in the film of 26 December 2026.
 - One sentence is made while the last one is heard, so that the gaps are short.
 
 The panel, the core, the agent and pretend speech models are tested together in `tests/test_33_talk_panel.py`. NOT TESTED: real speakers next to a real microphone, a noisy room, and whether the fixed Hindi, Telugu and Kannada sentences in `core/talk.py` sound natural to a native speaker.

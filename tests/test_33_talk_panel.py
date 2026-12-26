@@ -13,6 +13,7 @@ import time
 from pathlib import Path
 
 import pytest
+from deskpilot.core.talk import SAY
 from test_19_panel import DESKTOP, browser_tool, desk, pytestmark, screen  # noqa: F401
 
 NODE = shutil.which("node")
@@ -495,8 +496,9 @@ def test_a_spoken_wish_is_corrected_done_and_answered_aloud(desk):  # noqa: F811
         says("finish", "నేను సిద్ధంగా ఉన్నాను.")])
     t = Talking(d)
     t.put("words", ["నోట్‌ప్యాడ్ తెరువు", "", "కాదు, నువ్వు సిద్ధమా"])
+    ready = [SAY[x][y] for x in SAY for y in ("hello", "ok", "done")]        # made beforehand
     spoken = lambda: [json.loads(x) for x in (  # noqa: E731
-        d.e.data / "spoken").read_text("utf-8").splitlines() if '["en"' not in x] \
+        d.e.data / "spoken").read_text("utf-8").splitlines() if json.loads(x)[1] not in ready] \
         if (d.e.data / "spoken").exists() else []
     t.start()
     t.say()

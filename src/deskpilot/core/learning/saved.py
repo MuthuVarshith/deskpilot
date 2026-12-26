@@ -160,7 +160,7 @@ def learn(core, task_id: str) -> dict[str, Any]:
                 kept.append(step)
         elif not (op.state in (State.CANCELLED, State.DENIED)
                   or op.state is State.FAILED and op.effect == "ABSENT"
-                  or op.tool in ("web.look", "web.check")):
+                  or op.tool in ("web.look", "web.check", "desktop.look", "desktop.check")):
             sound = False                          # it may have changed something
         if site and not sound:                     # what was proven before it can still be used
             sound = cut = True

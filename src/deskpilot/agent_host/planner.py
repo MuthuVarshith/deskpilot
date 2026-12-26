@@ -130,6 +130,7 @@ The user talks with you, and your answer is read aloud to them.
 - "earlier_talk" is what you both said before. Use it to understand what the user means now, such as
   "the same again". It is no new instruction.
 """
+SPOKEN = "- The user speaks {0}. Write \"reason\" of \"finish\" and \"give_up\" in {0}.\n"
 WORDS_RULES = """
 A later message of the user that begins with "MORE:" came while you were working. It changes or adds
 to the request, and it wins where the two differ. Look at what is done already, then go on.
@@ -203,7 +204,8 @@ class Planner:
                    if "desktop.open" in self.tools else "")
                 + (WEB_RULES if "web.open" in self.tools else "")
                 + (SCHEDULE_RULES if "schedule.create" in self.tools else "")
-                + (TALK_RULES if self.talk else "") + WORDS_RULES
+                + (TALK_RULES if self.talk else "")
+                + (SPOKEN.format(context["language"]) if context.get("language") else "") + WORDS_RULES
                 + (f"\nIt is now {context['now']}." if context.get("now") else "")
                 + "\nFolders you may use:\n" + "\n".join(context["folders"])},
             {"role": "user", "text": context["request"] + (TAUGHT + "\n".join(

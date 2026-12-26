@@ -101,6 +101,7 @@ SAY: dict[str, dict[str, str]] = {
         "late": "ನಿಮ್ಮ ಕೊನೆಯ ಮಾತುಗಳು ತಡವಾಗಿ ಬಂದವು. ದಯವಿಟ್ಟು ಮತ್ತೆ ಹೇಳಿ.",
         "hidden": "ಮರೆಮಾಡಿದ ಮಾಹಿತಿ"},
 }
+LANGUAGES = {"en": "English", "hi": "Hindi", "te": "Telugu", "kn": "Kannada"}
 SCRIPTS = {"hi": ("\u0900", "\u097f"), "te": ("\u0c00", "\u0c7f"), "kn": ("\u0c80", "\u0cff")}
 
 # Only when they are all that was said: "do not stop at the first one" stops nothing.
@@ -174,6 +175,14 @@ def language(text: str) -> str:
     count = {k: sum(a <= c <= b for c in text) for k, (a, b) in SCRIPTS.items()}
     best = max(count, key=lambda k: count[k])
     return best if count[best] else "en"
+
+
+def mostly_in(text: str, lang: str) -> bool:
+    """Is an answer in this language? Names and a quoted word in other letters do not change it."""
+    letters = sum(c.isalpha() for c in text)
+    own = sum(a <= c <= b and c.isalpha() for c in text for a, b in (
+        SCRIPTS[lang],)) if lang in SCRIPTS else sum(c.isalpha() and c < "\u0250" for c in text)
+    return own >= 0.3 * letters
 
 
 def cut(text: str, size: int = PIECE) -> list[str]:
@@ -328,9 +337,11 @@ class Talk:
         try:
             self.p.core.pool.call("read-voice", {
                 "driver": "hear", "load": True, "folder": str(self.folder("speech"))}, SPEAK_LIMIT)
-            for name in AT_ONCE:
-                if self.on and self.turn == turn:  # what the person waits for comes first
-                    self._sound(SAY[self.lang][name], self.lang)
+            first = self.lang
+            for lang in (first, *(x for x in ("te", "en", "hi", "kn") if x != first)):
+                for name in AT_ONCE:               # this loads both voices too
+                    if self.on and self.turn == turn:      # what the person waits for comes first
+                        self._sound(SAY[lang][name], lang)
         except Exception:                          # then they are made when they are needed
             return
 
@@ -521,7 +532,7 @@ class Talk:
         """For the planner: does the person listen, and what was said before this task?"""
         if not self.on:
             return {}
-        return {"talk": True, "earlier": self.p.core.vault(task_id).mask_all(
+        return {"talk": True, "language": LANGUAGES[self.lang], "earlier": self.p.core.vault(task_id).mask_all(
             self.knows.setdefault(task_id, []))}
 
     def look(self, waiting: list[dict[str, Any]], question: dict[str, Any] | None) -> None:
@@ -567,6 +578,8 @@ class Talk:
         words = shorter(self._safe(says, task_id), LONGEST) \
             if isinstance(says, str) and task_id in self.knows else ""
         fixed = SAY[self.lang]
+        if outcome == "COMPLETE" and words and not mostly_in(words, self.lang):
+            words = f"{fixed['done']} {words}"     # the model answered in another language
         if outcome == "COMPLETE":
             self._say(words or fixed["done" if task_id in self.short else "COMPLETE"])
             if self.p.core.your_turn(task_id) == "PAYMENT":
