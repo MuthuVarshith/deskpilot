@@ -9,15 +9,16 @@ import time
 import uuid
 from collections import Counter
 from collections.abc import Callable
-from typing import Any, Literal, Protocol
+from typing import Annotated, Any, Literal, Protocol
 
-from pydantic import JsonValue, ValidationError
+from pydantic import Field, JsonValue, ValidationError
 
 from ..core.contract.models import Sensitivity, Strict
 from ..core.privacy.detectors import Unclassifiable, normalise, scan
 
 MAX_BYTES = 200_000
 MAX_WAIT = 30                                 # seconds, also when a provider asks for more
+MAX_AHEAD = 12                                 # steps that one answer may name ahead
 RETRYABLE = ("RATE_LIMITED", "TIMEOUT", "UNAVAILABLE")
 
 
@@ -43,11 +44,20 @@ class Request(Strict):
     wants_action: bool = False
 
 
+class NextAction(Strict):
+    action: str
+    arguments: dict[str, JsonValue]
+    reason: str = ""
+    expected_effect: dict[str, JsonValue] = {}
+
+
 class Action(Strict):
+    """`then` holds steps named ahead. Each one is proposed alone, see agent_host/ahead.py."""
     action: str
     arguments: dict[str, JsonValue]
     reason: str
     expected_effect: dict[str, JsonValue]
+    then: Annotated[tuple[NextAction, ...], Field(max_length=MAX_AHEAD)] = ()
 
 
 class ProviderError(Exception):

@@ -53,7 +53,7 @@ def plan(core, e, think, **kw):
                 lambda m: gw.ask({"task_id": e.task, "provider": "brain", "model": "m",
                                   "wants_action": True, "messages": m}),
                 kw.get("finish", agent["task.finish"]), **{k: v for k, v in kw.items() if k in (
-                    "max_steps", "replay", "may_use_model", "agree")})
+                    "max_steps", "replay", "may_use_model", "agree", "quick")})
     return {"outcome": p.run(), "why": p.why, "bodies": brain.bodies,
             "states": [[json.loads(s)["action"], r["state"]] for s, r in p.steps if "state" in r]}
 
