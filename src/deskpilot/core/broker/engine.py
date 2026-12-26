@@ -207,7 +207,7 @@ class Core:
             return self._refuse(raw, "DUPLICATE_EFFECT")
         self.log.append(task_id, (E.ACTION_VALIDATED, op_id, T.ActionValidated(
             ok=not bad, failed_checks=tuple(bad))))
-        return self.advance(task_id, op_id)
+        return self.advance(task_id, op_id, self._right_names(tool, p.arguments))
 
     def _refuse(self, raw: Any, reason: str, existing: str | None = None,
                 detail: str = "") -> Reply:
@@ -606,7 +606,8 @@ class Core:
         app, before = args.app, self._screens(op.task_id).last.get(args.app)
         now = desktop.read_screen(self._context(tool, op), reader or self._reader(tool), app)
         if now is None:
-            return {"app": app, "window": "It is closed, or it cannot be read."}
+            return self._right_names(tool, {"app": app}) or {
+                "app": app, "window": "It is closed, or it cannot be read."}
         if self.filming.get(op.task_id):
             used = desktop.element(before, args.element) if before and hasattr(
                 args, "element") else None
@@ -615,6 +616,16 @@ class Core:
         screens.shown[app] = self._observe(op.task_id, tool, desktop.for_model(
             screens.add(app, now), self.vault(op.task_id)), "app")
         return screens.shown[app]
+
+    def _desktop_apps(self) -> list[str]:
+        return [a for r in self.registry.routes("desktop").values() for a in r["detail"]["apps"]]
+
+    def _right_names(self, tool: Tool | None, args: dict[str, Any]) -> dict[str, Any] | None:
+        """For an application that is not registered: the names that are. The model may then choose
+        one of them. Code never does, however close the names are."""
+        if tool is None or tool.worker != "desktop" or args.get("app") in self._desktop_apps():
+            return None
+        return {"no_such_app": True, "apps_you_may_open": self._desktop_apps()}
 
     def _picture(self, op: Operation, tool: Tool, app: str, now: dict[str, Any],
                  mark: list[int] | None) -> None:
@@ -872,8 +883,7 @@ class Core:
                 "taught": self.learning.for_task(task_id),
                 "now": self.clock().astimezone().strftime("%A %Y-%m-%d %H:%M, UTC%:z"),
                 "folders": list(self.cfg.folders),
-                "desktop_apps": [a for r in self.registry.routes("desktop").values()
-                                 for a in r["detail"]["apps"]],
+                "desktop_apps": self._desktop_apps(),
                 "tools": [x.describe() for x in self.tools.tools.values()
                           if not (x.name.startswith("mcp.")       # not before the user allows it
                                   and (self.mcp is None or self.mcp.blocked(x.name)))
