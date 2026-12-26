@@ -114,3 +114,37 @@ if "notepad" in hwnd:                                     # one real click and r
     print("focused", ROLES.get(el.CurrentControlType), repr(el.CurrentName), "value",
           repr(v.QueryInterface(U.IUIAutomationValuePattern).CurrentValue) if v else None)
     picture("typed")
+
+
+def our_driver():
+    """The same steps DeskPilot takes, called directly, with times and full errors."""
+    import platform
+    import traceback
+
+    from deskpilot.core.broker.desktop import APPS
+    from deskpilot.workers import desktop
+    print("\n== our driver", platform.machine(), sys.version, "safe", desktop.SAFE)
+    for name, app in APPS.items():
+        begun = time.monotonic()
+        try:
+            d = desktop.Desktop(acting=True)
+            print(name, "ready", round(time.monotonic() - begun, 2))
+            r = d.open({"start": app["start"], "programs": app["programs"],
+                        "class": app.get("class", ""),
+                        "path": str(docs) if name == "explorer" else None}, lambda: True)
+            print(name, "open", round(time.monotonic() - begun, 2), r)
+            for h in windows():
+                pid = desktop.win32process.GetWindowThreadProcessId(h)[1]
+                print("   ", win32gui.GetClassName(h), repr(win32gui.GetWindowText(h)),
+                      desktop.program_of(pid))
+            if r.get("body"):
+                for _ in range(2):
+                    begun = time.monotonic()
+                    s = desktop.Desktop().screen(r["body"])
+                    print(name, "screen", round(time.monotonic() - begun, 2), str(s)[:1500])
+                    time.sleep(3)
+        except Exception:
+            traceback.print_exc(file=sys.stdout)
+
+
+our_driver()
