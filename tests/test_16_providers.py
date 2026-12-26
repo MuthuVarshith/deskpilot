@@ -131,7 +131,7 @@ def test_masking_happens_before_the_provider(service):
 
 
 @pytest.mark.parametrize("status,kind,calls", [
-    (400, "REJECTED", 1), (401, "REJECTED", 1), (402, "REJECTED", 1), (403, "REJECTED", 1),
+    (400, "REJECTED", 1), (401, "KEY_REFUSED", 1), (402, "REJECTED", 1), (403, "KEY_REFUSED", 1),
     (404, "REJECTED", 1), (302, "REJECTED", 1), (429, "RATE_LIMITED", 4),
     (500, "UNAVAILABLE", 4), (503, "UNAVAILABLE", 4), (504, "TIMEOUT", 4)])
 def test_errors_are_normalised_and_say_nothing(service, status, kind, calls):

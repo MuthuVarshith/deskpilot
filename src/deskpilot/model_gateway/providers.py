@@ -18,7 +18,7 @@ from .gateway import Action, ProviderError
 
 MAX_ANSWER = 2_000_000
 ACTION_SCHEMA = Action.model_json_schema()
-ERRORS = {408: "TIMEOUT", 429: "RATE_LIMITED", 500: "UNAVAILABLE", 502: "UNAVAILABLE",
+ERRORS = {401: "KEY_REFUSED", 403: "KEY_REFUSED", 408: "TIMEOUT", 429: "RATE_LIMITED", 500: "UNAVAILABLE", 502: "UNAVAILABLE",
           503: "UNAVAILABLE", 504: "TIMEOUT"}
 Connect = Callable[[str, float], http.client.HTTPConnection]
 

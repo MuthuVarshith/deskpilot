@@ -93,6 +93,18 @@ def real(provider: str):
     return PROVIDERS[provider](partial(keys.read, provider))
 
 
+def explain(provider: str, model: str) -> None:
+    """Why the service refuses. Sends one fixed sentence, so its words cannot repeat user data."""
+    p = real(provider)
+    path, body = p.translate({"model": model, "max_tokens": 16, "messages": [
+        {"role": "user", "content": "Reply with the single word: ready"}]})
+    c = p.connect(p.host, 60)
+    c.request("POST", path, json.dumps(body), {"Content-Type": "application/json", **p.headers()})
+    r = c.getresponse()
+    print("REFUSAL", r.status, r.read(600).decode("utf-8", "replace"), flush=True)
+    c.close()
+
+
 def main() -> None:
     a = argparse.ArgumentParser()
     a.add_argument("provider", choices=("nvidia", "gemini"))
@@ -105,6 +117,8 @@ def main() -> None:
     for m in a.models:
         found = real(a.provider).probe(m)
         print("PROBE", json.dumps({"model": m, **found}), flush=True)
+        if found.get("error") in ("REJECTED", "KEY_REFUSED"):
+            explain(a.provider, m)
         if found["structured"] is True:
             name = a.provider
             print("TASK", json.dumps({"model": m, **run_task(

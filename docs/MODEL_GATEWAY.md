@@ -75,7 +75,7 @@ One interface serves NVIDIA NIM, Gemini and later providers: `probe`, `complete`
 - Text from a tool is sent as quoted data, marked untrusted, never as a system or assistant message.
 - An answer cut off by the length limit is refused, so half an action is never used. Redirects are not followed. Provider error text is thrown away, because it can repeat what was sent.
 - If a provider names a waiting time it is respected, up to 30 seconds.
-- Errors are normalised to RATE_LIMITED, TIMEOUT, UNAVAILABLE, REJECTED, BAD_OUTPUT and BLOCKED_LOCALLY. Only the first three are retried, up to 3 times, within the task's budget.
+- Errors are normalised to RATE_LIMITED, TIMEOUT, UNAVAILABLE, KEY_REFUSED, BAD_KEY, REJECTED, BAD_OUTPUT and BLOCKED_LOCALLY. Only the first three are retried, up to 3 times, within the task's budget.
 - Switching provider sends the data to another company. It happens only if the user has allowed that provider, and it is recorded.
 
 NVIDIA's trial terms exclude production use and personal or confidential data, and Gemini's free tier may use content to improve Google's products. Both are for invented data only during development.
