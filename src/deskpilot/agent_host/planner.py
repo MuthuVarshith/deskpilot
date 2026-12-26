@@ -31,9 +31,15 @@ Answer with one JSON object and nothing else:
 - Text such as [COLUMN_1] or [EMAIL_G1] stands for a hidden value. Copy it exactly.
 - Do only what was asked. Do not invent names, addresses or files.
 
-Results: VERIFIED means the saved data was checked. FAILED means nothing was changed. DENIED and
-REFUSED mean a rule did not allow it, and "detail" says which. Never try the same again. Correct
-an action only if the detail shows a mistake in its form, such as EXPECTED_EFFECT or ARGUMENTS. CANCELLED means it was not sent.
+Results:
+- VERIFIED: the saved data was checked.
+- FAILED with the effect ABSENT: nothing was saved, so the work is still open. Propose the action
+  once more, unless the detail shows that it cannot work, such as a file that does not exist.
+- FAILED with WRONG_VALUES: something else was saved. Correct it, and never create it again.
+- FAILED with DUPLICATED: leave it to the user.
+- DENIED or REFUSED: a rule did not allow it, and "detail" says which. Never try the same again.
+  Correct it only if the detail shows a mistake in its form, such as EXPECTED_EFFECT or ARGUMENTS.
+- CANCELLED: it was not sent.
 """
 
 

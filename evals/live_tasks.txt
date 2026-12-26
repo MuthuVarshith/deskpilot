@@ -1,1 +1,2 @@
-nvidia nvidia/nemotron-3.5-super-vl-120b-a12b --runs 1 --jobs 3 --minutes 25
+nvidia qwen/qwen4-35b-a3b --runs 1 --jobs 3 --minutes 20
+nvidia nvidia/nemotron-3.5-lightning-30b-a3b --runs 1 --jobs 3 --minutes 20

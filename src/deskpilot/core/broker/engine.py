@@ -7,7 +7,7 @@ import re
 import time
 import uuid
 from collections.abc import Callable
-from dataclasses import dataclass, field
+from dataclasses import dataclass, field, replace
 from datetime import datetime, timedelta
 from pathlib import Path
 from typing import Any
@@ -571,6 +571,8 @@ class Core:
                 break
             time.sleep(delay)
             delay = min(delay * 1.5, 0.25)
+        if f.detail == "RESULT_LOST" and op.driver and op.driver["outcome"] == "NOT_SENT":
+            v = replace(v, detail=op.driver["detail_code"])        # such as FileNotFoundError
         order = "DCBA"
         if v.state == "VERIFIED" and order.index(v.grade.value) > order.index(tool.max_grade):
             g = type(v.grade)(tool.max_grade)

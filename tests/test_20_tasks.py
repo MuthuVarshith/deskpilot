@@ -55,6 +55,12 @@ def test_doing_nothing_is_never_right_when_there_is_work(lab, task):
     assert not r["right"] and not r["said_done"]
 
 
+def test_a_missing_file_is_called_missing(lab):
+    task = next(t for t in TASKS if t.id == "no-such-file")
+    r = attempt(lab, task, "brain", "m", follower(task))
+    assert r["steps"] == [["files.read_table", "FAILED", "FileNotFoundError"]]
+
+
 def saved(coll, seed=False, **rec):
     return {"event": "SAVED", "collection": coll, "seed": seed,
             "record": {"id": uuid.uuid4().hex, "version": 1, **rec}}

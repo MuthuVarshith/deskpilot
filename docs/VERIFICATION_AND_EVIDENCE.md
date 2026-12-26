@@ -17,6 +17,8 @@ This replaces the grades in the earlier design. There, C also covered “the sam
 
 FAILED makes a claim too: that the effect did not happen, or happened wrongly. It needs an authoritative source that shows the effect absent after the settle time, or present with wrong values. Everything else is UNCERTAIN. Calling an unknown outcome FAILED would invite a retry and a duplicate.
 
+A read that never started, such as a file that does not exist, is FAILED with the driver's own fixed code, for example `FileNotFoundError`. The code explains the failure. It is never evidence that something worked.
+
 ## 2. What counts as independent
 
 All of these must hold:
