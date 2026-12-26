@@ -24,7 +24,7 @@ jobs:
         env:
           NVIDIA_API_KEY: ${{ secrets.NVIDIA_API_KEY }}
           GEMINI_API_KEY: ${{ secrets.GEMINI_API_KEY }}
-        run: python -c "import os;from deskpilot.model_gateway import keys;[keys.store().set_password(keys.SERVICE,p,os.environ[v].strip()) or print(p,'saved') for p,v in (('nvidia','NVIDIA_API_KEY'),('gemini','GEMINI_API_KEY')) if os.environ.get(v)]"
+        run: python tools/ci_keys.py
       - name: Check
         shell: bash
         run: |
