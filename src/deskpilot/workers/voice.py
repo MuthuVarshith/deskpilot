@@ -6,26 +6,52 @@ known and then forgotten. It is never written to a file, the log or the database
 
 import base64
 import binascii
+import os
 import unicodedata
 from collections.abc import Callable
 from pathlib import Path
 from typing import Any
 
 RATE, LONGEST = 16000, 30                          # sounds a second, seconds
+PART = 12                                         # seconds given to the model at once, at most
+LESS_SILENT = 1.0                                 # against words that are left out
 Hear = Callable[[Any], str]
 
 
+def pieces(sound: Any) -> list[Any]:
+    """Long speech in parts, cut where it is quietest: the model leaves out whole sentences when it
+    gets much more than PART seconds at once. Each part gets half a second of silence around it;
+    without that, short Telugu sentences came out in the letters of another language."""
+    import numpy as np
+    quiet, step, parts = np.zeros(RATE // 2, np.float32), RATE // 5, []
+    while len(sound) > PART * RATE:
+        window = sound[PART * RATE // 2:PART * RATE]
+        loud = [float(np.abs(window[i:i + step]).mean())
+                for i in range(0, len(window) - step + 1, step // 4)]
+        cut = PART * RATE // 2 + loud.index(min(loud)) * (step // 4) + step // 2
+        parts.append(sound[:cut])
+        sound = sound[cut:]
+    return [np.concatenate([quiet, x, quiet]) for x in (*parts, sound)]
+
+
 def sherpa(folder: Path) -> Hear:
-    """The speech program sherpa-onnx with the model that the installer or the user put there."""
+    """The speech program sherpa-onnx with the model from setup_voice (docs/VOICE.md). The words
+    come as the model writes them: small letters, no full stops, English words in English letters.
+    Nothing is corrected here, because a guess could change what was asked."""
     import sherpa_onnx
-    r = sherpa_onnx.OfflineRecognizer.from_omnilingual_asr_ctc(
-        model=str(next(folder.glob("*.onnx"))), tokens=str(folder / "tokens.txt"), num_threads=2)
+    r = sherpa_onnx.OfflineRecognizer.from_transducer(
+        **{x: str(folder / f"{x}.int8.onnx") for x in ("encoder", "decoder", "joiner")},
+        tokens=str(folder / "tokens.txt"), model_type="nemo_transducer", feature_dim=128,
+        blank_penalty=LESS_SILENT, num_threads=max(1, min(4, (os.cpu_count() or 2) // 2)))
 
     def hear(sound) -> str:
-        s = r.create_stream()
-        s.accept_waveform(RATE, sound)
-        r.decode_stream(s)
-        return s.result.text
+        heard = []
+        for part in pieces(sound):
+            s = r.create_stream()
+            s.accept_waveform(RATE, part)
+            r.decode_stream(s)
+            heard.append(s.result.text)
+        return " ".join(heard)
     return hear
 
 
