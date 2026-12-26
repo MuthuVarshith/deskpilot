@@ -133,9 +133,11 @@ def our_driver():
                         "class": app.get("class", ""),
                         "path": str(docs) if name == "explorer" else None}, lambda: True)
             print(name, "open", round(time.monotonic() - begun, 2), r)
+            print("in front", win32gui.GetWindowText(win32gui.GetForegroundWindow()))
             for h in windows():
                 pid = desktop.win32process.GetWindowThreadProcessId(h)[1]
                 print("   ", win32gui.GetClassName(h), repr(win32gui.GetWindowText(h)),
+                      win32gui.GetWindowRect(h),
                       desktop.program_of(pid))
             if r.get("body"):
                 for _ in range(2):
