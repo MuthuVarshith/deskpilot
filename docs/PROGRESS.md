@@ -15,7 +15,7 @@
 | Mouse and keyboard, moved forward by Varshith Muthu | Built for Notepad, Calculator and File Explorer, with a visible pointer. Works on Windows Server 2025, and on Windows 11 without a model. NOT TESTED on a normal laptop. See below |
 | Smaller panel | Built: one line for a task, then the current step and Stop. Tested on Linux |
 | Voice in four languages | Built, on the computer only, see VOICE.md. NOT TESTED with a person's own voice or a real microphone |
-| Saved tasks, corrections, plan first, recording | Built. Notepad and Calculator tasks were repeated on Windows without a model |
+| Saved tasks, corrections, plan first, recording | Built. Notepad and Calculator tasks were repeated on Windows without a model. Since 26 December 2026 a finished task is saved by itself and used again for the same request; website tasks are not saved yet. That part passed on Linux, NOT TESTED on Windows |
 | Finished tasks saved by themselves and used again | Built. Tested on Linux with an invented desktop and invented models, also through the real panel. NOT TESTED on Windows and with a real model |
 | One outside tool (MCP) | Built for programs on this computer, see MCP_TRUST_MODEL.md. Tested with a small test server only |
 | Installer | Built with all parts inside, and tried again on 26 December 2026 on Windows Server 2025, see INSTALLER.md. Not signed. NOT TESTED on a normal laptop |
