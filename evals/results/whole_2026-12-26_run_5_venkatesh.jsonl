@@ -1,0 +1,10 @@
+{"part": "Telugu speech becomes text, and starts nothing", "result": "PASSED", "detail": {"heard": "notecad తెరిచి నమస్కారం అని రాయ్", "tasks_started": 0}, "seconds": 6.1}
+{"part": "The plan is shown, and nothing starts before the yes", "result": "PASSED", "detail": {"plan": ["notecad తెరిచి", "నమస్కారం అనే పదాన్ని రాయండి", "రాయబడిన వాక్యం ఉందో లేదో చూసుకోండి"], "notepad_open_before_yes": 0}, "seconds": 56.7}
+{"part": "The model does the task with mouse and keyboard", "result": "FAILED", "detail": {"files_nobody_asked_for": [], "deskpilot_says": "FAILED", "in_notepad": [], "model_calls": 3, "steps": [["desktop.open", "CANCELLED"]]}, "seconds": 7.9}
+{"part": "The run was recorded", "result": "FAILED", "detail": "AssertionError: waited too long", "seconds": 60.1}
+{"part": "The saved task repeats without a model", "result": "FAILED", "detail": "TimeoutError: Locator.click: Timeout 30000ms exceeded.\nCall log:\n  - waiting for get_by_role(\"button\", name=\"Save this task\")\n", "seconds": 30.6}
+{"part": "An outside tool, asked about first", "result": "FAILED", "detail": "AssertionError: waited too long", "seconds": 21.6}
+{"part": "A booking on an invented site, up to the payment", "result": "FAILED", "detail": "TimeoutError: Locator.fill: Timeout 30000ms exceeded.\nCall log:\n  - waiting for get_by_label(\"What should DeskPilot do?\")\n", "seconds": 30.1}
+{"part": "A planned task starts at its time", "result": "FAILED", "detail": "TimeoutError: Locator.fill: Timeout 30000ms exceeded.\nCall log:\n  - waiting for get_by_label(\"What should DeskPilot do?\")\n", "seconds": 30.0}
+{"part": "Quit", "result": "PASSED", "detail": {}, "seconds": 0.1}
+{"part": "Everything has ended", "result": "PASSED", "detail": {"exit": 0}, "seconds": 0.0}
