@@ -122,3 +122,31 @@ def test_long_speech_is_cut_where_it_is_quiet():
 
 def tone_f(seconds):
     return np.frombuffer(tone(seconds), "<i2").astype(np.float32) / 32768
+
+
+def test_in_a_conversation_only_a_voice_is_written_down(tmp_path):
+    (tmp_path / "tokens.txt").write_text("a 1")
+    answers, checks = [], []
+
+    def load_check(folder):
+        checks.append(folder)
+
+        def check(sound):
+            if answers[0] is None:
+                raise RuntimeError
+            return answers[0]
+        return check
+    ear = Ear(lambda folder: lambda sound: "hello", load_check)
+
+    def ask(**kw):
+        r = ear.hear({"pcm": b64(tone(1)), "folder": str(tmp_path), **kw})
+        return r.get("body", {}).get("text", r["detail_code"])
+    answers[:] = [False]
+    assert ask(live=True) == "hello" and not checks           # no detector here: as before
+    (tmp_path / "silero_vad.onnx").write_bytes(b"x")
+    assert ask(live=True) == "NOTHING_HEARD" and not ear.sound
+    assert ask() == "hello"                                   # the button's way is unchanged
+    answers[:] = [True]
+    assert ask(live=True) == "hello" and len(checks) == 1
+    answers[:] = [None]
+    assert ask(live=True) == "hello"                          # a broken check loses no words

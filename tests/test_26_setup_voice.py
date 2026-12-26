@@ -2,7 +2,9 @@
 "download" here is a small invented file from this machine."""
 
 import hashlib
+import io
 import os
+import tarfile
 import threading
 from http.server import BaseHTTPRequestHandler, HTTPServer
 
@@ -98,3 +100,59 @@ def test_the_real_list_is_fixed(tmp_path):
         assert place.startswith("https://") and len(place.rsplit("/", 1)[1]) == 40
     assert list(setup_voice.FILES)[-1] == "tokens.txt"       # Ear looks for it: last of all
     assert all("/" not in n and len(sha) == 64 for n, (_, sha) in setup_voice.FILES.items())
+
+
+def packed(files, extra=()):
+    out = io.BytesIO()
+    with tarfile.open(fileobj=out, mode="w:bz2") as tar:
+        for name, body in [*((f"voice-1/{n}", b) for n, b in files.items()), *extra]:
+            m = tarfile.TarInfo(name)
+            m.size = len(body)
+            tar.addfile(m, io.BytesIO(body))
+    return out.getvalue()
+
+
+def whole(place, monkeypatch, body):
+    place.files["voice.tar.bz2"] = body
+    monkeypatch.setattr(setup_voice, "CONVERSATION", (setup_voice.More(
+        "a voice", "voice", (place.url,), FILES,
+        ("voice.tar.bz2", len(body), hashlib.sha256(body).hexdigest())),))
+    monkeypatch.setattr(setup_voice.get, "__defaults__",
+                        (print, (place.url,), FILES, "listening, MIT", None))
+
+
+def test_a_voice_comes_in_one_archive_and_only_its_known_files_are_taken(
+        place, tmp_path, monkeypatch):
+    whole(place, monkeypatch, packed(GOOD, [("../bad.txt", b"x"), ("voice-1/more.exe", b"x")]))
+    said = []
+    assert setup_voice.get_all(tmp_path / "s", said.append)
+    assert holds(tmp_path / "s" / "voice")                    # no archive, no other file
+    assert {p.name for p in tmp_path.rglob("*")} == {"s", "voice", *GOOD}
+    place.asked.clear()
+    assert setup_voice.get_all(tmp_path / "s", said.append) and not place.asked
+
+
+@pytest.mark.parametrize("bad", ["gone", "other"])
+def test_without_the_voice_listening_still_works(place, tmp_path, monkeypatch, bad):
+    whole(place, monkeypatch, packed({**GOOD, "tokens.txt": b"b 2\n"}))
+    if bad == "gone":
+        del place.files["voice.tar.bz2"]
+    said = []
+    assert not setup_voice.get_all(tmp_path, said.append)
+    assert "Everything else works" in said[-1]
+    assert all((tmp_path / n).read_bytes() == b for n, b in GOOD.items())
+    assert not (tmp_path / "voice" / "tokens.txt").exists()   # the marker comes last
+
+
+def test_the_real_list_for_conversations_is_fixed():
+    from deskpilot.workers.speak import MARKER
+    from deskpilot.workers.voice import DETECTOR
+    every = {}
+    for m in setup_voice.CONVERSATION:
+        for n, (size, sha) in [*m.files.items(),
+                               *([(m.archive[0], m.archive[1:])] if m.archive else [])]:
+            assert size > 0 and len(sha) == 64 and "/" not in n
+        assert all(p.startswith("https://") for p in m.places)
+        last = list(m.files)[-1]
+        every[last if m.folder == "." else f"{m.folder}/{last}"] = m
+    assert set(every) == {DETECTOR, *MARKER.values()}          # Mouth looks for these: last of all

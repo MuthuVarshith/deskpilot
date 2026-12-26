@@ -1,10 +1,10 @@
 name: Voice check
-# "[voice proof]": the speech model through DeskPilot's own setup and voice process
+# "[voice proof]": the speech models, also DeskPilot's own voice, through DeskPilot's own setup and voice process
 # on Linux; "[voice proof windows]": the same on Windows.
 # No key, and nobody's own voice.
 on:
   push:
-    branches: [main]
+    branches: [main, claude/project-thread-uq22ve-voice]
 permissions:
   contents: read
 env:
@@ -13,7 +13,7 @@ jobs:
   proof:
     if: contains(github.event.head_commit.message, '[voice proof')
     runs-on: ${{ contains(github.event.head_commit.message, '[voice proof windows]') && 'windows-latest' || 'ubuntu-latest' }}
-    timeout-minutes: 20
+    timeout-minutes: 30
     env:
       PYTHONPATH: ${{ contains(github.event.head_commit.message, '[voice proof windows]') && 'src;.' || 'src:.' }}
       PYTHONUTF8: "1"
@@ -41,8 +41,16 @@ jobs:
         shell: bash
         run: python -m venv speaker && . speaker/*/activate && pip install -q piper-tts && python -m evals.say said
       - name: Tests of this part
-        run: python -m pytest -q -rs tests/test_23_voice.py tests/test_26_setup_voice.py
+        run: python -m pytest -q -rs tests/test_23_voice.py tests/test_26_setup_voice.py tests/test_31_speak.py
       - name: Four languages through DeskPilot's own voice process
         env:
           DESKPILOT_VOICE_TEST: said
         run: python -m pytest -s -q tests/test_27_real_voice.py
+      - name: Keep DeskPilot's own voice, to listen to it
+        if: always()
+        uses: actions/upload-artifact@v5
+        with:
+          name: spoken-${{ runner.os }}
+          path: said/spoken
+          retention-days: 14
+          if-no-files-found: ignore
