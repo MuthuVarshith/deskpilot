@@ -18,7 +18,7 @@ jobs:
     strategy:
       fail-fast: false
       matrix:
-        part: [suite, panel, web]                  # side by side, so the answer comes sooner
+        part: [suite, desk, panel, web]                  # side by side, so the answer comes sooner
     env:
       PYTHONPATH: src;.
     steps:
@@ -54,15 +54,29 @@ jobs:
         if: always() && matrix.part == 'suite'
         timeout-minutes: 15
         shell: bash
-        # A test that hangs prints where, and ends its file's run. Eight files at a time: with all of
-        # them at once this machine was so busy that harmless time limits ran out.
+        # A test that hangs prints where, and ends its file's run. Six files at a time: with
+        # eight this machine was so busy that harmless time limits ran out.
         run: |
           bad=0
-          ls tests/test_*.py | grep -vE 'test_(18|19|22|27_web|30|31|32_misheard|33_talk|33_web|35)' | xargs -P 8 -I{} sh -c \
+          ls tests/test_*.py | grep -vE 'test_(18|19|22|26_desktop|27_web|30|31|32_misheard|32_saved|33|35)' | xargs -P 6 -I{} sh -c \
+            'python -X utf8 -m pytest -v -rs --tb=short --durations=5 -o faulthandler_timeout=60 \
+              -o faulthandler_exit_on_timeout=true {} > $(basename {}).log 2>&1' || bad=1
+          cat test_*.log; exit $bad
+      - name: Saved tasks and exact commands, against an invented desktop
+        if: always() && matrix.part == 'desk'
+        timeout-minutes: 15
+        shell: bash
+        run: |
+          bad=0
+          ls tests/test_*.py | grep -E 'test_(26_desktop|32_saved|33_fewer)' | xargs -P 3 -I{} sh -c \
             'python -X utf8 -m pytest -v -rs --tb=short --durations=5 -o faulthandler_timeout=60 \
               -o faulthandler_exit_on_timeout=true {} > $(basename {}).log 2>&1' || bad=1
           cat test_*.log; exit $bad
       # One at a time, because they need a calm machine and the front window.
+      - name: Exact commands in real windows
+        if: always() && matrix.part == 'desk'
+        timeout-minutes: 15
+        run: python -X utf8 -m pytest -v -s -rs --tb=short -o faulthandler_timeout=90 tests/test_35_commands_windows.py
       - name: Button and panel
         if: matrix.part == 'panel'
         timeout-minutes: 30
@@ -70,7 +84,7 @@ jobs:
       - name: Browser and websites
         if: matrix.part == 'web'
         timeout-minutes: 30
-        run: python -X utf8 -m pytest -v -s -rs --tb=short -o faulthandler_timeout=90 tests/test_18_browser.py tests/test_27_web_driver.py tests/test_31_frames.py tests/test_31_practice_sites.py tests/test_33_web_again.py tests/test_35_commands_windows.py
+        run: python -X utf8 -m pytest -v -s -rs --tb=short -o faulthandler_timeout=90 tests/test_18_browser.py tests/test_27_web_driver.py tests/test_31_frames.py tests/test_31_practice_sites.py tests/test_33_web_again.py
   only:
     if: ${{ inputs.only }}
     runs-on: windows-latest
