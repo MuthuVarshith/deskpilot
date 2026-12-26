@@ -2,7 +2,9 @@
 
 Owner of: the driver comparison, desktop capability model and Windows-only checks. **Status: the comparison is NOT RUN.** A first driver is in use, see below. No permanent driver is chosen until the comparison has been run.
 
-**First driver, 26 December 2026.** Varshith Muthu asked for visible mouse and keyboard work now, so one combination was built without waiting for the comparison: Microsoft UI Automation through comtypes for reading, and `SendInput` for acting. It works in the foreground only. Tested on Windows Server 2025 in Notepad, the classic Calculator and File Explorer. On a Windows 11 machine (build 26200) the windows were only read once. Notepad there was the classic one, and the new Calculator listed no buttons in that one early reading, so it does not work yet. NOT TESTED: other drivers, background work, a covered or minimised window, 150% scaling, several screens, and every count in section 4.
+**First driver, 26 December 2026.** Varshith Muthu asked for visible mouse and keyboard work now, so one combination was built without waiting for the comparison: Microsoft UI Automation through comtypes for reading, and `SendInput` for acting. It works in the foreground only. Tested on Windows Server 2025 in Notepad, the classic Calculator and File Explorer. On a Windows 11 machine (build 26200, ARM, GitHub Actions) the seven real-application tests ran twice: 6 of 7, then 7 of 7. The miss was typing into Notepad: nothing showed, DeskPilot said UNCERTAIN, and the cause is not known. The new Calculator works; it draws its buttons late, so DeskPilot waits for them. Notepad there was the classic one. No real model ran on Windows 11.
+
+A Windows that is still in its first-time setup does not answer, and DeskPilot then sends nothing (NO_DESKTOP). NOT TESTED: other drivers, background work, a covered or minimised window, 150% scaling, several screens, and every count in section 4.
 
 ## 1. Question
 

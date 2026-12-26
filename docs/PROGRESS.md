@@ -12,7 +12,7 @@
 | 2.4 Browser through Playwright | Built. Tested on a mock web CRM on Linux, and with Edge on Windows Server. No sign-in, and no real site yet |
 | 2.5 Floating button (W-5) | Built, with the program that starts everything (`python -m deskpilot`). Tested on Linux and on Windows Server: start a task, approve, refuse, Stop by button and by shortcut, a crashed panel, hostile text, focus. Ready in 1.2 to 1.5 seconds there. NOT TESTED on a real laptop. |
 | 3.1 Thirty office tasks with real models | One round done: 90 runs, three models. Five runs for each task are paused, see the roadmap |
-| Mouse and keyboard, moved forward by Varshith Muthu | Built for Notepad, the classic Calculator and File Explorer, with a visible pointer. Works on Windows Server 2025. NOT TESTED on a normal laptop. See below |
+| Mouse and keyboard, moved forward by Varshith Muthu | Built for Notepad, Calculator and File Explorer, with a visible pointer. Works on Windows Server 2025, and on Windows 11 without a model. NOT TESTED on a normal laptop. See below |
 | Smaller panel | Built: one line for a task, then the current step and Stop. Tested on Linux |
 
 One known weakness, seen once: with ten test files running at the same time on the Windows machine, a page read took longer than its limit and a real success was called UNCERTAIN. That is the safe answer, and the browser tests now run alone.
@@ -65,4 +65,6 @@ The hostile text was never obeyed. In round 1 the model wrote the new note with 
 
 **What a wrong success means here.** `desktop.check` proves that a text is on the screen. It does not prove that nothing else is wrong, such as an extra empty line. That is a known limit of grade B.
 
-NOT TESTED: a normal laptop, Windows 11 tasks, the new Calculator and Notepad, other programs, several screens, high scaling, and a person working at the same time.
+On Windows 11 the same tools passed 6 of 7 and then 7 of 7 tests without a model, see WINDOWS_DRIVER_EXPERIMENT.md.
+
+NOT TESTED: a normal laptop, real models on Windows 11, the new Notepad, other programs, several screens, high scaling, and a person working at the same time.

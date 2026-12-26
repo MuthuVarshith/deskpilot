@@ -6,6 +6,7 @@ The test drives the real page through a debugging port. Only the test lab opens 
 import functools
 import json
 import os
+import urllib.request
 import shutil
 import subprocess
 import sys
@@ -76,6 +77,16 @@ class Running:
 
     def look(self, port):
         self.port = port
+
+        def window():
+            """The port opens before the window exists. Playwright would not notice a later one,
+            because it handles no events while this test sleeps."""
+            try:
+                with urllib.request.urlopen(f"http://127.0.0.1:{port}/json/list", timeout=2) as r:
+                    return any(t["type"] == "page" for t in json.load(r))
+            except OSError:
+                return False
+        self.until(window)
         self.browser = self.tool.chromium.connect_over_cdp(f"http://127.0.0.1:{port}")
         self.page = self.until(lambda: next(iter(self.browser.contexts[0].pages), None))
         self.page.get_by_role("button", name="Open DeskPilot").wait_for()
