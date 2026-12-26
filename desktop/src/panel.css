@@ -36,4 +36,9 @@ input:focus-visible { outline: none; }   /* the text cursor shows it */
 .no-drag { -webkit-app-region: no-drag; }
 .turning { animation: turn 1.4s linear infinite; transform-origin: center; }
 @keyframes turn { to { transform: rotate(360deg); } }
-@media (prefers-reduced-motion: reduce) { .turning { animation-duration: 6s; } }
+.beating { animation: beat .7s ease-in-out infinite alternate; transform-origin: center; }
+@keyframes beat { from { opacity: .35; transform: scale(.86); } to { opacity: 1; transform: scale(1); } }
+@media (prefers-reduced-motion: reduce) {
+  .turning { animation-duration: 6s; }
+  .beating { animation: none; }
+}

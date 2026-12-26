@@ -1,0 +1,385 @@
+"""The panel's side of a conversation: one press starts it, and speaking interrupts DeskPilot.
+
+The core's side is a stand-in here. A tone in the page takes the place of the person's voice, so
+echo and real rooms are NOT TESTED here.
+"""
+
+import base64
+import json
+import os
+import shutil
+import subprocess
+import time
+from pathlib import Path
+
+import pytest
+from test_19_panel import DESKTOP, browser_tool, desk, pytestmark, screen  # noqa: F401
+
+NODE = shutil.which("node")
+
+
+# -- the speech finder alone ---------------------------------------------------------
+
+def find(js):
+    """`js` uses say(ms, loud) and gives back `out`: when things happened, and how long a piece is."""
+    code = """import { Finder } from %s;
+      const f = new Finder(), out = []; let at = 0;
+      const say = (ms, loud) => { for (let i = 0; i < ms / 20; i++) {
+        const r = f.hear(new Float32Array(320).map((_, k) => loud * (k %% 2 ? 1 : -1)));
+        at += 20;
+        if (r) out.push([r.kind, at, r.sound ? r.sound.length / 16 : 0]); } };
+      %s; console.log(JSON.stringify(out));""" % (
+        json.dumps((DESKTOP / "src" / "finder.ts").as_uri()), js)
+    r = subprocess.run([NODE, "--no-warnings", "--experimental-strip-types", "--input-type=module",
+                        "-e", code], capture_output=True, text=True, timeout=60)
+    assert r.returncode == 0, r.stderr
+    return json.loads(r.stdout)
+
+
+def test_speech_is_found_with_a_little_before_and_after():
+    (a, begun, _), (b, ended, ms) = find("say(2000, .001); say(1000, .1); say(2000, .001)")
+    assert (a, b) == ("begin", "end")
+    assert begun == 2100 and ended == 3700
+    assert ms == 300 + 1000 + 700
+
+
+def test_a_pause_inside_a_sentence_does_not_end_it():
+    got = find("say(500, .001); say(600, .1); say(500, .001); say(600, .1); say(900, .001)")
+    assert [x[0] for x in got] == ["begin", "end"]
+
+
+def test_a_click_is_nothing_and_a_knock_is_dropped():
+    assert find("say(500, .001); say(60, .5); say(2000, .001)") == []
+    assert [x[0] for x in find("say(500, .001); say(160, .5); say(2000, .001)")] == ["begin", "drop"]
+
+
+def test_speech_never_gets_longer_than_the_core_takes():
+    got = [x for x in find("say(500, .001); for (let i = 0; i < 40; i++) { say(900, .1); "
+                           "say(100, .001); }") if x[0] == "end"]
+    assert got[0][2] == 29_000 and all(x[2] <= 29_000 for x in got)
+
+
+def test_a_fan_becomes_part_of_the_room():
+    """The first sound of it may count as speech. After that only a voice above it does."""
+    got = find("say(500, .001); say(60000, .03); out.length = 0; say(3000, .03); say(1000, .3); "
+               "say(1000, .03)")
+    assert [x[0] for x in got] == ["begin", "end"]
+
+
+def test_while_deskpilot_speaks_only_a_louder_voice_counts():
+    assert find("say(500, .001); f.overUs = true; say(1000, .012); say(1000, .001)") == []
+    assert find("say(500, .001); f.overUs = true; say(1000, .1)")[0][0] == "begin"
+
+
+# -- in the real panel ------------------------------------------------------------------
+
+def tone(seconds, rate=22050):
+    return base64.b64encode(b"\x00\x10\x00\xf0" * int(seconds * rate / 2)).decode()
+
+
+def pretend(p):
+    """In place of the core's talk calls. The test writes what is heard and what is said."""
+    folder, calls, view = p.data, p.shell_calls, p.view
+    state = {"on": False, "bytes": 0, "lines": []}
+
+    def note(what, **more):
+        with (folder / "talk.jsonl").open("a") as f:
+            f.write(json.dumps([time.time(), what, more]) + "\n")
+
+    def take(name, otherwise):
+        try:
+            all_ = json.loads((folder / name).read_text())
+        except OSError:
+            return otherwise
+        if not all_:
+            return otherwise
+        (folder / f"{name}.new").write_text(json.dumps(all_[1:]))
+        os.replace(folder / f"{name}.new", folder / name)
+        return all_[0]
+
+    def switch(on):
+        state["on"] = on
+        note("on" if on else "off")
+        r = take("refuse", None) if on else None
+        if r:
+            state["on"] = False
+        return r
+
+    def heard(pcm, more):
+        state["bytes"] += len(base64.b64decode(pcm))
+        if more:
+            return {}
+        r = take("answers", {"text": "hello"})
+        time.sleep(r.pop("after", 0))
+        note("heard", seconds=state["bytes"] / 32000, **r)
+        state["bytes"] = 0
+        if "text" in r:
+            state["lines"].append({"who": "YOU", "text": r["text"]})
+        return r
+
+    def following():
+        x = take("says", None)
+        if x:
+            note("next", id=x["id"])
+            state["lines"].append({"who": "DESKPILOT", "text": x["text"]})
+            x = {**x, "pcm": tone(x.pop("seconds")), "rate": 22050}
+        return x
+
+    def waiting():
+        try:
+            return len(json.loads((folder / "says").read_text()))
+        except OSError:
+            return 0
+
+    p.shell_calls = lambda: {
+        **calls(), "talk.on": lambda: switch(True), "talk.off": lambda: switch(False),
+        "talk.heard": heard, "talk.next": following, "talk.go": lambda id: note("go", id=id)}
+    p.view = lambda: {**view(), "talk": {"on": state["on"], "waiting": waiting(),
+                                         "lines": state["lines"][-6:]}}
+
+
+VOICE = """() => {
+  const c = new AudioContext(), o = c.createOscillator(), g = c.createGain();
+  g.gain.value = 0;
+  const media = navigator.mediaDevices;
+  window.voice = (loud) => { g.gain.value = loud; };
+  window.tracks = [];
+  o.connect(g); o.start();
+  const none = c.createConstantSource(); none.offset.value = 0; none.start();
+  media.getUserMedia = async () => {
+    const to = c.createMediaStreamDestination();
+    g.connect(to); none.connect(to);
+    window.tracks.push(...to.stream.getTracks());
+    return to.stream;
+  };
+}"""
+
+
+class Talking:
+    def __init__(self, d):
+        self.d, self.page, self.data = d, d.page, d.e.data
+        self.page.evaluate(VOICE)
+
+    def put(self, name, what):
+        (self.data / f"{name}.t").write_text(json.dumps(what))
+        os.replace(self.data / f"{name}.t", self.data / name)
+
+    def log(self, what=None):
+        try:
+            rows = [json.loads(x) for x in (self.data / "talk.jsonl").read_text().splitlines()]
+        except OSError:
+            rows = []
+        return [r for r in rows if what in (None, r[1])]
+
+    def say(self, seconds=0.6, loud=0.3):
+        self.page.evaluate(f"voice({loud})")
+        time.sleep(seconds)
+        self.page.evaluate("voice(0)")
+
+    def start(self):
+        self.d.open()
+        self.page.get_by_role("button", name="Talk with DeskPilot").click()
+        self.state("Listening")
+
+    def state(self, word, limit=10):
+        self.page.get_by_label("Talk", exact=True).get_by_text(word, exact=True).wait_for(
+            timeout=limit * 1000)
+
+    def closed(self, word, limit=10):
+        self.page.get_by_role("button", name=f"The microphone is on. {word}").wait_for(
+            timeout=limit * 1000)
+
+    def shot(self, name):
+        if not (folder := os.environ.get("DESKPILOT_SHOTS")):
+            return
+        w, h = self.page.evaluate("[innerWidth, innerHeight]")
+        r = self.page.context.new_cdp_session(self.page).send("Page.captureScreenshot", {
+            "clip": {"x": 0, "y": 0, "width": w, "height": h, "scale": 2}})
+        (Path(folder) / f"{name}.png").write_bytes(base64.b64decode(r["data"]))
+
+    def live(self):
+        return self.page.evaluate("tracks.filter((t) => t.readyState === 'live').length")
+
+    def count(self, what, n, limit=10):
+        self.d.until(lambda: len(self.log(what)) >= n, limit)
+        return self.log(what)
+
+
+@pytest.fixture
+def talk(desk):  # noqa: F811
+    return lambda **kw: Talking(desk(agent=kw.pop("agent", "none"), change=pretend, **kw))
+
+
+def test_the_real_way_to_the_microphone(desk):  # noqa: F811
+    """The browser's own pretend microphone, through the gate that refuses it at other times."""
+    d = desk(agent="none", change=pretend)
+    ask = """navigator.mediaDevices.getUserMedia({audio: true}).then((m) => {
+        m.getTracks().forEach((t) => t.stop()); return 'open'; }, (e) => e.name)"""
+    assert d.page.evaluate(ask) == "NotAllowedError"
+    d.page.evaluate("""() => { const m = navigator.mediaDevices, real = m.getUserMedia.bind(m);
+        window.tracks = []; window.asked = [];
+        m.getUserMedia = async (x) => { asked.push(x); const s = await real(x);
+          tracks.push(...s.getTracks()); return s; }; }""")
+    t = Talking.__new__(Talking)
+    t.d, t.page, t.data = d, d.page, d.e.data
+    d.open()
+    d.page.get_by_role("button", name="Talk with DeskPilot").click()
+    d.page.get_by_role("button", name="End the talk").wait_for()
+    d.until(lambda: t.live() == 1)
+    assert d.page.evaluate("asked[0].audio.echoCancellation") is True
+    assert d.page.get_by_role("button", name="Speak").is_disabled()          # one at a time
+    assert d.page.evaluate(ask.replace("m.getTracks", "m.getTracks")) == "NotAllowedError"
+    d.page.get_by_role("button", name="End the talk").click()
+    d.until(lambda: t.live() == 0)
+    d.until(lambda: t.log("off"))
+    assert d.page.get_by_role("button", name="Speak").is_enabled()
+    d.quit()
+
+
+def test_a_talk_goes_on_while_the_panel_is_closed(talk):
+    t = talk()
+    t.put("answers", [{"text": "open notepad"}])
+    t.start()
+    t.shot("talk-listening")
+    t.page.evaluate("voice(.3)")
+    t.state("Hearing you")
+    t.shot("talk-hearing")
+    time.sleep(0.4)
+    t.page.evaluate("voice(0)")
+    assert 0.3 < t.count("heard", 1)[0][2]["seconds"] < 6
+    t.page.get_by_text("open notepad").wait_for()
+    t.page.get_by_role("button", name="Close").click()
+    t.closed("Listening")
+    time.sleep(0.3)
+    t.shot("talk-closed-listening")
+    t.page.evaluate("voice(.3)")
+    t.closed("Hearing you")
+    t.shot("talk-closed-hearing")
+    time.sleep(0.4)
+    t.page.evaluate("voice(0)")
+    t.count("heard", 2)
+    t.put("says", [{"id": "a", "text": "I opened it.", "seconds": 1.5, "starts": False}])
+    t.closed("Speaking")
+    t.shot("talk-closed-speaking")
+    t.d.open()
+    t.state("Speaking")
+    t.shot("talk-speaking")
+    t.page.get_by_role("button", name="End the talk").click()
+    t.d.until(lambda: t.live() == 0)
+    n = len(t.log("heard"))
+    t.say()
+    time.sleep(1.2)
+    assert len(t.log("heard")) == n                       # nothing listens any more
+    t.d.quit()
+
+
+def test_speaking_over_it_pauses_and_a_noise_lets_it_go_on(talk):
+    t = talk()
+    t.put("answers", [{"refused": "NOTHING_HEARD"}])
+    t.put("says", [{"id": "a", "text": "A long answer", "seconds": 3, "starts": False},
+                   {"id": "b", "text": "and its end", "seconds": 0.3, "starts": False}])
+    t.start()
+    t.state("Speaking")
+    begun = time.time()
+    t.say(0.5)
+    t.count("heard", 1)
+    t.state("Speaking")                                   # it goes on where it was
+    after = t.count("next", 2)[1][0] - begun
+    assert after > 3 + 1                                  # it was still while the person spoke
+    t.state("Listening")
+    t.d.quit()
+
+
+def test_real_words_drop_the_rest(talk):
+    t = talk()
+    t.put("answers", [{"text": "no, the other file"}])
+    t.put("says", [{"id": "a", "text": "A very long answer", "seconds": 8, "starts": True}])
+    t.start()
+    t.state("Speaking")
+    begun = time.time()
+    t.say(0.5)
+    t.count("heard", 1)
+    t.state("Listening")
+    assert time.time() - begun < 6
+    time.sleep(2)
+    assert not t.log("go")                                # what it had offered to start is off
+    t.d.quit()
+
+
+def test_a_task_starts_only_when_the_person_does_not_object(talk):
+    t = talk()
+    t.put("says", [{"id": "a", "text": "You want: notepad.", "seconds": 0.3, "starts": True}])
+    t.start()
+    (at, _, said), (went, _, go) = t.count("next", 1)[0], t.count("go", 1)[0]
+    assert said["id"] == go["id"] == "a" and went - at > 0.3 + 1.1
+    t.d.until(lambda: t.page.evaluate("innerHeight") == 72)       # out of the way
+
+    t.put("answers", [{"refused": "NOTHING_HEARD", "after": 0.5}, {"text": "wait"}])
+    t.put("says", [{"id": "b", "text": "You want: paint.", "seconds": 1, "starts": True}])
+    t.closed("Speaking")
+    t.closed("Listening")
+    t.say(0.4)                                            # a noise: the wait begins again
+    noise = t.count("heard", 1)[0][0]
+    assert t.count("go", 2)[1][0] - noise > 1.1
+
+    t.put("says", [{"id": "c", "text": "You want: chess.", "seconds": 1, "starts": True}])
+    t.closed("Speaking")
+    t.closed("Listening")
+    t.say(0.4)
+    t.count("heard", 2)
+    time.sleep(2)
+    assert [x[2]["id"] for x in t.log("go")] == ["a", "b"]
+    t.d.open()
+    t.d.quit()
+
+
+def test_a_spoken_stop_is_the_real_stop(talk):
+    t = talk(agent="send")
+    t.d.ask_open()
+    t.page.get_by_label("Needs your answer").wait_for(timeout=30_000)
+    t.put("answers", [{"text": "stop", "stop": True}])
+    t.page.get_by_role("button", name="Talk with DeskPilot").click()
+    t.state("Listening")
+    t.shot("talk-busy")
+    t.say()
+    t.page.get_by_role("heading", name="Stopped").wait_for()
+    t.d.until(lambda: t.live() == 0)                      # and the talk is over
+    t.d.until(lambda: t.log("off"))
+    t.d.quit()
+
+
+def test_what_is_missing_is_said_and_the_microphone_stays_off(talk):
+    t = talk()
+    t.put("refuse", [{"refused": "NO_VOICE_MODEL"}, {"refused": "NO_SPEECH_MODEL"}])
+    t.d.open()
+    for words in ("own voice is not set up", "Voice is not set up"):
+        t.page.get_by_role("button", name="Talk with DeskPilot").click()
+        t.page.get_by_text(words).wait_for()
+    assert t.live() == 0 and not t.page.evaluate("tracks.length")
+    t.page.evaluate("""() => {
+        navigator.mediaDevices.getUserMedia = async () => { throw new Error('x') } }""")
+    t.page.get_by_role("button", name="Talk with DeskPilot").click()
+    t.page.get_by_text("No microphone could be used").wait_for()
+    assert t.page.get_by_role("button", name="Talk with DeskPilot").is_enabled()
+    t.d.quit()
+
+
+def test_it_ends_by_itself_when_nobody_speaks(talk):
+    t = talk()
+    t.page.evaluate("""() => { const real = window.setTimeout;
+        window.setTimeout = (f, ms, ...x) => real(f, ms === 180000 ? 1500 : ms, ...x); }""")
+    t.start()
+    t.page.get_by_text("nobody spoke for 3 minutes").wait_for()
+    t.d.until(lambda: t.live() == 0)
+    t.d.quit()
+
+
+def test_a_long_piece_goes_in_parts(talk):
+    """More than one message may hold. The core gets all of it."""
+    t = talk()
+    t.start()
+    for _ in range(17):
+        t.say(0.9)
+        time.sleep(0.1)
+    assert 16.5 < t.count("heard", 1)[0][2]["seconds"] < 24
+    t.d.quit()
