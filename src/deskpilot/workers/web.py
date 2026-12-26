@@ -5,6 +5,9 @@ attaches only to a tab it opened, or one that such a tab opened. The person's ot
 attached to. It never starts or closes the browser, changes how it presents itself, or hides that
 it is automated. No error text here holds what was typed or what a page shows.
 
+A frame of another site can run in a process of its own. It is attached to only by the number that
+the <iframe> in our own tab gives for it. CAPTCHA and payment frames are never entered.
+
 The scripts below are fixed and ours. They run apart from the page's own scripts. Nothing from a
 model or a page becomes code: it is only ever passed as a value.
 """
@@ -19,7 +22,8 @@ import socket
 import struct
 import sys
 import time
-from collections.abc import Callable
+from collections.abc import Callable, Iterator
+from contextlib import contextmanager
 from pathlib import Path
 from typing import Any
 from urllib.parse import urlsplit
@@ -30,6 +34,8 @@ ALLOW_LIMIT = 60.0                  # Chrome asks the person before it lets anyo
 MAX_ELEMENTS, MAX_NAME, MAX_VALUE, MAX_BODY = 2000, 300, 1000, 700_000
 SETTLE, QUIET = 8.0, 0.15           # seconds: at most for a page to load, and between two looks
 SHOW = 0.25                         # how long the element is marked before it is used
+MAX_FRAMES, MAX_IN_FRAME = 20, 500  # frames that are read, and elements of each
+FRAMES = 4.0                        # seconds for all frames together: one that hangs stops nothing
 
 FIELDS = ("textbox", "searchbox", "combobox", "spinbutton")
 PICKERS = ("Date", "DateTime", "InputTime")                       # Chrome's names for them
@@ -57,6 +63,8 @@ CARD = re.compile(r"card[ _-]?(number|num|no\b|holder|pin)|cardnumber|name on (t
 CARD_CODE = re.compile(r"security code", re.I)
 CARD_PAGE = re.compile(r"\bcv[vc]2?\b|\bcard (ending|number|details)\b|\b(saved|credit|debit|your) cards?\b|"
                        r"\b(visa|mastercard|rupay|amex)\b", re.I)
+CARD_FRAME = re.compile(r"\bcard (number|payment|input)|\bpayment input|\bcv[vc]\b|"
+                        r"\bsecure (card|payment)|\bexpir(y|ation)", re.I)
 CAPTCHA_HOSTS = ("hcaptcha.com", "challenges.cloudflare.com", "arkoselabs.com", "funcaptcha.com",
                  "captcha-delivery.com", "geetest.com", "recaptcha.net")
 CAPTCHA_ANSWERS = ("g-recaptcha-response", "h-captcha-response", "cf-turnstile-response")
@@ -232,6 +240,7 @@ UNDER = """function(x, y) {
   }
   return false; }"""
 LABEL = "function() { return (this.labels && this.labels[0]) || null; }"
+SIZE = "function() { return [innerWidth, innerHeight]; }"
 LENGTH = "function() { return (this.value || '').length; }"
 BOXES = """function() { return this.maxLength === 1
   && document.querySelectorAll('input[maxlength="1"]').length >= 4; }"""
@@ -324,21 +333,17 @@ def frame_kind(src: str) -> str:
     return "PAYMENT" if on(host, PAYMENT_HOSTS) else ""
 
 
-def asks_for_a_card(frame: dict[str, Any]) -> bool:
-    """A frame of the same site: is there a card field in it, or in a frame inside it?"""
-    if "contentDocument" not in frame:
-        return False
-    dom = Dom(frame["contentDocument"])
-    labels = {attributes(dom.nodes[i]).get("for"): dom.text(i) for i in dom.named("LABEL")}
+def closed(src: str) -> bool:
+    """A CAPTCHA or a payment, also one that shows nothing yet. These are never entered."""
+    return frame_kind(src.replace("size=invisible", "")) != ""
 
-    def said(i: int) -> str:
-        up = i
-        while up and dom.nodes[up].get("nodeName") != "LABEL":
-            up = dom.parent.get(up, 0)
-        return labels.get(attributes(dom.nodes[i]).get("id"), "") + (dom.text(up) if up else "")
-    return any(kind_of(dom.nodes[i], said(i)) == "CARD" for i in dom.named("INPUT")) or any(
-        frame_kind(attributes(dom.nodes[i]).get("src", "")) == "PAYMENT"
-        or asks_for_a_card(dom.nodes[i]) for i in dom.named("IFRAME"))
+
+def origin(url: str, above: str) -> str:
+    """Whose content a frame shows. One without an address was written by the page around it."""
+    if url in ("about:blank", "about:srcdoc"):
+        return above
+    u = urlsplit(url)
+    return f"{u.scheme}://{u.hostname}" if u.scheme in ("http", "https") and u.hostname else ""
 
 
 class Dom:
@@ -403,9 +408,11 @@ def states(ax: dict[str, Any]) -> list[str]:
     return out + ([] if "expanded" not in p else ["expanded" if p["expanded"] else "collapsed"])
 
 
-def listed(tree: list[dict[str, Any]], dom: Dom, pressable: set[int]) -> list[dict[str, Any]]:
+def listed(tree: list[dict[str, Any]], dom: Dom, pressable: set[int], frames: Any = ()
+           ) -> list[dict[str, Any]]:
     """In the order of the page. Texts of one line are one element, so that a number in several
-    pieces can still be recognised, and hidden if it must be."""
+    pieces can still be recognised, and hidden if it must be. For each of `frames` an element
+    "Iframe" keeps the place."""
     by = {n["nodeId"]: n for n in tree}
     boxes = sum(attributes(dom.nodes[i]).get("maxlength") == "1"
                 for i in dom.named("INPUT")) >= 4
@@ -484,24 +491,27 @@ def listed(tree: list[dict[str, Any]], dom: Dom, pressable: set[int]) -> list[di
                     out.append({"id": i, "role": "Text", "name": t[:MAX_VALUE], "value": "",
                                 "state": ["clickable"] if near else [], "kind": "",
                                 "block": block})
+        elif i in frames:
+            out.append({"id": i, "role": "Iframe"})
         elif r in ("image", "img") and t and t not in covered:
             out.append({"id": i, "role": "Image", "name": t[:MAX_NAME], "value": "",
                         "state": [], "kind": ""})
         if inside:
             todo += [(by[c], covered, label or r == "LabelText")
                      for c in reversed(n.get("childIds", [])) if c in by]
-    speaks_of_cards = CARD_PAGE.search(" ".join(
-        n.get("nodeValue", "") for n in dom.nodes.values() if n.get("nodeType") == 3)) or any(
-        e["kind"] == "CARD" for e in out)
     for e in out:
         e.pop("block", None)
-        if e["kind"] == "CODE" and speaks_of_cards and CARD_CODE.search(e["name"]) \
+        if e.get("kind") == "CODE" and CARD_CODE.search(e["name"]) \
                 and "one-time-code" not in attributes(dom.nodes[e["id"]]).get("autocomplete", ""):
-            e["kind"] = "CARD"
+            e["perhaps_card"] = True
     return out
 
 
 # -- the driver ---------------------------------------------------------------------------
+
+Place = tuple[str, str, int]         # the tab or frame, its session, and an element
+Corner = tuple[float, float]
+
 
 class Web:
     def __init__(self, acting: bool):
@@ -577,14 +587,25 @@ class Web:
 
     # -- one page
 
-    def _page(self, s: str) -> tuple[str, str]:
-        f = self.browser.ask("Page.getFrameTree", s)["frameTree"]["frame"]
+    def _info(self, s: str, frame: str = "") -> dict[str, Any]:
+        """The page itself, or a frame that shares its process."""
+        todo = [self.browser.ask("Page.getFrameTree", s)["frameTree"]]
+        while todo:
+            f = todo.pop()
+            if frame in ("", f["frame"]["id"]):
+                return f["frame"]
+            todo += f.get("childFrames", [])
+        raise Said
+
+    def _page(self, s: str, frame: str = "") -> tuple[str, str]:
+        f = self._info(s, frame)
         return f["loaderId"], f["url"] + f.get("urlFragment", "")
 
     def _world(self, tab: str, s: str) -> int:
-        """Our scripts see the page, but the page's scripts cannot change what ours use."""
+        """Our scripts see the page, but the page's scripts cannot change what ours use. `tab` can
+        also be a frame."""
         b = self.browser
-        f = b.ask("Page.getFrameTree", s)["frameTree"]["frame"]
+        f = self._info(s, "" if b.sessions.get(tab) == s else tab)
         old = b.worlds.get(tab)
         if old is None or old[0] != f["loaderId"]:
             b.worlds[tab] = (f["loaderId"], b.ask(
@@ -603,20 +624,51 @@ class Web:
             raise Said
         return r["result"].get("value") if value else r["result"].get("objectId")
 
+    def _loaded(self, tab: str, s: str) -> Any:
+        return self.browser.ask("Runtime.evaluate", s, expression=LOADED, returnByValue=True,
+                                contextId=self._world(tab, s))["result"].get("value")
+
     def _settle(self, tab: str, s: str) -> None:
         b, before = self.browser, None
         limit = min(time.monotonic() + SETTLE, b.end - 2)
         same = 0
         while time.monotonic() < limit and same < 2:
             try:
-                now = b.ask("Runtime.evaluate", s, expression=LOADED, returnByValue=True,
-                            contextId=self._world(tab, s))["result"].get("value")
+                now = self._loaded(tab, s)
             except Said:                                  # it is just moving to another page
                 b.worlds.pop(tab, None)
                 now = None
             same = same + 1 if now and now == before and now.startswith("complete") else 0
             before = now
             time.sleep(QUIET)
+
+    @contextmanager
+    def _at_most(self, limit: float) -> Iterator[None]:
+        """Another site's frame may hang. That must not use up the time for the page."""
+        b, end = self.browser, self.browser.end
+        b.end = min(end, limit)
+        try:
+            yield
+        finally:
+            b.end = end
+
+    def _enter(self, s: str, owner: dict[str, Any]) -> tuple[str, str, str]:
+        """The session of a frame, which page is loaded in it, and its address."""
+        b, frame, own = self.browser, owner.get("frameId", ""), "contentDocument" in owner
+        if own:
+            loader, url = self._page(s, frame)
+        else:                                             # known before anything is attached to
+            t = b.ask("Target.getTargetInfo", targetId=frame)["targetInfo"]
+            if t["type"] != "iframe":
+                raise Said
+            loader, url = "", t["url"]
+        if not own and not closed(url) and not closed(attributes(owner).get("src", "")):
+            try:
+                s = self._attach(frame)
+            except Refused:
+                raise Said from None
+            loader, url = self._page(s)
+        return s, loader, url
 
     def _box(self, s: str, node: int) -> tuple[float, float, float, float] | None:
         try:
@@ -631,62 +683,159 @@ class Web:
     def screen(self, req: dict[str, Any]) -> dict[str, Any]:
         def read() -> dict[str, Any]:
             tab = self._newest(req["tab"])
-            for _ in range(4):
+            limit = 0.0
+            for i in range(4):
                 s = self._attach(tab)
                 self._settle(tab, s)
+                limit = limit or time.monotonic() + FRAMES
                 if (newest := self._newest(tab)) != tab:
                     tab = newest
                     continue
                 try:
                     body = self._read(tab, s)
                 except Said:                              # the page changed while it was read
-                    self.browser.worlds.pop(tab, None)
+                    self.browser.worlds.clear()
                     continue
-                if body["loader"] == self._page(s)[0]:
+                if body["loader"] == self._page(s)[0] and (self._still(limit) or i > 1):
                     return done("RESPONDED", "OK", body=body)
             return done("UNKNOWN", "PAGE_KEEPS_CHANGING")
         return self._safely(req, read, reading=True)
 
+    def _still(self, limit: float) -> bool:
+        """Have the frames loaded, and are they as they were when they were read? Some never rest,
+        such as advertisements, so this is asked only a few times."""
+        while (self.looked or self.missed) and time.monotonic() < limit:
+            if self.missed:
+                return False
+            time.sleep(QUIET)
+            try:
+                with self._at_most(limit):
+                    now = [self._loaded(f, s) for f, s, _ in self.looked]
+            except Said:                                  # it is moving to another page
+                return False
+            except TimeoutError:
+                break
+            if all(str(x).startswith("complete") for x in now):
+                return now == [x for *_, x in self.looked]
+        return True
+
     def _read(self, tab: str, s: str) -> dict[str, Any]:
-        b = self.browser
         loader, url = self._page(s)
-        dom = Dom(b.ask("DOM.getDocument", s, depth=-1, pierce=True)["root"])
-        drawn = b.ask("DOMSnapshot.captureSnapshot", s, computedStyles=[])["documents"][0]
-        shot, layout = drawn["nodes"], drawn["layout"]
-        rects = {shot["backendNodeId"][i]: [round(x) for x in r]
-                 for i, r in zip(layout["nodeIndex"], layout["bounds"], strict=True)}
-        pressable = {shot["backendNodeId"][i] for i in shot.get("isClickable", {}).get("index", [])}
-        found = listed(b.ask("Accessibility.getFullAXTree", s)["nodes"], dom, pressable)
-        for e in found[:MAX_ELEMENTS]:
-            e["rect"] = rects.get(e["id"])                # tells what stands beside a label
-            if e.pop("hide", False) or e["kind"]:
-                e["value"] = ""
-                e.pop("text", None)
-                e["length"] = self._run(tab, s, e["id"], LENGTH)
-                e["state"] += ["filled"] if e["length"] else []
-        answered = any(
-            attributes(n).get("name") in CAPTCHA_ANSWERS and self._run(tab, s, i, LENGTH)
-            for i, n in dom.nodes.items() if n.get("nodeName") in ("INPUT", "TEXTAREA"))
-        frames = []
-        for i in dom.named("IFRAME"):
-            a, box = attributes(dom.nodes[i]), self._box(s, i)
-            kind = frame_kind(a.get("src", ""))
-            if not kind and (CARD.search(a.get("title", "")) or asks_for_a_card(dom.nodes[i])):
-                kind = "PAYMENT"
-            if box is None or box[2] < 60 or box[3] < (8 if kind == "PAYMENT" else 20) \
-                    or box[0] < -2000 or box[1] < -5000 and kind == "CAPTCHA":
-                continue
-            frames.append({"host": (urlsplit(a.get("src", "")).hostname or "")[:MAX_NAME],
-                           "title": tidy(a.get("title"))[:MAX_NAME],
-                           "kind": "" if kind == "CAPTCHA" and answered else kind})
+        self.frames, self.looked, self.cut, self.missed = [], [], False, False
+        self.until, self.cards = time.monotonic() + FRAMES, False
+        root, drawn = self._drawn(s)
+        dom, found = self._document(tab, s, root, drawn, "", [origin(url, "")], (0.0, 0.0))
+        self.cards = self.cards or any(e["kind"] == "CARD" for e in found) or any(
+            f["kind"] == "PAYMENT" for f in self.frames)
+        for e in found:
+            if e.pop("perhaps_card", False) and self.cards:
+                e["kind"] = "CARD"
+                if e.get("within"):                       # known also if nobody may see the field
+                    self.frames.insert(0, {"host": (urlsplit(e["within"][-1]).hostname or "")[
+                        :MAX_NAME], "title": "", "kind": "PAYMENT"})
         title = tidy(dom.text(dom.named("TITLE")[0]) if dom.named("TITLE") else "")
         body = {"tab": tab, "url": url, "title": title[:MAX_NAME], "loader": loader,
-                "elements": found[:MAX_ELEMENTS], "frames": frames[:50],
-                "cut": len(found) > MAX_ELEMENTS}
+                "elements": found[:MAX_ELEMENTS], "frames": self.frames[:50],
+                "cut": self.cut or len(found) > MAX_ELEMENTS}
         while len(json.dumps(body)) > MAX_BODY:
             body["elements"] = body["elements"][:len(body["elements"]) * 3 // 4]
             body["cut"] = True
         return body
+
+    def _drawn(self, s: str) -> tuple[dict[str, Any], dict[str, dict[str, Any]]]:
+        """The tree of the page, and where things are, for each document in this process. The
+        page's own one is under "" too."""
+        root = self.browser.ask("DOM.getDocument", s, depth=-1, pierce=True)["root"]
+        shot = self.browser.ask("DOMSnapshot.captureSnapshot", s, computedStyles=[])
+        return root, {"": shot["documents"][0],
+                      **{shot["strings"][d["frameId"]]: d for d in shot["documents"]}}
+
+    def _document(self, frame: str, s: str, root: dict[str, Any], drawn: dict[str, Any], way: str,
+                  within: list[str], corner: Corner) -> tuple[Dom, list[dict[str, Any]]]:
+        """The page, or one frame. `way` leads through the frames to it: for each one the number of
+        its <iframe>, its own number and what is loaded in it."""
+        b, dom, own = self.browser, Dom(root), self.browser.sessions.get(frame) == s
+        here = drawn["" if own else frame]
+        shot, layout = here["nodes"], here["layout"]
+        dx, dy = (corner[0] - here.get("scrollOffsetX", 0), corner[1] - here.get(
+            "scrollOffsetY", 0)) if way else (0, 0)
+        rects = {shot["backendNodeId"][i]: [round(x + dx), round(y + dy), round(w), round(h)]
+                 for i, (x, y, w, h) in zip(layout["nodeIndex"], layout["bounds"], strict=True)}
+        pressable = {shot["backendNodeId"][i] for i in shot.get("isClickable", {}).get("index", [])}
+        owners = dom.named("IFRAME")
+        self.cards = self.cards or bool(CARD_PAGE.search(" ".join(
+            n.get("nodeValue", "") for n in dom.nodes.values() if n.get("nodeType") == 3)))
+        found = listed(b.ask("Accessibility.getFullAXTree", s, **({} if own else {
+            "frameId": frame}))["nodes"], dom, pressable, owners)
+        self.cut, found = self.cut or len(found) > MAX_ELEMENTS, found[:MAX_ELEMENTS]
+        for e in found:
+            if e["role"] == "Iframe":
+                continue
+            e["rect"] = rects.get(e["id"])                # tells what stands beside a label
+            if e.pop("hide", False) or e["kind"]:
+                e["value"] = ""
+                e.pop("text", None)
+                e["length"] = self._run(frame, s, e["id"], LENGTH)
+                e["state"] += ["filled"] if e["length"] else []
+        answered = any(
+            attributes(n).get("name") in CAPTCHA_ANSWERS and self._run(frame, s, i, LENGTH)
+            for i, n in dom.nodes.items() if n.get("nodeName") in ("INPUT", "TEXTAREA"))
+        placed, parts = {e["id"] for e in found if e["role"] == "Iframe"}, {}
+        for i in owners:
+            a, box = attributes(dom.nodes[i]), self._box(s, i)
+            if box is None or box[2] < 60 or box[3] < 8 or box[0] < -2000 or box[1] < -5000 \
+                    and frame_kind(a.get("src", "")) == "CAPTCHA":
+                continue
+            f = {"host": (urlsplit(a.get("src", "")).hostname or "")[:MAX_NAME],
+                 "title": tidy(a.get("title"))[:MAX_NAME], "kind": frame_kind(a.get("src", ""))}
+            self.frames.append(f)
+            if i in placed:                               # not one that is hidden from people
+                parts[i] = self._frame(s, dom.nodes[i], drawn, way, within,
+                                       tuple((rects.get(i) or [0, 0])[:2]), f)
+            if f["kind"] == "CAPTCHA" and answered:
+                f["kind"] = ""
+            if not f["kind"] and CARD_FRAME.search(f["title"]):
+                f["kind"] = "PAYMENT"
+        if way:
+            for e in found:
+                if e["role"] != "Iframe":
+                    e |= {"id": f"{way}{e['id']}", "within": within[1:]}
+        return dom, [x for e in found
+                     for x in (parts.get(e["id"], []) if e["role"] == "Iframe" else [e])]
+
+    def _frame(self, s: str, owner: dict[str, Any], drawn: dict[str, Any], way: str,
+               within: list[str], corner: Corner, f: dict[str, Any]) -> list[dict[str, Any]]:
+        """What a frame shows. If it cannot be read, the list says that something is missing."""
+        if closed(attributes(owner).get("src", "")):
+            return []
+        try:
+            with self._at_most(self.until):
+                inner, loader, url = self._enter(s, owner)
+                site, frame = origin(url, within[-1]), owner["frameId"]
+                f["host"] = (urlsplit(site).hostname or f["host"])[:MAX_NAME]
+                f["kind"] = frame_kind(url)
+                if closed(url):
+                    return []
+                if not site or len(self.looked) >= MAX_FRAMES:
+                    self.cut = True
+                    return []
+                self.looked.append((frame, inner, self._loaded(frame, inner)))
+                root = owner.get("contentDocument")
+                if inner != s:
+                    root, drawn = self._drawn(inner)
+                _, found = self._document(
+                    frame, inner, root, drawn, f"{way}{owner['backendNodeId']}:{frame}:{loader}/",
+                    [*within, site], corner)
+                if origin(root["documentURL"], within[-1]) != site \
+                        or self._enter(s, owner) != (inner, loader, url):
+                    raise Said                            # nothing may pass for another site's text
+        except (Said, KeyError, TimeoutError) as why:
+            self.cut, self.missed = True, self.missed or not isinstance(why, TimeoutError)
+            return []
+        if any(e["kind"] == "CARD" for e in found):       # known also if nobody may see the rest
+            f["kind"] = "PAYMENT"
+        self.cut = self.cut or len(found) > MAX_IN_FRAME
+        return found[:MAX_IN_FRAME]
 
     # -- acting
 
@@ -713,15 +862,34 @@ class Web:
             raise Refused("STOPPED")
         self.sent = True
 
-    def _element(self, req: dict[str, Any]) -> tuple[str, dict[str, Any], str]:
-        """The session, the element, and which kind of field it is, if it is still the same."""
-        b, tab = self.browser, req["tab"]
-        s = self._attach(tab)
+    def _way(self, req: dict[str, Any]) -> list[Place]:
+        """From the page through its frames to the element. All must still be what they were."""
+        *frames, node = str(req["node"]).split("/")
+        frame, s, way = req["tab"], self._attach(req["tab"]), []
         if self._page(s)[0] != req["loader"]:
             raise Refused("PAGE_CHANGED")
+        for step in frames:
+            i, inner, loader = step.split(":")
+            way.append((frame, s, int(i)))
+            owner = self.browser.ask("DOM.describeNode", s, backendNodeId=int(i))["node"]
+            if owner["nodeName"] != "IFRAME" or owner.get("frameId") != inner:
+                raise Refused("ELEMENT_IS_GONE")
+            s, now, url = self._enter(s, owner)
+            if closed(url) or closed(attributes(owner).get("src", "")):
+                raise Refused("NOT_IN_THIS_FRAME")
+            if now != loader:
+                raise Refused("PAGE_CHANGED")
+            frame = inner
+        return [*way, (frame, s, int(node))]
+
+    def _element(self, req: dict[str, Any]) -> tuple[list[Place], dict[str, Any], str]:
+        """The way to the element, the element, and which kind of field it is, if it is still the
+        same."""
+        b, way = self.browser, self._way(req)
+        tab, s, i = way[-1]
         try:
-            node = b.ask("DOM.describeNode", s, backendNodeId=req["node"])["node"]
-            ax = b.ask("Accessibility.getPartialAXTree", s, backendNodeId=req["node"],
+            node = b.ask("DOM.describeNode", s, backendNodeId=i)["node"]
+            ax = b.ask("Accessibility.getPartialAXTree", s, backendNodeId=i,
                        fetchRelatives=False)["nodes"][0]
         except (Said, IndexError):
             raise Refused("ELEMENT_IS_GONE") from None
@@ -735,22 +903,48 @@ class Web:
             raise Refused("ELEMENT_IS_GONE")
         if "disabled" in states(ax):
             raise Refused("ELEMENT_IS_DISABLED")
-        boxes = node["nodeName"] == "INPUT" and self._run(tab, s, req["node"], BOXES)
-        return s, node, kind_of(node, name, boxes)
+        boxes = node["nodeName"] == "INPUT" and self._run(tab, s, i, BOXES)
+        return way, node, kind_of(node, name, boxes)
 
-    def _point(self, tab: str, s: str, node: int) -> tuple[float, float]:
+    def _corners(self, way: list[Place]) -> tuple[list[Corner], tuple[float, float, float, float],
+                                                  Corner]:
+        """Where each document begins in the tab, which part of the last one shows, and where the
+        browser counts from for the element: the outermost frame of its process."""
+        b, start = self.browser, (0.0, 0.0)
+        view = b.ask("Page.getLayoutMetrics", way[0][1])["cssLayoutViewport"]
+        x0, y0, x1, y1 = 0.0, 0.0, view["clientWidth"], view["clientHeight"]
+        corners = [start]
+        for (_, s, node), inside in zip(way, way[1:], strict=False):
+            q = b.ask("DOM.getBoxModel", s, backendNodeId=node)["model"]["content"]
+            x, y, w, h = q[0] + start[0], q[1] + start[1], q[4] - q[0], q[5] - q[1]
+            size = self._run(*inside, SIZE)
+            if (q[0], q[1], q[2], q[5]) != (q[6], q[3], q[4], q[7]) or abs(size[0] - w) > 1.5 \
+                    or abs(size[1] - h) > 1.5:            # turned, or drawn larger or smaller
+                raise Refused("PLACE_NOT_CERTAIN")
+            corners.append((x, y))
+            start = start if inside[1] == s else (x, y)
+            x0, y0, x1, y1 = max(x0, x), max(y0, y), min(x1, x + w), min(y1, y + h)
+        return corners, (x0, y0, x1, y1), start
+
+    def _hit(self, way: list[Place], corners: list[Corner], x: float, y: float) -> bool:
+        """Would a click there reach the element? Each document around it is asked too."""
+        return all(self._run(*p, UNDER, x - a, y - b) for p, (a, b) in zip(way, corners,
+                                                                           strict=True))
+
+    def _point(self, way: list[Place]) -> tuple[float, float, list[Corner]]:
         b = self.browser
-        try:
-            b.ask("DOM.scrollIntoViewIfNeeded", s, backendNodeId=node)
-        except Said:
-            pass                                          # hidden by the page; its label may show
+        for _, s, node in way:
+            try:
+                b.ask("DOM.scrollIntoViewIfNeeded", s, backendNodeId=node)
+            except Said:
+                pass                                      # hidden by the page; its label may show
+        tab, s, node = way[-1]
         quads: list[list[float]] = []
         try:
             quads = b.ask("DOM.getContentQuads", s, backendNodeId=node)["quads"]
         except Said:
             pass
-        view = b.ask("Page.getLayoutMetrics", s)["cssLayoutViewport"]
-        w, h = view["clientWidth"], view["clientHeight"]
+        corners, (left, top, right, bottom), (dx, dy) = self._corners(way)
         for own in (True, False):
             if not own:                                   # a hidden box behind a drawn label
                 label = self._run(tab, s, node, LABEL, value=False)
@@ -761,13 +955,13 @@ class Web:
                 except Said:
                     break
             for q in quads:
-                x0, x1 = max(min(q[::2]), 0), min(max(q[::2]), w)
-                y0, y1 = max(min(q[1::2]), 0), min(max(q[1::2]), h)
+                x0, x1 = max(min(q[::2]) + dx, left), min(max(q[::2]) + dx, right)
+                y0, y1 = max(min(q[1::2]) + dy, top), min(max(q[1::2]) + dy, bottom)
                 if x1 - x0 < 2 or y1 - y0 < 2:
                     continue
                 x, y = (x0 + x1) / 2, (y0 + y1) / 2
-                if self._run(tab, s, node, UNDER, x, y):
-                    return x, y
+                if self._hit(way, corners, x, y):
+                    return x, y, corners
         raise Refused("COVERED")
 
     def _show(self, s: str, node: int) -> None:
@@ -784,22 +978,27 @@ class Web:
         except Said:
             pass
 
-    def _press(self, req: dict[str, Any], s: str, may_send: Callable[[], bool]) -> None:
-        b, node = self.browser, req["node"]
-        self._point(req["tab"], s, node)
-        self._show(s, node)
-        x, y = self._point(req["tab"], s, node)
-        if self._page(s)[0] != req["loader"]:
+    def _press(self, req: dict[str, Any], way: list[Place], may_send: Callable[[], bool]) -> None:
+        b, s = self.browser, way[0][1]                    # the mouse belongs to the whole tab
+        self._point(way)
+        self._show(*way[-1][1:])
+        x, y, corners = self._point(way)
+        if self._page(s)[0] != req["loader"] or len(way) > 1 and self._way(req) != way:
             raise Refused("PAGE_CHANGED")
         mouse = lambda kind, **kw: b.ask("Input.dispatchMouseEvent", s, type=kind, x=x, y=y, **kw)
         if not may_send():
             raise Refused("STOPPED")
         mouse("mouseMoved")
-        if not self._run(req["tab"], s, node, UNDER, x, y):       # a menu can open under the mouse
+        if len(way) > 1 and self._corners(way)[0] != corners \
+                or not self._hit(way, corners, x, y):     # a menu can open under the mouse
             raise Refused("COVERED")
         self._go(may_send)
         mouse("mousePressed", button="left", buttons=1, clickCount=1)
         mouse("mouseReleased", button="left", buttons=0, clickCount=1)
+
+    def _held(self, around: list[Place]) -> bool:
+        """Is the keyboard still inside these frames?"""
+        return all(self._run(*p, FOCUSED) for p in around)
 
     def _letter(self, s: str, c: str) -> None:
         b = self.browser
@@ -832,73 +1031,73 @@ class Web:
 
     def click(self, req: dict[str, Any], may_send: Callable[[], bool]) -> dict[str, Any]:
         def work() -> dict[str, Any]:
-            s, _, _ = self._element(req)
-            self._press(req, s, may_send)
+            way, _, _ = self._element(req)
+            self._press(req, way, may_send)
             return done("RESPONDED", "OK", body={"sent": True})
         return self._safely(req, work)
 
     def type(self, req: dict[str, Any], may_send: Callable[[], bool]) -> dict[str, Any]:
         def work() -> dict[str, Any]:
-            s, node, kind = self._element(req)
+            way, node, kind = self._element(req)
             if kind:
                 raise Refused(f"{kind}_FIELD")
             if req["role"] not in (*FIELDS, *PICKERS) or node["nodeName"] == "SELECT":
                 raise Refused("NOT_A_FIELD")
-            tab, a, text = req["tab"], attributes(node), req["text"]
+            (*around, me), a, text = way, attributes(node), req["text"]
             if "readonly" in a:
                 raise Refused("NOT_A_FIELD")
             if a.get("type", "").lower() in SET_BY_VALUE:
-                self._show(s, req["node"])
+                self._show(*me[1:])
                 self._go(may_send)
-                if not self._run(tab, s, req["node"], SET_VALUE, text):
+                if not self._run(*me, SET_VALUE, text):
                     self.sent = False
                     raise Refused("WRONG_FORMAT")
                 return done("RESPONDED", "OK", body={"sent": True})
             if node["nodeName"] == "INPUT":
                 text = " ".join(text.splitlines())
-            self._press(req, s, may_send)
-            if not self._run(tab, s, req["node"], READY, bool(req.get("replace"))):
+            self._press(req, way, may_send)
+            if not self._run(*me, READY, bool(req.get("replace"))):
                 raise Refused("FOCUS_LOST")
             for c in text:
                 if not may_send():
                     raise Refused("STOPPED")
-                if not self._run(tab, s, req["node"], FOCUSED):
+                if not self._run(*me, FOCUSED) or not self._held(around):
                     raise Refused("FOCUS_LOST")
-                self._letter(s, c)
+                self._letter(me[1], c)
             return done("RESPONDED", "OK", body={"sent": True})
         return self._safely(req, work)
 
     def choose(self, req: dict[str, Any], may_send: Callable[[], bool]) -> dict[str, Any]:
         def work() -> dict[str, Any]:
-            s, node, _ = self._element(req)
+            way, node, _ = self._element(req)
             if node["nodeName"] != "SELECT":
                 raise Refused("NOT_A_FIELD")
-            at = self._run(req["tab"], s, req["node"], FIND_OPTION, tidy(req["option"]))
+            at = self._run(*way[-1], FIND_OPTION, tidy(req["option"]))
             if at is None or at < 0:
                 raise Refused("NO_SUCH_OPTION")
-            self._point(req["tab"], s, req["node"])
-            self._show(s, req["node"])
+            self._point(way)
+            self._show(*way[-1][1:])
             self._go(may_send)
-            self._run(req["tab"], s, req["node"], CHOOSE, at)
+            self._run(*way[-1], CHOOSE, at)
             return done("RESPONDED", "OK", body={"sent": True})
         return self._safely(req, work)
 
     def code(self, req: dict[str, Any], may_send: Callable[[], bool]) -> dict[str, Any]:
         """The person's sign-in code. Each letter goes only into a code field."""
         def work() -> dict[str, Any]:
-            s, _, kind = self._element(req)
+            way, _, kind = self._element(req)
             if kind != "CODE":
                 raise Refused("NOT_A_FIELD")
-            tab = req["tab"]
-            self._press(req, s, may_send)
-            if not self._run(tab, s, req["node"], READY, True):
+            *around, me = way
+            self._press(req, way, may_send)
+            if not self._run(*me, READY, True):
                 raise Refused("FOCUS_LOST")
             for i, c in enumerate(req["code"]):
                 if not may_send():
                     raise Refused("STOPPED")
-                if not self._run(tab, s, req["node"], CODE_PLACE, i):
+                if not self._run(*me, CODE_PLACE, i) or not self._held(around):
                     raise Refused("FOCUS_LOST")
-                self._letter(s, c)
+                self._letter(me[1], c)
             return done("RESPONDED", "OK", body={"sent": True})
         return self._safely(req, work)
 

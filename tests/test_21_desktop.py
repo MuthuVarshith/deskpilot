@@ -288,6 +288,127 @@ def test_the_model_is_reminded_of_the_check(env):
     assert on(env, body, FakeDesktop()) == ["COMPLETE", 1]
 
 
+def planned(do, core, script, before_ask=lambda messages: None):
+    """The real planner with a model that says what `script` says. Returns it and its result."""
+    from deskpilot.agent_host.planner import Planner
+    script, asked = iter(script), []
+
+    class Port:
+        propose = staticmethod(lambda raw: core.propose(raw).as_dict())
+        wait = staticmethod(lambda r: r)
+        history = staticmethod(list)
+
+    def ask(messages):
+        asked.append(messages)
+        before_ask(messages)
+        name, args = next(script)
+        return {"action": {"action": name, "arguments": args, "reason": "", "expected_effect": {}}}
+    p = Planner(Port, do.task, core.context(do.task), ask,
+                lambda gave_up: core.complete(do.task, gave_up))
+    return p.run(), p.why, asked
+
+
+OPEN = ("desktop.open", {"app": "calculator"})
+SUM = ("desktop.press", {"app": "calculator", "screen": 1, "keys": ["1", "2"]})
+CHECK = ("desktop.check", {"app": "calculator", "shows": ["3"], "finish": True})
+
+
+def test_a_proven_check_can_end_the_task_without_another_question_to_the_model(env):
+    def body(do, core):
+        outcome, why, asked = planned(do, core, [OPEN, SUM, CHECK])
+        return outcome, why, len(asked)
+    assert on(env, body, FakeDesktop()) == ["COMPLETE", "FINISH", 3]
+
+
+@pytest.mark.parametrize("end", ["finish", "give_up"])
+def test_a_check_that_is_not_proven_never_ends_the_task(env, end):
+    wrong = ("desktop.check", {**CHECK[1], "shows": ["4"]})
+
+    def body(do, core):
+        outcome, why, asked = planned(do, core, [OPEN, SUM, wrong, *[("finish", {})] * 2, (end, {})])
+        return outcome, len(asked), "NOT_SHOWN" in asked[3][-1]["text"]
+    assert on(env, body, FakeDesktop()) == ["PARTIAL", 6, True]
+
+
+def test_the_model_must_look_first_when_the_check_shows_something_new(env):
+    fake = FakeDesktop()
+
+    def body(do, core):
+        def later(messages):
+            if len(messages) == 6:                 # it has seen the sum, and now it checks
+                fake.extra = [("Text", "An error came up", "", [])]
+        outcome, why, asked = planned(do, core, [OPEN, SUM, CHECK, ("finish", {})], later)
+        return outcome, len(asked), "An error came up" in asked[3][-1]["text"]
+    assert on(env, body, fake) == ["COMPLETE", 4, True]
+
+
+def test_only_a_check_can_end_the_task(env):
+    def body(do, core):
+        press = ("desktop.press", {**SUM[1], "finish": True})
+        outcome, why, asked = planned(do, core, [OPEN, press, ("give_up", {})])
+        return outcome, len(asked), '"DENIED"' in asked[2][-1]["text"]
+    assert on(env, body, FakeDesktop()) == ["PARTIAL", 3, True]
+
+
+def test_an_old_screen_is_sent_without_what_the_next_one_repeats(env):
+    import json
+    fake = FakeDesktop(extra=[("Button", f"Key {i}", "", []) for i in range(30)])
+
+    def body(do, core):
+        _, _, asked = planned(do, core, [OPEN, SUM, CHECK, ("finish", {})])
+        return [[json.loads(m["text"])["observation"] for m in ms if m["role"] == "tool"]
+                for ms in asked]
+    seen = on(env, body, fake)
+    assert len(seen[1][0]["elements"]) == 33 and "left_out" not in seen[1][0]       # the newest
+    old, new = seen[2]
+    assert old["elements"] == [{"n": 1, "role": "Text", "name": "Result", "value": "0"}]
+    assert old["left_out"].startswith("32 ") and len(new["elements"]) == 33
+
+
+def test_two_equal_elements_are_not_taken_for_one():
+    from deskpilot.agent_host.planner import without_same
+    row = lambda n: {"n": n, "role": "ListItem", "name": "Tea"}  # noqa: E731
+    left = without_same({"screen": 1, "elements": [row(1), row(2)]}, {"elements": [row(7)]})
+    assert left["elements"] == [row(2)] and left["left_out"].startswith("1 ")
+
+
+def reads(fake, do, tool, **args):
+    calls, real = [], fake.call
+    fake.call = lambda kind, req: (calls.append([kind, req["driver"]]), real(kind, req))[1]
+    r = do(tool, **args)
+    fake.call = real
+    return r, [k for k, d in calls if d == "desktop_screen"]
+
+
+def test_a_look_is_still_read_twice_by_two_processes_but_not_a_third_time(env):
+    fake = FakeDesktop()
+
+    def body(do, core):
+        do("open", app="calculator")
+        press, a = reads(fake, do, "press", app="calculator", keys=["1", "2"])
+        look, b = reads(fake, do, "look", app="calculator")
+        check, c = reads(fake, do, "check", app="calculator", shows=["3"])
+        failed, d = reads(fake, do, "check", app="calculator", shows=["4"])
+        assert [press.state, look.state, check.state, failed.state] == [*["VERIFIED"] * 3, "FAILED"]
+        assert look.observation["elements"] == check.observation["elements"]
+        assert check.observation["screen"] == 4 and failed.observation["screen"] == 5
+        return a, b, c, d[-1]
+    twice = ["act-desktop", "read-desktop"]
+    # An action: just before it, the proof after it, and once more for the agent.
+    assert on(env, body, fake) == [["read-desktop"] * 3, twice, twice, "read-desktop"]
+
+
+def test_a_window_that_was_still_moving_is_read_again_for_the_agent(env):
+    fake = FakeDesktop()
+
+    def body(do, core):
+        do("open", app="calculator")
+        real = fake.call
+        fake.call = lambda kind, req: {**real(kind, req), "detail_code": "MOVING"}
+        return len(reads(fake, do, "look", app="calculator")[1])
+    assert on(env, body, fake) == 3
+
+
 # -- secrets that only their place gives away ------------------------------------------------
 
 def at(x, y, role, name, value="", w=60):

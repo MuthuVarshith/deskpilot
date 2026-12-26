@@ -59,7 +59,7 @@ Quick tests run on every change. The slow Windows runs are for larger steps (put
 
 Varshith Muthu approved the first whole version on 26 December 2026 and chose websites as the next round. Order of the rounds; from the second on it is a proposal:
 
-1. Booking on websites. The first version works on an invented bus site (PROGRESS.md). Now: the test through everything with a booking and a planned task in it, then one real site whose terms allow it, up to the payment, with a real model. Parts of a page inside a frame of another site are not read yet.
+1. Booking on websites. The first version works on an invented bus site (PROGRESS.md). Now: the test through everything with a booking and a planned task in it, then one real site whose terms allow it, up to the payment, with a real model. Parts of a page inside a frame, also of another site, are read and used since 26 December 2026 (SECURITY_MODEL.md, section 10); on real sites this is NOT TESTED.
 2. Use on a normal laptop by a person, with their own voice. Everything so far ran on test machines.
 3. More applications, the new Notepad with tabs, and several screens.
 4. The score over all tasks five times each, with time for each task beside it.

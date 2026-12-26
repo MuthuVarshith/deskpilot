@@ -9,6 +9,7 @@ from pathlib import Path
 from testlab.server import LINUX
 
 WINDOWS = sys.platform == "win32"
+OTHER = "seats.test"
 
 
 def program() -> str | None:
@@ -30,8 +31,9 @@ class Chrome:
             [program(), "--headless=new", "--remote-debugging-port=0", "--no-first-run",
              f"--user-data-dir={folder}", "--window-size=1200,900",
              # No real site, ever. With a proxy the proxy would look the names up, so none is used.
-             f"--host-resolver-rules=MAP * ~NOTFOUND{reachable}", "--no-proxy-server",
-             *([f"--log-net-log={log}"] if log else []),
+             # The second name leads to the same test server, so its frames are of another site.
+             f"--host-resolver-rules=MAP {OTHER} 127.0.0.1 , MAP * ~NOTFOUND{reachable}",
+             "--no-proxy-server", *([f"--log-net-log={log}"] if log else []),
              "--disable-component-update", "--disable-background-networking",
              *(["--no-sandbox"] if not WINDOWS and os.geteuid() == 0 else []), page],
             stdout=subprocess.DEVNULL, stderr=subprocess.DEVNULL, **LINUX)

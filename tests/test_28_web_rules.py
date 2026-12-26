@@ -284,13 +284,6 @@ def test_a_page_without_protection_is_not_shown_and_gets_no_code(env):
     assert state != "VERIFIED" and said and not shown and not fake.typed_codes
 
 
-def test_the_agent_hears_about_a_part_that_is_not_read(env):
-    fake = FakeWeb()
-    fake.frames = [{"kind": "", "host": "seats.example", "title": "Seat map"}]
-    seen = on(env, fake, lambda t, core: t("look")["observation"])[0]
-    assert seen["parts_that_cannot_be_read"] == ["Seat map"]
-
-
 def test_a_typed_captcha_answer_counts_as_solved():
     def left(*es):
         return web.unsolved({"elements": list(es), "frames": []})
@@ -693,3 +686,19 @@ def test_unknown_settings_are_refused(env):
             web.register(core.registry, {"steal": True})
         return True
     assert env().run(body)
+
+
+def test_a_page_is_not_read_a_third_time_after_a_look_or_a_check(env):
+    fake = FakeWeb()
+
+    def body(t, core):
+        def reads(tool, **kw):
+            fake.calls.clear()
+            r = t(tool, **kw)
+            assert r["state"] == "VERIFIED" and r["observation"]["elements"], r
+            return [k for k, q in fake.calls if q["driver"] == "web_screen"]
+        return [reads("type", element=t.n("From"), text="Pune"), reads("look"),
+                reads("check", shows=["Pune"])]
+    r, _ = on(env, fake, body)
+    # Typing: just before it, the proof after it, and once more, because lists can appear late.
+    assert r == [["read-web"] * 3, *[["act-web", "read-web"]] * 2]

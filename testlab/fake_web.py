@@ -53,7 +53,7 @@ class FakeWeb:
             "card": [el("textbox", "Card number", "4111111111111111", "CARD"),
                      el("button", "Next"), el("link", "Help")],
         }[self.page]
-        return [{**e, "id": self.loader * 100 + i} for i, e in enumerate([*body, *self.extra])]
+        return [{"id": self.loader * 100 + i, **e} for i, e in enumerate([*body, *self.extra])]
 
     def call(self, kind, req):
         self.calls.append((kind, dict(req)))

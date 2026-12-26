@@ -372,6 +372,8 @@ def test_the_persons_other_tabs_are_left_alone(site, chrome):
     theirs = say("Target.createTarget", url="data:text/html,<title>waiting</title>")["targetId"]
     mine = say("Target.attachToTarget", targetId=theirs, flatten=True)["sessionId"]
     say("Page.enable", mine)
+    while say("Runtime.evaluate", mine, expression="document.title")["result"]["value"] != "waiting":
+        pass                                              # their page is still loading
     say("Runtime.evaluate", mine, wait="Page.javascriptDialogOpening",
         expression="document.title = confirm('Mine?') ? 'answered yes' : 'answered no'")
     s = site()

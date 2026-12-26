@@ -61,6 +61,8 @@ Mouse and keyboard: the desktop tools work in real applications on the user's sc
 - When the work is done, use desktop.check with a text that is visible now and proves the result,
   such as the number a calculator shows. It must not have been there at the start. Without this
   check, as the last desktop action, the task does not count as complete.
+- If nothing is left to do after that check, add "finish": true to its arguments. When the check is
+  proven, the task then ends without another answer from you.
 - Save only when the user asks for it, or when you changed a file that already existed, and save
   before the check. Otherwise do not save, and give the check "unsaved_is_fine": true. That is
   also the answer to CHANGES_ARE_NOT_SAVED when nobody asked you to save.
@@ -90,6 +92,8 @@ Websites: the web tools work in the user's own browser, in one tab of its own.
   task, not a failure.
 - If a page is on another site, use web.accept_site or web.back.
 - web.check must be the last web action, with texts that are on the page now and prove the result.
+  If nothing is left to do after it, add "finish": true to its arguments. When the check is proven,
+  the task then ends without another answer from you.
 - Use only details from the user's request. If one is missing, such as a name or a date, use
   "give_up" and say which.
 """
@@ -103,6 +107,34 @@ PLAN = """Do not do anything yet. First show me your plan. Answer once with
 {"action": "plan", "arguments": {"steps": ["...", "..."]}, "reason": "", "expected_effect": {}}
 with 1 to 8 short steps in plain words, in the language of my request. No tool names, no code."""
 CHECK_FIRST = "Not finished yet. Use GROUP.check first, as the last GROUP action."
+
+
+def screen_of(said: str, result: dict[str, Any]) -> tuple[str, dict[str, Any]] | None:
+    """The window or page in a result, and whose it is."""
+    seen = result.get("observation")
+    if said.startswith(('{"action": "desktop.', '{"action": "web.')) and isinstance(seen, dict) \
+            and isinstance(seen.get("elements"), list):
+        return seen.get("app", "web"), seen
+    return None
+
+
+def contents(screen: dict[str, Any]) -> list[str]:
+    """Its elements without their numbers, which change with every reading."""
+    return [json.dumps({k: v for k, v in e.items() if k != "n"}, sort_keys=True)
+            for e in screen["elements"]]
+
+
+def without_same(old: dict[str, Any], newer: dict[str, Any]) -> dict[str, Any]:
+    """An old screen without what the next one of the same window shows too. Nothing is lost."""
+    there, kept = Counter(contents(newer)), []
+    for e, text in zip(old["elements"], contents(old), strict=True):
+        if there[text]:
+            there[text] -= 1
+        else:
+            kept.append(e)
+    n = len(old["elements"]) - len(kept)
+    return {**old, "elements": kept, "left_out": f"{n} elements that the next screen shows too"} \
+        if n else old
 
 
 class Planner:
@@ -134,8 +166,15 @@ class Planner:
         self.why = ""                              # why it ended, for the user and the report
 
     def messages(self) -> list[dict[str, str]]:
-        out = list(self.start)
-        for i, (said, result) in enumerate(self.steps):
+        out, shown, newer = list(self.start), [], {}
+        for said, result in reversed(self.steps):
+            if screen := screen_of(said, result):
+                whose, seen = screen
+                if whose in newer:
+                    result = {**result, "observation": without_same(seen, newer[whose])}
+                newer[whose] = seen
+            shown.insert(0, (said, result))
+        for i, (said, result) in enumerate(shown):
             text = json.dumps(result, ensure_ascii=False)
             limit = MAX_RESULT if i >= len(self.steps) - KEEP_WHOLE else 1500
             if len(text) > limit:
@@ -168,6 +207,8 @@ class Planner:
             if a["action"] in ("finish", "give_up"):
                 self.why = a["action"].upper()
                 return self.finish(a["action"] == "give_up")
+            last = a["action"] in ("desktop.check", "web.check") \
+                and a["arguments"].pop("finish", None) is True
             result = self.act(a)
             if result["state"] == "REFUSED" and result["detail"] in ("STOPPED", "LIMIT",
                                                                      "NO_RUNNING_TASK"):
@@ -175,6 +216,10 @@ class Planner:
                 return self.finish(True)
             said = json.dumps(a, ensure_ascii=False)
             self.steps.append((said, result))
+            if last and result["state"] == "VERIFIED" and self.nothing_new() \
+                    and not self.unchecked():
+                self.why = "FINISH"
+                return self.finish(False)
             if result["state"] not in ("VERIFIED", "UNCERTAIN"):
                 same = json.dumps([a["action"], a["arguments"]], sort_keys=True)
                 self.failed[same] += 1
@@ -220,6 +265,16 @@ class Planner:
                     and done[-1] != (f"{group}.check", "VERIFIED"):
                 return group
         return ""
+
+    def nothing_new(self) -> bool:
+        """Does the newest screen show only what the model has seen already? Otherwise it must
+        look at it before the task may end."""
+        def look(s: dict[str, Any]) -> tuple:
+            return {k: v for k, v in s.items() if k not in ("screen", "elements")}, contents(s)
+        whose, now = screen_of(*self.steps[-1]) or ("", None)
+        before = next((s[1] for x in reversed(self.steps[:-1])
+                       if (s := screen_of(*x)) and s[0] == whose), None)
+        return now is not None and before is not None and look(before) == look(now)
 
     def act(self, a: dict[str, Any]) -> dict[str, Any]:
         t = self.tools.get(a["action"])
