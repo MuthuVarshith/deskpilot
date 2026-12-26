@@ -1,0 +1,11 @@
+{"part": "Telugu speech becomes text, and starts nothing", "result": "PASSED", "detail": {"heard": "notecad తెరిచి నమస్కారం అని రాయ్", "tasks_started": 0}, "seconds": 8.1}
+{"part": "The plan is shown, and nothing starts before the yes", "result": "PASSED", "detail": {"plan": ["Notepad తెరిచండి", "నమస్కారం అని రాయండి", "నమస్కారం రాయబడిందేనా సరిచూసుకోండి"], "notepad_open_before_yes": 0}, "seconds": 10.0}
+{"part": "The model does the task with mouse and keyboard", "result": "PASSED", "detail": {"files_nobody_asked_for": [], "deskpilot_says": "COMPLETE", "in_notepad": ["నమస్కారం"], "model_calls": 5, "steps": [["desktop.open", "VERIFIED"], ["desktop.type", "VERIFIED"], ["desktop.check", "VERIFIED"]], "not_done_because": []}, "seconds": 13.6}
+{"part": "The run was recorded", "result": "PASSED", "detail": {"film": "DeskPilot 2026-12-26 22.23.21.gif", "kb": 19}, "seconds": 0.1}
+{"part": "The same task, typed again, repeats without a model", "result": "PASSED", "detail": {"deskpilot_says": "COMPLETE", "in_notepad": ["నమస్కారం"], "model_calls": 0}, "seconds": 3.3}
+{"part": "An outside tool, asked about first", "result": "PASSED", "detail": {"deskpilot_says": "UNCERTAIN", "in_the_notes": "buy tea\n"}, "seconds": 20.1}
+{"part": "A booking on an invented site, up to the payment", "result": "PASSED", "detail": {"deskpilot_says": "COMPLETE", "passenger": [{"name": "Asha Rao", "age": "34", "contact": "5550100", "gender": "F"}], "trip": [["b2", "Hyderabad", "Bengaluru", "2027-01-15"]], "paid": 0, "code_kept_in": [], "model_calls": 23, "steps_saved": [[1, 18]]}, "seconds": 97.7}
+{"part": "The same booking again, from its saved steps", "result": "FAILED", "detail": "TimeoutError: Locator.check: Timeout 30000ms exceeded.\nCall log:\n  - waiting for get_by_label(\"I'm not a robot\")\n", "seconds": 53.0}
+{"part": "A planned task starts at its time", "result": "PASSED", "detail": {"deskpilot_says": "UNCERTAIN", "in_the_notes": "buy tea\non time\n", "seconds_after_its_time": 4}, "seconds": 54.2}
+{"part": "Quit", "result": "PASSED", "detail": {}, "seconds": 0.2}
+{"part": "Everything has ended", "result": "PASSED", "detail": {"exit": 0}, "seconds": 0.0}

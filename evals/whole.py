@@ -90,7 +90,7 @@ class Site:
         b = tool.chromium.connect_over_cdp(
             "remote-debugging://chrome?userDataDir=" + self.chrome.user_data)
         try:
-            page = next(x for x in b.contexts[0].pages if "/bus/" in x.url)
+            page = next(x for x in b.contexts[0].pages if x.url.endswith(("/phone", "/check")))
             if "/bus/phone" in page.url:
                 page.get_by_label("Mobile number").fill("5550100")
                 page.get_by_role("button", name="Send code").click()
