@@ -26,17 +26,19 @@ One known weakness, seen once: with ten test files running at the same time on t
 
 26 December 2026, GitHub's Windows Server 2025, `python -m evals.whole` with NVIDIA's Nemotron Super. The real program was started, and a program pressed the panel's buttons as a person would. The Telugu sentence “open Notepad and write నమస్కారం” was made by a speaking program and came out of a pretend microphone. What happened was read from Notepad, the files and the database. Raw results: `evals/results/whole_*.jsonl`.
 
-| Part | Result | Seconds in run 1 | Run 2 |
-| --- | --- | --- | --- |
-| Telugu speech becomes text, and starts nothing | PASS | 8 | 8 |
-| The plan is shown in Telugu, and nothing starts before the yes | PASS | 16 | 82 |
-| The model writes నమస్కారం in Notepad with mouse and keyboard, proven | PASS, 5 model calls | 16 | 124 |
-| The run was recorded | PASS in run 2. In run 1 the test looked too early, while the file was still being written | | 1 |
-| The saved task repeats without a model | PASS, 0 model calls | 4 | 8 |
-| An outside tool, asked about first | PASS, and DeskPilot honestly says “not sure” | 17 | 20 |
-| Quit, and nothing is left running | PASS | 0 | 0 |
+| Part | Result | Seconds in run 1 | Run 2 | Run 3 |
+| --- | --- | --- | --- | --- |
+| Telugu speech becomes text, and starts nothing | PASS | 8 | 8 | 7 |
+| The plan is shown in Telugu, and nothing starts before the yes | PASS | 16 | 82 | 12 |
+| The model writes నమస్కారం in Notepad with mouse and keyboard, proven | PASS, 5 model calls in run 1. Run 3 also saved a file nobody asked for, 28 model calls | 16 | 124 | 238 |
+| The run was recorded | PASS in run 2. In run 1 the test looked too early, while the file was still being written | | 1 | 1 |
+| The saved task repeats without a model | PASS, 0 model calls. FAIL in run 3 | 4 | 8 | |
+| An outside tool, asked about first | PASS, and DeskPilot honestly says “not sure”. FAIL in run 3, as a consequence of the part before it | 17 | 20 | |
+| Quit, and nothing is left running | PASS | 0 | 0 | 0 |
 
-Two runs, so this shows that it can work, not how often. In run 2 the waiting was for NVIDIA's free service, which answered much more slowly. The saved task does not depend on it.
+**Run 3 found a mistake.** The model's last check was refused because the note was not saved. Nobody had asked for a file, but the model searched through “Save as” and saved one. The steps of that detour could not be repeated without a model. The model is now told to save only when the user asks, and what to do otherwise; the test fails if an unasked file appears. Raw results: `evals/results/whole_*.jsonl`.
+
+Three runs, so this shows that it can work, not how often. In run 2 the waiting was for NVIDIA's free service, which answered much more slowly. The saved task does not depend on it.
 
 **Found in the safety check of the new code and fixed:** in Notepad's “Save as” and “Open” windows the model could name any file on the computer. It could have written a program file or DeskPilot's own settings, or read a text file outside the user's folders. Now only the full path of a text file inside the chosen folders is accepted (SECURITY_MODEL.md section 8, `tests/test_28_file_dialog.py`).
 

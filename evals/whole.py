@@ -65,8 +65,8 @@ def notepad_texts() -> list[str]:
 
 
 class Whole:
-    def __init__(self, page, home: Path, seconds: float) -> None:
-        self.page, self.home, self.seconds = page, home, seconds
+    def __init__(self, page, home: Path, docs: Path, seconds: float) -> None:
+        self.page, self.home, self.docs, self.seconds = page, home, docs, seconds
         self.line = page.get_by_label("What should DeskPilot do?")
         self.results: list[dict] = []
 
@@ -144,8 +144,9 @@ class Whole:
 
     def work(self):
         says = self.ended(300)
-        found = notepad_texts()
-        return says == "COMPLETE" and [x.strip() for x in found] == [GREETING], {
+        found, files = notepad_texts(), [x.name for x in self.docs.iterdir()]
+        return says == "COMPLETE" and [x.strip() for x in found] == [GREETING] and not files, {
+            "files_nobody_asked_for": files,
             "deskpilot_says": says, "in_notepad": found, "model_calls": self.model_calls(),
             "steps": self.rows("SELECT tool, state FROM operations ORDER BY rowid")}
 
@@ -245,7 +246,7 @@ def main() -> int:
             c = tool.chromium.connect_over_cdp(f"http://127.0.0.1:{port}").contexts[0]
             page = c.pages[0] if c.pages else c.wait_for_event("page", timeout=15_000)
             page.get_by_role("button", name="Open DeskPilot").wait_for()
-            t = Whole(page, folder, seconds)
+            t = Whole(page, folder, docs, seconds)
             ok = t.part("Telugu speech becomes text, and starts nothing", t.speak)
             if not ok and not t.line.input_value():         # the rest can still be tested
                 t.line.fill("నోట్‌ప్యాడ్ తెరిచి నమస్కారం అని రాయి")
@@ -259,7 +260,7 @@ def main() -> int:
     finally:
         if screen:
             screen.stop.set()
-            screen.join(20)
+            screen.join(120)
         if (folder / "recordings").exists():
             shutil.copytree(folder / "recordings", o.out / "recordings", dirs_exist_ok=True)
         if (log := folder / "data" / "stderr.log").exists():
