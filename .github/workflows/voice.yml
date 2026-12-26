@@ -1,5 +1,5 @@
 name: Voice check
-# "[voice proof]": the speech model through DeskPilot's own setup and voice process
+# "[voice proof]": the speech models, also DeskPilot's own voice, through DeskPilot's own setup and voice process
 # on Linux; "[voice proof windows]": the same on Windows.
 # No key, and nobody's own voice.
 on:
