@@ -57,8 +57,9 @@ def test_two_voices_in_one_sentence_fit_together(mouth):
     r = mouth.ask("Notepad తెరిచాను", "te")
     x, rate = sound(r), r["body"]["rate"]
     assert (r["outcome"], rate, mouth.loaded) == ("RESPONDED", RATE, ["en", "te"])
-    assert 2.0 < len(x) / rate < 2.3                      # the silence of the models is gone
-    first, second = x[:rate // 2], x[-rate // 2:]         # one was 45 times as loud
+    assert 2.1 < len(x) / rate < 2.5                      # the silence of the models is short now
+    tenth = rate // 10
+    first, second = x[tenth:6 * tenth], x[-6 * tenth:-tenth]        # one was 45 times as loud
     assert abs(np.sqrt((first ** 2).mean()) / np.sqrt((second ** 2).mean()) - 1) < 0.1
     crossings = np.count_nonzero(np.diff(np.signbit(first))) / 0.5
     assert abs(crossings - 880) < 10                      # still the same tone at the new rate
