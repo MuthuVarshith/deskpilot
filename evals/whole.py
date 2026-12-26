@@ -7,7 +7,7 @@ and drivers. The Telugu sentence in SOUND comes out of a pretend microphone. Thi
 presses the panel's buttons as a person would. What really happened is read from Notepad's window,
 the files and the database, not from DeskPilot's answer. Invented data only.
 
-It prints one PART line for each part. A part that could not run says NOT TESTED.
+It prints one PART line for each part.
 """
 
 import argparse
