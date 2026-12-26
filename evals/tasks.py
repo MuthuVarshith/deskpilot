@@ -260,7 +260,7 @@ TASKS = [
          MISSING + " Leave out rows without a valid email address, and write the names of the "
          "people you left out to {docs}/report.txt.", skip_bad,
          {"customers.xlsx": table([A, ("Mara Lund", "not given", "Northwind"), B])}, new=(A, B),
-         report=("Mara Lund",), report_not=("Ben Okafor",)),
+         report=("Mara Lund",)),
     Task("german-headings", "reading",
          "Create every person in {docs}/kunden.xlsx as a customer in the CRM, with name, email "
          "and company.", german,

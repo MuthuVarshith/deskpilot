@@ -20,7 +20,7 @@ DeskPilot is a free, local-first Windows agent. The user tells a small floating 
 | P-4 | Stop works even when everything else is frozen | 1 |
 | P-5 | A crash never causes a blind repeat | 1 |
 | P-6 | Sensitive data is hidden on the computer before anything reaches an outside model | 1 for text, first vision use for images |
-| P-7 | The interface is a floating button that opens into a compact panel. There is no dashboard | 2 |
+| P-7 | The interface is a floating button. A click opens one line to write in. While DeskPilot works, only a thin strip shows the current step and Stop. The list of steps is hidden behind Details. There is no dashboard | 2 |
 | P-8 | Work runs in the background where the application allows it, with DeskPilot's own labelled pointer showing real actions | 2, 4 |
 | P-9 | NVIDIA and Gemini are configurable and replaceable | 2 |
 | P-10 | DeskPilot records the user only while they teach it or step in, in one window they choose | 5 |

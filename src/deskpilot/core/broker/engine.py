@@ -729,6 +729,22 @@ class Core:
                 "tools": [x.describe() for x in self.tools.tools.values()
                           if not x.name.startswith("mcp.")]}      # not before the user sees them
 
+    def _done_later(self, op: Operation, t: TaskState) -> bool:
+        """An update that was stopped because of an old version number, and never sent. Did a later
+        update prove exactly the same changes to the same object?"""
+        if op.detail != "CHANGED:VERSION_CHANGED":
+            return False
+
+        def change(o: Operation) -> Any:
+            a = self.proposal(o).arguments
+            return {k: v for k, v in a.items() if k != "version"}
+        ops = list(t.operations.values())
+        try:
+            return any(o.tool == op.tool and o.state is State.VERIFIED and change(o) == change(op)
+                       for o in ops[ops.index(op) + 1:])
+        except Exception:                         # the proposal can no longer be read
+            return False
+
     def complete(self, task_id: str, gave_up: bool = False) -> str:
         """The agent may ask to finish. The evidence decides what that means.
 
@@ -750,7 +766,8 @@ class Core:
             if old is None or not (old.state is State.VERIFIED and op.state is State.CANCELLED):
                 latest[key] = op
         states = [o.state for o in latest.values()
-                  if not (o.state is State.CANCELLED and o.detail == "CHANGED:ALREADY_EXISTS")]
+                  if not (o.state is State.CANCELLED and (o.detail == "CHANGED:ALREADY_EXISTS"
+                                                          or self._done_later(o, t)))]
         n = {s: states.count(s) for s in State}
         if n[State.UNCERTAIN]:
             outcome = "UNCERTAIN"

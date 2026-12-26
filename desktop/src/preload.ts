@@ -6,6 +6,7 @@ const bridge: Bridge = {
   onView: (f) => { ipcRenderer.on("view", (_e, v) => f(v)); },
   onOpen: (f) => { ipcRenderer.on("open", (_e, open) => f(open)); },
   setOpen: (open) => ipcRenderer.send("open", open),
+  setSize: (width, height) => ipcRenderer.send("size", width, height),
   start: (request) => ipcRenderer.invoke("start", request),
   decide: (id, fingerprint, approve) => ipcRenderer.invoke("decide", id, fingerprint, approve),
   stop: () => ipcRenderer.invoke("stop"),

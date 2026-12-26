@@ -18,6 +18,7 @@ export type Bridge = {
   onView(f: (v: View | null) => void): void;      // null: the core cannot be reached
   onOpen(f: (open: boolean) => void): void;
   setOpen(open: boolean): void;
+  setSize(width: number, height: number): void;
   start(request: string): Promise<{ task_id?: string; refused?: string }>;
   decide(approvalId: string, fingerprint: string, approve: boolean): Promise<unknown>;
   stop(): Promise<boolean>;

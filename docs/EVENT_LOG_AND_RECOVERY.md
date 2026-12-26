@@ -58,7 +58,7 @@ The state column shows what replay sets. “None” means the event is a record 
 
 \* Added to the list in the revision request, because a state or a requirement had no event to represent it.
 
-TASK_COMPLETED with COMPLETE is refused while any operation is UNCERTAIN or unfinished, or while a refused proposal was never put right. A task that did nothing, or whose last read of something failed, is not COMPLETE. The first version of the harness got this wrong; the evaluation found it.
+TASK_COMPLETED with COMPLETE is refused while any operation is UNCERTAIN or unfinished, or while a refused proposal was never put right. A task that did nothing, or whose last read of something failed, is not COMPLETE. An update that was stopped before sending because the version number was old counts as settled only when a later update to the same object, with exactly the same changes, is VERIFIED. The first version of the harness got this wrong; the evaluation found it.
 
 ## 4. Durability settings
 

@@ -108,15 +108,24 @@ class Running:
         self.page.get_by_role("button", name="DeskPilot").click()
         self.page.get_by_role("heading", name="DeskPilot").wait_for()
 
+    def details(self):
+        self.page.get_by_role("button", name="Details").click()
+        self.page.get_by_label("Details").wait_for()
+
     def ask(self, text="Add the people in the sheet to the CRM"):
         self.page.get_by_label("What should DeskPilot do?").fill(text)
         self.page.get_by_role("button", name="Start").click()
 
     def ask_open(self, text="Add the people in the sheet to the CRM"):
+        """The panel gets out of the way when a task starts. Open it again."""
         self.open()
         self.ask(text)
+        self.page.get_by_role("heading", name="DeskPilot").wait_for(state="detached")
+        self.open()
 
     def quit(self):
+        if not self.page.get_by_role("button", name="Quit").count():
+            self.details()
         self.page.get_by_role("button", name="Quit").click()
         assert self.wait() == 0
 
@@ -148,10 +157,18 @@ def test_a_task_from_the_button_to_the_proof(desk):
     print(json.dumps({"start_up_seconds": round(d.start_up, 2)}))
     assert d.start_up < 15                        # the target is 5 on a laptop
     d.open()
-    d.until(lambda: d.page.evaluate("innerWidth") == 384)
+    d.until(lambda: d.page.evaluate("innerWidth") == 400)
+    assert d.page.evaluate("innerHeight") < 110               # one line to write in, no dashboard
+    d.shot("open")
     d.ask()
-    d.page.get_by_text("Every action was proven").wait_for(timeout=30_000)
+    d.page.get_by_role("heading", name="DeskPilot").wait_for(state="detached")
+    d.page.get_by_text("Done, every action proven").wait_for(timeout=30_000)
+    d.until(lambda: d.page.evaluate("[innerWidth, innerHeight < 60]") == [300, True])
+    d.shot("done")
+    d.open()
+    d.details()
     assert d.page.get_by_text("Proven (A)").count() >= 3
+    d.shot("details")
     assert len(d.e.truth("SAVED", collection="customers")) == 2
     d.page.get_by_role("button", name="Close").click()
     d.until(lambda: d.page.evaluate("innerWidth") == 72)
@@ -173,7 +190,7 @@ def test_nothing_is_sent_until_the_person_allows_it(desk):
     allow.click()                                 # waits until it can be pressed
     d.until(lambda: "p1.1@shop1.example" in card.inner_text(), 30)
     card.get_by_role("button", name="Don’t allow").click()
-    d.page.get_by_text("Only part of this was done").wait_for(timeout=30_000)
+    d.page.get_by_text("Only partly done").wait_for(timeout=30_000)
     assert [x["record"]["to"] for x in d.e.truth("SAVED", collection="sent")] \
         == ["p1.0@shop1.example"]
     d.shot("partial")
@@ -199,7 +216,7 @@ def test_the_page_has_no_power_of_its_own(desk):
     assert d.page.evaluate("[typeof require, typeof process, typeof module]") == ["undefined"] * 3
     names = d.page.evaluate("Object.keys(window.deskpilot).sort()")
     assert names == ["checkAgain", "clearStop", "decide", "onOpen", "onView", "quit", "setOpen",
-                     "start", "stop"]
+                     "setSize", "start", "stop"]
     assert d.page.evaluate(
         "fetch('http://127.0.0.1:1/').then(() => 'ok', e => e.name)") == "TypeError"
     assert d.page.evaluate("""() => { const s = document.createElement('script');
@@ -229,9 +246,10 @@ def test_a_dead_panel_comes_back_and_a_dead_agent_is_not_success(desk):
 def test_hostile_text_is_only_text(desk):
     d = desk()
     d.ask_open("<img src=x onerror=\"window.bad=1\"><b>hello</b>")
+    d.details()
     d.page.get_by_text("<b>hello</b>").wait_for()
     assert d.page.evaluate("window.bad") is None and not d.page.locator("main img").count()
-    d.until(lambda: not d.page.get_by_text("Working").count(), 30)
+    d.page.get_by_text("Done, every action proven").wait_for(timeout=30_000)
     d.quit()
 
 
@@ -278,6 +296,7 @@ def test_w5_the_button_leaves_the_users_window_alone(desk):
             win32api.keybd_event(key, 0, up, 0)
     d.page.get_by_label("DeskPilot is stopped").wait_for(timeout=10_000)
     d.open()
+    d.details()
     d.page.get_by_text("Stop: Ctrl+Alt+Backspace").wait_for()
     d.quit()
     win32gui.DestroyWindow(mine)
@@ -316,6 +335,7 @@ def test_wrong_settings_are_refused(tmp_path, bad):
 
 def test_a_new_task_needs_a_model(desk):
     d = desk(agent="none")
-    d.ask_open()
+    d.open()
+    d.ask()
     d.page.get_by_text("No AI model is set up yet").wait_for()
     d.quit()

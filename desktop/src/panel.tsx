@@ -1,5 +1,5 @@
 // Everything from an application is shown as plain text. React never treats it as HTML.
-import { useEffect, useRef, useState, type ReactNode } from "react";
+import { useEffect, useLayoutEffect, useRef, useState, type ReactNode } from "react";
 import { createRoot } from "react-dom/client";
 import type { Approval, Bridge, Step, View } from "./types";
 
@@ -15,13 +15,12 @@ const STATES: Record<string, [string, string]> = {
   DENIED: ["Not allowed", "text-red"],
   CANCELLED: ["Not done", "text-soft"],
 };
-const OUTCOMES: Record<string, string> = {
-  RUNNING: "Working",
-  COMPLETE: "Every action was proven. Check that it covers all you asked.",
-  PARTIAL: "Only part of this was done. See the steps.",
-  BLOCKED: "This could not be done.",
-  FAILED: "This failed.",
-  UNCERTAIN: "At least one action could not be proven or ruled out. Check it in the application.",
+const OUTCOMES: Record<string, [string, string]> = {
+  COMPLETE: ["Done, every action proven", "text-pine"],
+  PARTIAL: ["Only partly done. See Details", "text-amber"],
+  BLOCKED: ["This could not be done", "text-red"],
+  FAILED: ["This failed", "text-red"],
+  UNCERTAIN: ["Not sure. Check the application", "text-amber"],
 };
 const REASONS: Record<string, string> = {
   SENDS_OUTSIDE: "It leaves this computer.",
@@ -132,90 +131,134 @@ function Row({ s }: { s: Step }) {
   );
 }
 
+/** One short line: what it is doing now, or how the last task ended. */
+function line(v: View | null): [string, string] {
+  if (v?.stopped) return ["Stopped", "text-red"];
+  if (v?.waiting.length) return ["Needs your answer", "text-amber"];
+  if (!v?.task) return ["Ready", "text-soft"];
+  if (v.task.status !== "RUNNING") return OUTCOMES[v.task.status] ?? [words(v.task.status), "text-soft"];
+  const last = v.task.steps.at(-1);
+  return [last && !(last.state in STATES) ? action(last.tool) : "Thinking", "text-pine"];
+}
+
+/** Tells the window how large the content is, whenever that changes. */
+function Fit({ children }: { children: ReactNode }) {
+  const box = useRef<HTMLDivElement>(null);
+  useLayoutEffect(() => {
+    const el = box.current!;
+    const tell = () => dp.setSize(Math.ceil(el.offsetWidth), Math.ceil(el.offsetHeight));
+    const seen = new ResizeObserver(tell);
+    seen.observe(el);
+    tell();
+    return () => seen.disconnect();
+  }, []);
+  return <div ref={box} className="absolute bottom-0 right-0 w-max">{children}</div>;
+}
+
+const stopNow = async (failed: (why: string) => void) => {
+  if (!await dp.stop().catch(() => false))
+    failed("Stop did not get through. Press the shortcut, or quit.");
+};
+
 function Panel({ v }: { v: View | null }) {
   const [text, setText] = useState("");
   const [problem, setProblem] = useState("");
-  const box = useRef<HTMLTextAreaElement>(null);
+  const [details, setDetails] = useState(false);
+  const box = useRef<HTMLInputElement>(null);
   const busy = v?.task?.status === "RUNNING";
+  const [status, tone] = line(v);
   useEffect(() => { box.current?.focus(); }, []);
   const send = async () => {
+    if (!text.trim()) return;
     setProblem("");
     const r = await dp.start(text).catch(() => ({ refused: "" } as { refused?: string }));
-    if (r.refused === undefined) setText("");
+    if (r.refused === undefined) dp.setOpen(false);          // out of the way while it works
     else setProblem(REFUSED[r.refused] ?? "That did not start. Try again.");
   };
-  const stop = async () => {
-    if (!await dp.stop()) setProblem("Stop did not get through. Press the shortcut, or quit.");
-  };
+  const asks = v?.waiting ?? [];
   return (
-    <main className="flex h-full flex-col rounded-xl border border-line bg-card">
-      <header className="drag flex items-center gap-2 border-b border-line px-3 py-2">
-        <Mark tone="text-pine" busy={false} size={22} />
-        <h1 className="flex-1 text-sm font-semibold">DeskPilot</h1>
-        <span className="no-drag flex gap-1">
-          <Button onClick={() => void dp.quit()}>Quit</Button>
-          <Button onClick={() => dp.setOpen(false)}>Close</Button>
-        </span>
-      </header>
-      <div className="flex-1 space-y-3 overflow-y-auto p-3">
-        {v?.stopped && (
-          <section role="alert" className="rounded-lg border border-red p-3">
-            <h2 className="text-[15px] font-semibold text-red">Stopped</h2>
-            <p className="mb-2 text-sm">Nothing new can be sent. An action that an application had
-              already accepted cannot be called back.</p>
-            <Button onClick={() => void dp.clearStop()}>Clear Stop</Button>
-          </section>)}
-        {v?.waiting.map((a) => <Ask key={a.approval_id} a={a} />)}
-        {v?.task ? (
-          <section aria-label="Task">
-            <p className="line-clamp-3 text-sm select-text">{v.task.request}</p>
-            <p className="mt-1 text-xs text-soft" role="status">
-              {OUTCOMES[v.task.status] ?? words(v.task.status)}</p>
-            <ol className="mt-2 divide-y divide-line">
-              {v.task.steps.map((s) => <Row key={s.operation_id} s={s} />)}</ol>
-          </section>
-        ) : <p className="text-sm text-soft">Tell DeskPilot what to do. It asks before it changes
-          anything that matters, and shows what it could prove.</p>}
-      </div>
-      <footer className="border-t border-line p-3">
-        {problem && <p role="alert" className="mb-2 text-sm text-red">{problem}</p>}
+    <main className="w-[400px] rounded-xl border border-line bg-card p-2">
+      <h1 className="sr-only">DeskPilot</h1>
+      {(asks.length > 0 || v?.stopped || details) && (
+        <div className="mb-2 max-h-[440px] space-y-3 overflow-y-auto">
+          {v?.stopped && (
+            <section role="alert" className="p-1">
+              <h2 className="text-[15px] font-semibold text-red">Stopped</h2>
+              <p className="mb-2 text-sm">Nothing new can be sent. An action that an application had
+                already accepted cannot be called back.</p>
+              <Button onClick={() => void dp.clearStop()}>Clear Stop</Button>
+            </section>)}
+          {asks.map((a) => <Ask key={a.approval_id} a={a} />)}
+          {details && (
+            <section aria-label="Details" className="p-1">
+              {v?.task && <>
+                <p className="line-clamp-3 text-sm select-text">{v.task.request}</p>
+                <ol className="mt-1 divide-y divide-line">
+                  {v.task.steps.map((s) => <Row key={s.operation_id} s={s} />)}</ol></>}
+              <div className="mt-2 flex items-center gap-2 text-xs text-soft">
+                <span className="min-w-0 flex-1 truncate">
+                  {v?.shortcut ? `Stop: ${v.shortcut}` : v?.model ?? ""}</span>
+                <Button onClick={() => void dp.quit()}>Quit</Button>
+              </div>
+            </section>)}
+        </div>)}
+      {problem && <p role="alert" className="mb-1 px-1 text-sm text-red">{problem}</p>}
+      {!busy && <div className="flex items-center gap-2">
+        <span className="drag"><Mark tone="text-pine" busy={false} size={30} /></span>
         <label htmlFor="task" className="sr-only">What should DeskPilot do?</label>
-        <textarea id="task" ref={box} rows={3} value={text} disabled={busy}
-          placeholder="What should DeskPilot do?"
-          onChange={(e) => setText(e.target.value)}
-          onKeyDown={(e) => { if (e.key === "Enter" && !e.shiftKey && !e.nativeEvent.isComposing) {
-            e.preventDefault(); void send(); } }}
-          className="w-full resize-none rounded-md border border-line bg-well p-2 text-sm
+        <input id="task" ref={box} value={text} placeholder="What should DeskPilot do?"
+          autoComplete="off" onChange={(e) => setText(e.target.value)}
+          onKeyDown={(e) => { if (e.key === "Enter" && !e.nativeEvent.isComposing) void send();
+            if (e.key === "Escape") dp.setOpen(false); }}
+          className="min-w-0 flex-1 bg-transparent py-1.5 text-[15px] outline-none
             placeholder:text-soft" />
-        <div className="mt-2 flex items-center gap-2">
-          <span className="min-w-0 flex-1 truncate text-xs text-soft">
-            {v?.shortcut ? `Stop: ${v.shortcut}` : v?.model ?? ""}</span>
-          <Button kind="stop" onClick={() => void stop()}>Stop</Button>
-          <Button kind="main" disabled={busy || !text.trim()} onClick={() => void send()}>
-            Start</Button>
-        </div>
-      </footer>
+        <Button kind="main" disabled={!text.trim()} onClick={() => void send()}>Start</Button>
+      </div>}
+      <div className="flex items-center gap-3 px-1 pt-1 text-xs">
+        <span role="status" className={`min-w-0 flex-1 ${tone}`}>{status}</span>
+        <button type="button" className="text-soft underline" aria-expanded={details}
+          onClick={() => setDetails(!details)}>Details</button>
+        <button type="button" className="text-soft underline"
+          onClick={() => dp.setOpen(false)}>Close</button>
+        {busy && <Button kind="stop" onClick={() => void stopNow(setProblem)}>Stop</Button>}
+      </div>
     </main>
+  );
+}
+
+/** Closed: a round button, or a thin strip while there is something to say. */
+function Closed({ v, seen }: { v: View | null; seen: string }) {
+  const [problem, setProblem] = useState("");
+  const waiting = v?.waiting.length ?? 0, busy = v?.task?.status === "RUNNING";
+  const [status, tone] = line(v);
+  const label = v?.stopped ? "DeskPilot is stopped" : waiting ? "DeskPilot needs your answer"
+    : busy ? "DeskPilot is working" : "Open DeskPilot";
+  const strip = v?.stopped || waiting || busy || (v?.task && v.task.task_id !== seen);
+  const mark = <Mark tone={v?.stopped || waiting ? tone : "text-pine"}
+    busy={busy && !v?.stopped && !waiting} size={strip ? 34 : 46} />;
+  if (!strip) return (
+    <button type="button" aria-label={label} title={label} onClick={() => dp.setOpen(true)}
+      className="m-1 grid size-16 place-items-center rounded-full border border-line bg-card">
+      {mark}</button>);
+  return (
+    <div className="flex w-[300px] items-center gap-2 rounded-full border border-line bg-card p-1.5
+      pr-2">
+      <button type="button" aria-label={label} title={label} onClick={() => dp.setOpen(true)}
+        className="flex min-w-0 flex-1 items-center gap-2 text-left">
+        {mark}<span className={`truncate text-sm ${tone}`}>{problem || status}</span></button>
+      {busy && !v?.stopped && <Button kind="stop" onClick={() => void stopNow(setProblem)}>
+        Stop</Button>}
+    </div>
   );
 }
 
 function App() {
   const [v, setView] = useState<View | null>(null);
   const [open, setOpen] = useState(false);
+  const [seen, setSeen] = useState("");                      // the finished task already looked at
   useEffect(() => { dp.onView(setView); dp.onOpen(setOpen); }, []);
-  if (open) return <Panel v={v} />;
-  const waiting = v?.waiting.length ?? 0, busy = v?.task?.status === "RUNNING";
-  const [tone, label] = v?.stopped ? ["text-red", "DeskPilot is stopped"]
-    : waiting ? ["text-amber", "DeskPilot needs your answer"]
-    : busy ? ["text-pine", "DeskPilot is working"] : ["text-pine", "Open DeskPilot"];
-  return (
-    <button type="button" aria-label={label} title={label} onClick={() => dp.setOpen(true)}
-      className="relative m-1 grid size-16 place-items-center rounded-full border border-line
-        bg-card">
-      <Mark tone={tone} busy={busy && !v?.stopped && !waiting} size={46} />
-      {waiting > 0 && <span className="absolute right-0 top-0 grid size-6 place-items-center
-        rounded-full bg-amber text-xs font-bold text-card">{waiting}</span>}
-    </button>
-  );
+  const ended = v?.task && v.task.status !== "RUNNING" ? v.task.task_id : "";
+  useEffect(() => { if (open && ended) setSeen(ended); }, [open, ended]);
+  return <Fit>{open ? <Panel v={v} /> : <Closed v={v} seen={seen} />}</Fit>;
 }
 createRoot(document.getElementById("root")!).render(<App />);

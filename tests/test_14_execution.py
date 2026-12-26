@@ -235,6 +235,21 @@ def test_update_checks_the_version_before_and_after(env):
     assert [x["record"]["name"] for x in e.truth("UPDATED")] == ["New name"]
 
 
+@pytest.mark.parametrize(("second", "outcome"), [("New name", "COMPLETE"), ("Other", "PARTIAL"),
+                                                 (None, "PARTIAL")])
+def test_a_stopped_update_is_settled_only_by_the_same_proven_update(env, second, outcome):
+    def body(core, e):
+        def upd(version, name):
+            return core.propose(make(e.task, "crm.update_customer", {
+                "customer_id": oid, "version": version, "changes": {"name": name}}, "UPDATE",
+                object_id=oid)).state
+        oid = core.propose(e.customer()).object_id
+        assert upd(7, "New name") == "CANCELLED"
+        assert second is None or upd(1, second) == "VERIFIED"
+        return core.complete(e.task)
+    assert env().run(body) == outcome
+
+
 def test_precondition_that_no_longer_holds_cancels(env):
     def body(core, e):
         core.propose(e.customer())

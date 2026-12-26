@@ -30,7 +30,8 @@
 }
 html, body, #root { height: 100%; margin: 0; overflow: hidden; background: transparent; }
 body { font-family: var(--font-sans); color: var(--color-ink); user-select: none; }
-:focus-visible { outline: 2px solid var(--color-pine); outline-offset: 2px; }
+input:focus-visible { outline: none; }   /* the text cursor shows it */
+:focus-visible:not(input) { outline: 2px solid var(--color-pine); outline-offset: 2px; }
 .drag { -webkit-app-region: drag; }
 .no-drag { -webkit-app-region: no-drag; }
 .turning { animation: turn 1.4s linear infinite; transform-origin: center; }
