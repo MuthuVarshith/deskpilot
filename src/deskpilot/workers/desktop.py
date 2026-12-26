@@ -138,6 +138,7 @@ class Desktop:
         for i in self.ids.values():
             self.cache.AddProperty(i)
         self.ring = Pointer() if acting else None
+        self.awake: set[int] = set()              # browser windows that list their page already
 
     # -- windows -------------------------------------------------------------------
 
@@ -341,11 +342,13 @@ class Desktop:
         ctypes.windll.dwmapi.DwmGetWindowAttribute(h, 9, ctypes.byref(r), ctypes.sizeof(r))
         x, y, x2, y2 = win32api.GetMonitorInfo(win32api.MonitorFromWindow(h, 2))["Work"]
         bars, marks = self._marks(h) if req["marks"] else ([], [])
-        end = time.monotonic() + 3                 # a browser lists its page only once it is asked
-        while req["marks"] and self._program(h) in BROWSERS and len(marks) < 5 \
-                and time.monotonic() < end:
-            time.sleep(0.3)
-            bars, marks = self._marks(h)
+        if req["marks"] and h not in self.awake and self._program(h) in BROWSERS:
+            end, before = time.monotonic() + 4, None         # it lists its page only once it is asked
+            while time.monotonic() < end and not (bars and before == (len(bars), len(marks))):
+                before = len(bars), len(marks)
+                time.sleep(0.3)
+                bars, marks = self._marks(h)
+            self.awake.add(h)
         return {"hwnd": h, "pid": win32process.GetWindowThreadProcessId(h)[1],
                 "program": self._program(h), "title": digest(title), "reader": digest(""),
                 "has_word": bool(req["word"]) and req["word"].lower() in title.lower(),

@@ -9,11 +9,14 @@ def test_look(tmp_path):
     try: d = Desktop()
     except TypeError: d = Desktop.__new__(Desktop); raise
     close_browsers(); chrome(tmp_path)
+    from types import SimpleNamespace as N
+    d.ring = N(at=lambda *a: None)
     q = {"programs": None, "hwnd": None, "marks": False, "word": "", "tabs": True}
+    print("FIRST", d.front({**q, "tabs": False, "marks": True})["body"]["bars"])
     print("FRONT", d.front(q))
     h = d.front(q)["body"]["hwnd"]
     t0 = time.monotonic()
-    for i in range(14):
+    for i in range(2):
         b, m = d._marks(h); print("MARKS", round(time.monotonic()-t0,2), b, len(m)); time.sleep(.5)
     def go(n):
         r = d.scroll({"hwnd": h, "pid": d.front(q)["body"]["pid"], "notches": n}, lambda: True)
