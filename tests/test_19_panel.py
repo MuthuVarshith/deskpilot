@@ -75,7 +75,7 @@ class Running:
     """DeskPilot as a person sees it: a page to look at and press."""
 
     def __init__(self, e, tool, agent, script=None, settings=None):
-        self.e = e
+        self.e, self.settings = e, settings
         data, base, mode, docs = e.data, e.base, e.mode, str(e.docs)
         sink = str(data.parent / "sent.jsonl")
 
@@ -95,6 +95,11 @@ class Running:
         self.tool = tool
         self.look(self.until(self._port, 30))
         self.start_up = time.monotonic() - begun
+
+    def again(self, script):
+        """The same installation, started once more with another pretend model."""
+        return Running(self.e, self.tool, {"provider": "fake", "model": "fake-1"}, script,
+                       self.settings)
 
     def look(self, port):
         self.port = port

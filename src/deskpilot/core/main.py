@@ -36,8 +36,8 @@ class Program:
                 Route(r): v for r, v in a["routes"].items()})
         if sys.platform == "win32" or "desktop_apps" in config:
             desktop.register(self.core.registry, config.get("desktop_apps"))
-        if "web" in config:
-            web.register(self.core.registry, config["web"])
+        if sys.platform == "win32" or "web" in config:
+            web.register(self.core.registry, config.get("web"))
         self.core.schedule.register(self.core.registry)
         self.look_every = LOOK_EVERY
         self.trust = Trust(self.core)
