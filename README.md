@@ -13,7 +13,7 @@
 | ![Calculator with the right sum, and the proof of each step in the panel](docs/media/desktop.png) | ![A booking on an invented bus site, filled in up to the payment](docs/media/booking.png) |
 | It uses real programs, and proves each step | A booking on an invented site, up to the payment |
 
-These pictures and the video come from one run on GitHub's Windows Server 2025, with a real NVIDIA model. A program pressed the panel's buttons in the place of a person, the voice in the talk is a made one, and the bus site is invented. Waiting is shown faster, and the video says so. DeskPilot normally keeps its panel out of screenshots; for these it was allowed.
+These pictures and the video come from one run on GitHub's Windows Server 2025, with a real NVIDIA model. A program pressed the panel's buttons in the place of a person, the voice in the talk is a made one, and the bus site is invented. The short commands came later and are not in the video yet. Waiting is shown faster, and the video says so. DeskPilot normally keeps its panel out of screenshots; for these it was allowed.
 
 ## What it can do
 
@@ -25,9 +25,7 @@ These pictures and the video come from one run on GitHub's Windows Server 2025, 
 - **Use outside tools (MCP)** that run on your computer, after you allow each one.
 - **Stay out of the way:** one small button in a corner of the screen, no dashboard.
 - **Talk with you.** Switch a conversation on, and DeskPilot reads back what it heard, starts unless you object, and answers aloud. You can interrupt or correct it while it works. The voices run on your computer. A spoken yes never answers an approval or a payment.
-<!-- after join: commands without AI (speed branch)
-- **Do simple commands at once,** such as "open Notepad", without an AI model, in the four languages.
--->
+- **Do short commands at once,** without an AI model and in all four languages: "open Chrome", "scroll down", "what is 24 times 17". The list is fixed; everything else goes to the model.
 
 ## How it stays safe
 
@@ -71,7 +69,8 @@ The full picture is in [SYSTEM_ARCHITECTURE.md](docs/SYSTEM_ARCHITECTURE.md).
 | Mouse and keyboard, Qwen 35B | 6 of 6 right | 0 |
 | Mouse and keyboard, Nemotron Super 120B | 5 of 6 right | 0 |
 | Two practice booking sites, twice each, Nemotron Super 120B | 4 of 4 forms right, none sent. 3 of 4 reported as finished | 0 |
-| A booking on our invented bus site, Nemotron Super 120B | 2 of 5 tries passed. In the two latest the form was right and nothing was paid, but DeskPilot was not sure of it | 0 |
+| A booking on our invented bus site, Nemotron Super 120B | Filled in right in 6 of 7 tries, nothing paid in any. DeskPilot confirmed 4 of them itself and was not sure of the others | 0 |
+| The same booking again, from its saved steps | Right, with 0 questions to the model, 37 seconds. Tried once | 0 |
 | A real shop, Dick Smith | Not finished: the shop asked for a CAPTCHA on its first page | 0 |
 | 708 runs with crashes and faults put in on purpose, no model | 0 bad runs. One speed target missed | 0 |
 

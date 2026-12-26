@@ -32,7 +32,7 @@ SHOW = Path(__file__).parents[1] / "testlab" / "show_panel.js"
 
 SUM, RESULT = "Open the calculator and work out 1234 times 56.", "69104"
 QUICK = ('Open Notepad and write "Call Asha on Monday".', "What is 24 times 17?",
-         "Put the calculator on the right")
+         "Put calculator on the right")
 # Remembers when the page opened the microphone and what it played. It changes nothing.
 LISTEN = """() => { window.heard = { mic: 0, said: [] };
   const mic = navigator.mediaDevices.getUserMedia.bind(navigator.mediaDevices);
