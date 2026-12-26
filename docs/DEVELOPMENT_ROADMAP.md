@@ -38,6 +38,23 @@ Windows versions of Stop and local communication are written in 1.2. They count 
 
 **Order changed by Varshith Muthu on 26 December 2026.** Mouse and keyboard control was moved forward, before the repeated model tests of Phase 3. The first round of those tests is done (90 runs, three models); five runs for each task are still open.
 
+### 2b. How the rest is built: a whole version first, then rounds
+
+On 26 December 2026 Varshith Muthu asked why all phases could not be built at once and then improved, because testing one alone takes too long, and left the way of building to Claude. So:
+
+1. **First whole version.** A thin version of every remaining part, joined to mouse and keyboard: voice, learning, tool connections and the installer. One test runs through all of it, including one task given in Telugu.
+2. **One review** by Varshith Muthu when that works.
+3. **Rounds.** Each round improves the weakest parts, measured, and ends with a review.
+
+Quick tests run on every change. The slow Windows runs are for larger steps (put `[skip ci]` in other commits). **The safety rules and their tests do not get thinner**: a part without its safety tests is not joined.
+
+| Part | In the first whole version | Left for the rounds |
+| --- | --- | --- |
+| Voice | Microphone button, four languages, text shown before it starts | Spoken answers, noise, accuracy |
+| Learning | Save a proven task and run it again with new inputs; keep a typed or spoken correction for the next run | Watching the user do a step in one window |
+| Tool connections | One MCP server that the user adds, under MCP_TRUST_MODEL.md | More servers, sign-in |
+| Installer | One file for the user's own account, not signed | Signing, updates, size |
+
 ### 2a. Voice
 
 Varshith Muthu asked for this on 26 December 2026: DeskPilot must listen to them, in English, Telugu, Kannada and Hindi.

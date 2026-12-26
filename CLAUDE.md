@@ -11,7 +11,7 @@ Rules that must not be weakened:
 - The scorer's truth file is never given to DeskPilot.
 - A test that did not run is NOT TESTED. Linux results say nothing about Windows.
 - Nothing may evaluate model text or run a shell command.
-- Varshith Muthu reviews at the end of each phase before the next one starts.
+- Varshith Muthu reviews the first whole version, and then the result of each round (changed from "each phase" on 26 December 2026, see DEVELOPMENT_ROADMAP.md).
 
 Commands: `PYTHONPATH=src:. pytest` and `PYTHONPATH=src:. python -m evals.sweep --seeds 1`. Run both after any change in `core`, `supervisor` or `workers`.
 
