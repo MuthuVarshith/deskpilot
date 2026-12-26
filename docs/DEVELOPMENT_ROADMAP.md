@@ -2,7 +2,7 @@
 
 Owner of: order of work, open questions and the risk register.
 
-Yuvaraj approved this revision on 25 December 2026 (UTC). **Phase 1 is built, passed on Linux and approved by Yuvaraj.**
+Varshith Muthu approved this revision on 25 December 2026 (UTC). **Phase 1 is built, passed on Linux and approved by Varshith Muthu.**
 
 ## 1. Phase 1
 
@@ -44,7 +44,7 @@ Windows versions of Stop and local communication are written in 1.2. They count 
 | Q-3 | Which SQLite does Python for Windows include? | Answered | 3.50.4 with Python 3.13.17, which is too old. DeskPilot loads the official 3.55.0 library |
 | Q-4 | Do injected events keep DeskPilot's marker in raw input? | Foreground mode | W-3 |
 | Q-5 | How often do real applications accept background actions? | Phase 4 | W-8. This decides how invisible DeskPilot can be |
-| Q-6 | Which free models support tool calling well enough today? | Phase 2 | Live probe with Yuvaraj's own keys |
+| Q-6 | Which free models support tool calling well enough today? | Phase 2 | Live probe with Varshith Muthu's own keys |
 | Q-7 | Can the agent host run in a restricted token or AppContainer? | Before release | A hardening experiment |
 
 ## 4. Risk register

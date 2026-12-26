@@ -9,13 +9,13 @@ Status of all entries below: **proposed in this revision**, except those marked 
 | ID | Decision | Reason | Reconsider if |
 | --- | --- | --- | --- |
 | AD-01 | Kept: local-first, Python backend, thin Electron shell, SQLite, Playwright, NVIDIA and Gemini, no training, harness before model | Agreed earlier | A measured need appears |
-| AD-02 | Kept: floating button, no dashboard, background first | Yuvaraj's choice | |
+| AD-02 | Kept: floating button, no dashboard, background first | Varshith Muthu's choice | |
 | AD-03 | The two gateways are separate processes | One protects data, one protects applications. A mistake in one should not open the other | Memory target is missed by a wide margin |
 | AD-04 | The supervisor starts first and owns the workers | Stop must outlive every other part | |
 | AD-05 | Named pipe instead of a local web server | Removes a whole class of browser attacks | Electron or Python cannot use it reliably on Windows |
 | AD-06 | FastAPI only for mocks and an optional HTTP mode | Follows from AD-05; Uvicorn has no named-pipe option | AD-05 changes |
 | AD-07 | Effect key in addition to operation ID | A planner could repeat the same work with a new ID | |
-| AD-08 | Only grades A and B are VERIFIED | Required by Yuvaraj | |
+| AD-08 | Only grades A and B are VERIFIED | Required by Varshith Muthu | |
 | AD-09 | FAILED needs authoritative evidence | Calling an unknown result FAILED invites a duplicate | |
 | AD-10 | CANCELLED means certainly not sent | Otherwise Stop could hide a completed action | |
 | AD-11 | Personal values are kept outside the event log | An append-only log and the right to delete would conflict | |
@@ -40,7 +40,7 @@ Status of all entries below: **proposed in this revision**, except those marked 
 | C-9 | Stop and pipes are Windows features, Phase 1 runs on Linux | Two versions, two result columns |
 | C-10 | Unique constraints in the mocks could hide duplicates | Four target modes |
 | C-11 | Microsoft Hybrid Computer Use was a candidate and is absent from the new list | Left out; can be added if the three fail |
-| C-12 | Prompt v2 section 20 proposed a second verifier agent, a model router and an open benchmark. The revision says not to expand scope or add multi-agent designs | Parked. Not in any phase unless Yuvaraj asks |
+| C-12 | Prompt v2 section 20 proposed a second verifier agent, a model router and an open benchmark. The revision says not to expand scope or add multi-agent designs | Parked. Not in any phase unless Varshith Muthu asks |
 | C-13 | The preferred order puts UI Automation third, but some of its actions cannot be verified | Verification is checked before the order applies |
 
 ## 3. Guarantees that are not possible

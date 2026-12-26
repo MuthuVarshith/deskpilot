@@ -1,6 +1,6 @@
 name: Live model check
 # Runs only when the commit message asks for it, for example "[live nvidia]".
-# The key is a repository secret that Yuvaraj adds. Only invented data is sent.
+# The key is a repository secret that Varshith Muthu adds. Only invented data is sent.
 on:
   push:
     branches: [main]

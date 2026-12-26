@@ -1,6 +1,6 @@
 # DeskPilot documentation
 
-Status: revision of 26 December 2026, approved by Yuvaraj and updated at the end of Phase 1 to match what was built. Results are in EVALUATION_REPORT_PHASE_1.md.
+Status: revision of 26 December 2026, approved by Varshith Muthu and updated at the end of Phase 1 to match what was built. Results are in EVALUATION_REPORT_PHASE_1.md.
 
 Each fact lives in one document. If two disagree, the owner named here is right.
 

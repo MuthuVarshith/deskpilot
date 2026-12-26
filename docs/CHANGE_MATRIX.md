@@ -23,4 +23,4 @@ Compares the design before this revision with each of the 18 sections of the req
 | 15 | Three gate conditions | Ten, with pass rules, run counts and NOT TESTED status | Results must be real | EVALUATION_PLAN | Yes | G-1 to G-10 |
 | 16 | One architecture page and prompt v2 | 16 documents, each fact with one owner | Avoid conflicting copies | All | Yes | Consistency check |
 | 17 | Foundations agreed | Kept. FastAPI has a smaller role | Named pipes | ARCHITECTURE_DECISIONS | Yes | Review |
-| 18 | Review before building, then “start building” | No code until this revision is approved | Latest instruction | DEVELOPMENT_ROADMAP | Yes | Yuvaraj's approval |
+| 18 | Review before building, then “start building” | No code until this revision is approved | Latest instruction | DEVELOPMENT_ROADMAP | Yes | Varshith Muthu's approval |
