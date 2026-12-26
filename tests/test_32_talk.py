@@ -457,6 +457,12 @@ def test_an_answer_in_another_language_follows_a_word_in_the_spoken_one(env, ans
     assert about == "Telugu" and said.startswith(want)
 
 
+def test_steps_without_a_model_have_no_words_of_their_own():
+    """Those words would be spoken, and always in English."""
+    from deskpilot.agent_host.replay import FINISH
+    assert FINISH["reason"] == ""
+
+
 def test_a_wrong_claim_is_replaced(env):
     def body(core, e):
         p, x = small(core, e)
