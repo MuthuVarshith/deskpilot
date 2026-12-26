@@ -2,7 +2,7 @@
 
 A desktop agent that proves what it did. The agent only proposes actions. A separate harness checks them, asks a person when needed, carries them out, and then reads the application again to see what really happened.
 
-**Status: Phase 2, under way.** The harness, browser control and the floating button work against mock applications on Linux and on Windows Server. No real model, no real application and no real website has been used yet, and there is no desktop control. [docs/PROGRESS.md](docs/PROGRESS.md) has the steps. Phase 1 results, with failures first, are in [docs/EVALUATION_REPORT_PHASE_1.md](docs/EVALUATION_REPORT_PHASE_1.md).
+**Status: Phase 2, under way.** The harness, browser control and the floating button work against mock applications on Linux and on Windows Server. Three real NVIDIA models finished one small task with invented data. No real application or website has been used yet, and there is no desktop control. [docs/PROGRESS.md](docs/PROGRESS.md) has the steps. Phase 1 results, with failures first, are in [docs/EVALUATION_REPORT_PHASE_1.md](docs/EVALUATION_REPORT_PHASE_1.md).
 
 ## Run it
 
