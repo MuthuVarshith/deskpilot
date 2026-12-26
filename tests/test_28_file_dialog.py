@@ -37,7 +37,8 @@ NO = "FULL_PATH_IN_YOUR_FOLDERS_ONLY"
 
 @pytest.mark.parametrize("name", [
     "{0}/run.bat", "{0}/config.json", "{0}/../x.txt", "note.txt", "/etc/x.txt", "{0}/x.txt.", "",
-    '"{0}/x.txt" "{0}/y.txt"', "%APPDATA%/x.txt", "//server/share/x.txt", "*.txt", "{0}/x"])
+    '"{0}/x.txt" "{0}/y.txt"', "%APPDATA%/x.txt", "//server/share/x.txt", "*.txt", "{0}/x",
+    "{0}//x.txt"])
 def test_only_text_files_in_the_users_folders(tmp_path, name):
     name = name.format(tmp_path)
     assert says(tmp_path, name, save) == says(tmp_path, name, enter) == NO
