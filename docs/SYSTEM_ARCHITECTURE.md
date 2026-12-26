@@ -204,7 +204,7 @@ The user switches it on and off in the panel. While it is on, every sentence the
 | When | What happens |
 | --- | --- |
 | No task runs | DeskPilot reads the sentence back. The panel waits a moment after the sound, and then asks the core to start. A new sentence replaces the first one, and “no”, “stop” or “wrong” drops it |
-| No task runs, and the whole sentence is a simple command that only opens, looks or scrolls | It starts at once, without a read-back, also at a short pause while the person may still go on. DeskPilot says “Okay”, and “Done” only when the task is COMPLETE. A wrongly heard one opens the wrong window and nothing worse |
+| No task runs, and the whole sentence is a simple command (`core/learning/quick.py`) that only opens or scrolls something, or moves a window or tab | It starts at once, without a read-back, also at a short pause while the person may still go on. DeskPilot says “Okay”, and “Done” only when the task is COMPLETE. A wrongly heard one opens the wrong window and nothing worse |
 | The sentence goes on after such a start (“open Chrome … and search for buses”) | The whole sentence is a new wish with a read-back. It waits until the first part has ended, and the model is told what was said before |
 | A task runs | “Stop” makes the panel press the real Stop. Anything else is added to the request |
 | The plan is shown first | “Yes” or “no” counts, and “yes” only after the plan and the question were read aloud |

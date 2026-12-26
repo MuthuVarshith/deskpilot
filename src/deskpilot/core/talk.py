@@ -21,6 +21,7 @@ VOICES = ("supertonic/tts.json", "rasa/tokens.txt")   # the last file of each (s
 LINES, LINE = 6, 300                              # the talk that is remembered, and shown
 SPEAK_LIMIT = 30.0                                # the first time, the voice is loaded too
 AT_ONCE = ("ok", "done")                          # answers whose sound is kept ready
+AT_ONCE_TAKES = 5.0                               # after this a model may have taken over
 WISH_LIMIT = 60.0                                 # seconds to start what was read back
 
 # None of these sentences was checked by a native speaker yet (docs/PROGRESS.md).
@@ -228,8 +229,9 @@ class Talk:
         self.plan: dict[str, str] | None = None   # the question that was read aloud
         self.code: dict[str, str] | None = None   # a code that was read back, until the yes
         self.so_far: dict[str, Any] | None = None  # the words up to a pause, until the sentence ends
-        self.early: dict[str, str] | None = None  # what was started at that pause
-        self.short: set[str] = set()              # tasks that began without a read-back
+        self.early: str | None = None             # what was started at that pause
+        self.short: dict[str, float] = {}         # tasks that began without a read-back, and when
+        self.then: str | None = None              # a simple command said while one still ran
         self.told: set[str] = set()               # what the person was already called for
         self.stopped = False
         self.knows: dict[str, list[dict[str, str]]] = {}     # task: the talk before it
@@ -351,7 +353,7 @@ class Talk:
             if busy and MEANS.get(plain(text)) == "STOP":
                 return {"id": id, "stop": True}
             if not r["doubtful"] and self._at_once(text):
-                self.early = {"text": text, "task": self.p.current}
+                self.early = text
                 return {"id": id, "started": True}
             return {"id": id}
 
@@ -385,7 +387,7 @@ class Talk:
         self.lang, self.wish = language(text), None
         self._quiet()
         self._line("YOU", self._safe(text))
-        self.short.add(self.p.current)
+        self.short[self.p.current] = time.monotonic()
         self.say("ok")
         return True
 
@@ -393,11 +395,12 @@ class Talk:
         """What the words mean now. "stop": the panel must press the real Stop. "started": a simple
         command runs already."""
         core, means, running = self.p.core, MEANS.get(plain(text)), self.p.busy()
-        early, self.early = self.early, None
-        if early and plain(early["text"]) == plain(text):
+        early, self.early, self.then = self.early, None, None
+        if early and plain(early) == plain(text):
             return ""                              # done, or being done
-        if early and early["task"] == self.p.current and means != "STOP":
-            running = False                        # the sentence went on: a new wish, not a word
+        if running and means != "STOP" and time.monotonic() < \
+                self.short.get(self.p.current, 0.0) + AT_ONCE_TAKES:
+            running = False                        # a wish of its own, not a word about that command
         if doubtful and means is None:
             self.wish = None
             self._quiet()
@@ -418,6 +421,9 @@ class Talk:
             return ""
         if means is None and self._at_once(text):
             return "started"
+        if means is None and self.p.busy() and self.p.simple(text):
+            self.then = text                       # "scroll down", and again: one after the other
+            return ""
         before = list(self.lines)
         self._line("YOU", self._safe(text))
         if means in ("STOP", "NO"):
@@ -529,7 +535,11 @@ class Talk:
             self.say("stopped")
         self.stopped = stopped
         if stopped:
+            self.then = None
             return
+        if self.then and not self.p.busy():
+            text, self.then = self.then, None
+            self._at_once(text)
         for a in waiting:
             if a["fingerprint"] not in self.told:          # asked again after its time: said once
                 self.told.add(a["fingerprint"])

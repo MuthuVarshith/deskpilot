@@ -27,6 +27,8 @@ NO_PANEL = 3                                      # exit code: the panel does no
 AGENT_START = 30.0
 LOOK_EVERY = 5.0                                  # seconds between looks at the planned tasks
 WITHOUT_LOCK = frozenset({"voice.hear", "talk.heard", "talk.pause", "talk.next"})   # speech takes seconds
+AT_ONCE = frozenset({"command.start", "command.site", "command.scroll", "command.window",
+                     "command.tab", "desktop.open"})     # spoken, these need no read-back
 HEAR_LIMIT = 45.0                                 # the first time, the speech model is loaded too
 
 
@@ -326,7 +328,8 @@ class Program:
 
     def simple(self, text: str) -> bool:
         """A whole command that needs no model and only opens, looks or scrolls."""
-        return False
+        steps = quick_steps(text, self.core.desktop_apps())
+        return bool(steps) and all(s["action"] in AT_ONCE for s in steps)
 
     def start_task(self, request: str, plan: bool = False, film: bool = False,
                    saved_id: str | None = None,

@@ -208,6 +208,35 @@ def test_a_sentence_that_goes_on_is_a_wish_of_its_own(env):
     assert stop["stop"] is True
 
 
+def test_a_second_command_waits_for_the_first(env):
+    def body(core, e):
+        p, x = small(core, e)
+        x.hear("open chrome")
+        x.hear("open chrome")
+        p.view()
+        n = len(p.begun)
+        words = core.asked(p.current)
+        core.complete(p.current, True)
+        p.view()
+        after = len(p.begun)
+        p.talk.short[p.current] -= 60              # by now a model may work on it
+        x.hear("open chrome")
+        return n, words, after, len(p.begun), x.listen()[0]
+    n, words, after, last, said = env().run(body)
+    assert (n, words, after, last) == (1, "open chrome", 2, 2) and "too late" in said
+
+
+def test_only_what_opens_scrolls_or_moves_a_window_needs_no_read_back(env):
+    def body(core, e):
+        p, _ = small(core, e)
+        core.desktop_apps = lambda: ["notepad", "calculator"]
+        return [Program.simple(p, x) for x in (
+            "open notepad", "scroll down", "क्रोम खोलो", "మినిమైజ్", "open youtube", "new tab",
+            'open notepad and write "hello"', "what is 12 + 7", "open notepad and", "delete it")]
+    r = env().run(body)
+    assert r == [True, True, True, False, True, True, False, False, False, False]
+
+
 def test_a_stop_counts_at_a_pause_and_a_voice_that_is_off_hears_nothing(env):
     def body(core, e):
         p, x = small(core, e)

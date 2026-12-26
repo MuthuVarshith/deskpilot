@@ -469,7 +469,8 @@ def test_the_page_has_no_power_of_its_own(desk):
     assert names == ["allowTool", "blockTool", "checkAgain", "clearStop", "decide", "forget",
                      "giveCode", "goOn", "hear", "listen", "onOpen", "onView", "planTask", "quit",
                      "runNow", "runSaved", "save", "saveByItself", "setOpen", "setSize", "start",
-                     "stop", "talkGo", "talkHeard", "talkNext", "talkOff", "talkOn", "talkPause", "teach",
+                     "stop", "talkGo", "talkHeard", "talkNext", "talkOff", "talkOn", "talkPause",
+                     "teach",
                      "tools", "unplan", "unteach"]
     assert d.page.evaluate(
         "fetch('http://127.0.0.1:1/').then(() => 'ok', e => e.name)") == "TypeError"
