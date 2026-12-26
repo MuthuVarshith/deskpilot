@@ -137,7 +137,8 @@ class Program:
                 "voice.hear": self.hear, "saved.save": self.save, "saved.run": self.run_saved,
                 "saved.forget": self.core.learning.forget, "saved.go_on": self.go_on,
                 "tools.view": self.view_tools, "tools.allow": self.allow_tool,
-                "tools.block": self.trust.block, "lesson.add": self.teach, "lesson.forget": self.core.learning.unteach}
+                "tools.block": self.trust.block, "lesson.add": self.teach,
+                "lesson.forget": self.core.learning.unteach}
 
     def ask_person(self, task_id: str, kind: str, lines: list[str]) -> str:
         """The agent waits here: may the model go on, or is this plan right? A yes to either

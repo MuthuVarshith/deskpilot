@@ -14,8 +14,31 @@
 | 3.1 Thirty office tasks with real models | One round done: 90 runs, three models. Five runs for each task are paused, see the roadmap |
 | Mouse and keyboard, moved forward by Varshith Muthu | Built for Notepad, Calculator and File Explorer, with a visible pointer. Works on Windows Server 2025, and on Windows 11 without a model. NOT TESTED on a normal laptop. See below |
 | Smaller panel | Built: one line for a task, then the current step and Stop. Tested on Linux |
+| Voice in four languages | Built, on the computer only, see VOICE.md. NOT TESTED with a person's own voice or a real microphone |
+| Saved tasks, corrections, plan first, recording | Built. Notepad and Calculator tasks were repeated on Windows without a model |
+| One outside tool (MCP) | Built for programs on this computer, see MCP_TRUST_MODEL.md. Tested with a small test server only |
+| Installer | Built, see INSTALLER.md. Not signed. NOT TESTED on a normal laptop |
+| Success score | SCORE.md, made from the result files |
 
 One known weakness, seen once: with ten test files running at the same time on the Windows machine, a page read took longer than its limit and a real success was called UNCERTAIN. That is the safe answer, and the browser tests now run alone.
+
+## Everything together
+
+26 December 2026, GitHub's Windows Server 2025, `python -m evals.whole` with NVIDIA's Nemotron Super. The real program was started, and a program pressed the panel's buttons as a person would. The Telugu sentence “open Notepad and write నమస్కారం” was made by a speaking program and came out of a pretend microphone. What happened was read from Notepad, the files and the database. Raw results: `evals/results/whole_*.jsonl`.
+
+| Part | Result | Seconds |
+| --- | --- | --- |
+| Telugu speech becomes text, and starts nothing | PASS | 8 |
+| The plan is shown in Telugu, and nothing starts before the yes | PASS | 16 |
+| The model writes నమస్కారం in Notepad with mouse and keyboard, proven | PASS, 5 model calls | 16 |
+| The run was recorded | The test looked too early, while the file was still being written. Corrected in the test | |
+| The saved task repeats without a model | PASS, 0 model calls | 4 |
+| An outside tool, asked about first | PASS, and DeskPilot honestly says “not sure” | 17 |
+| Quit, and nothing is left running | PASS | 0 |
+
+One run, so this shows that it can work, not how often.
+
+**Found in the safety check of the new code and fixed:** in Notepad's “Save as” and “Open” windows the model could name any file on the computer. It could have written a program file or DeskPilot's own settings, or read a text file outside the user's folders. Now only the full path of a text file inside the chosen folders is accepted (SECURITY_MODEL.md section 8, `tests/test_28_file_dialog.py`).
 
 ## First look at real models
 

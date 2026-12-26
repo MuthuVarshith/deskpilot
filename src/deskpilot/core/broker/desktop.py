@@ -5,7 +5,7 @@ one element of the newest list. After every action the window is read again by a
 """
 
 import re
-from pathlib import PureWindowsPath
+from pathlib import Path, PureWindowsPath
 from typing import Annotated, Any, Literal
 
 from pydantic import BeforeValidator, Field, StringConstraints
@@ -209,6 +209,44 @@ def is_folder(s: dict[str, Any], e: dict[str, Any]) -> bool:
     return False
 
 
+# -- the window in which an application asks for a file ---------------------------------------
+
+TEXT_FILES = (".txt", ".csv", ".md", ".log")
+FILE_NAME = {"FileNameControlHost", "1001", "1148"}   # its field in every language of Windows
+SAVE_OR_OPEN = "1"                                # and its button
+
+
+def file_field(s: dict[str, Any]) -> dict[str, Any] | None:
+    found = [e for e in s["elements"] if e["role"] in ("Edit", "ComboBox") and (
+        e["auto"] in FILE_NAME or e["name"].lower().startswith("file name"))]
+    return next((e for e in found if e["role"] == "Edit"), found[0] if found else None)
+
+
+def may_use_file(name: str, folders: list[str]) -> bool:
+    """Only a full path of a text file inside the user's folders. Otherwise an application would
+    open or save what the file tools may not, such as DeskPilot's own settings."""
+    if re.search(r'["%*?<>|]|[ .]$|:.*:', name) or not name.lower().endswith(TEXT_FILES):
+        return False
+    p = Path(name)
+    return p.is_absolute() and any(p.resolve().is_relative_to(Path(f).resolve()) for f in folders)
+
+
+def file_dialog(a: Any, s: dict[str, Any], ctx: Context) -> str | None:
+    if a.app == "explorer" or (field := file_field(s)) is None:
+        return None
+    e = element(s, a.element) if hasattr(a, "element") else None
+    if isinstance(a, TypeText):
+        ours = e is not None and (e["auto"] in FILE_NAME or e["name"] == field["name"])
+        name = a.text if a.replace else e["value"] + a.text if e else ""
+        return "FULL_PATH_IN_YOUR_FOLDERS_ONLY" if ours and not may_use_file(
+            name, ctx.folders) else None
+    uses = {"Enter", "Space"} & set(a.keys) if isinstance(a, Press) else e is not None and (
+        e["auto"] == SAVE_OR_OPEN and e["role"] in PRESSABLE
+        or a.double and e["role"] not in FIELDS)
+    return "FULL_PATH_IN_YOUR_FOLDERS_ONLY" if uses and not may_use_file(
+        field["value"], ctx.folders) else None
+
+
 # -- checks before sending ----------------------------------------------------------------
 
 def screen_request(ctx: Context, app: str) -> dict[str, Any]:
@@ -245,6 +283,8 @@ def still_the_same(a: Any, ctx: Context, reader: Reader) -> str | None:
     now = read_screen(ctx, reader, a.app)
     if now is None:
         return "WINDOW_IS_GONE"
+    if refused := file_dialog(a, s, ctx) or file_dialog(a, now, ctx):
+        return refused
     if look_of(now) == look_of(s):
         return None
     if cautions(a, ctx) or e is None or now["title"] != s["title"]:
@@ -274,8 +314,7 @@ def open_check(a: Open, ctx: Context, reader: Reader) -> str | None:
         return "APP_NOT_ALLOWED"
     if a.path and "opens" not in known:
         return "APP_TAKES_NO_PATH"
-    if a.path and known["opens"] == "file" and not a.path.lower().endswith((".txt", ".csv",
-                                                                            ".md", ".log")):
+    if a.path and known["opens"] == "file" and not a.path.lower().endswith(TEXT_FILES):
         return "NOT_A_TEXT_FILE"
     return None
 

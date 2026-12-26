@@ -55,6 +55,19 @@ Quick tests run on every change. The slow Windows runs are for larger steps (put
 | Tool connections | One MCP server that the user adds, under MCP_TRUST_MODEL.md | More servers, sign-in |
 | Installer | One file for the user's own account, not signed | Signing, updates, size |
 
+**State, 26 December 2026:** all of these are built and joined, and one test ran through them on Windows, see PROGRESS.md.
+
+Proposed order of the rounds. Varshith Muthu decides:
+
+1. Use on a normal laptop by a person, with their own voice. Everything so far ran on test machines.
+2. Booking on websites and tasks at a set time (its own thread, joined when ready). The person solves CAPTCHAs and types codes.
+3. More applications, the new Notepad with tabs, and several screens.
+4. The score over all tasks five times each, with time for each task beside it.
+5. Saved tasks with a loop, such as “for each row in the sheet”.
+6. A look at what OpenAI's desktop agent does, from public material only, and a ranked list of what is worth building.
+7. A model on this computer. Set aside: the best small one did 8 to 10 of 10 office tasks and needed about 100 seconds for each, against 12 seconds at NVIDIA (SCORE.md).
+8. Spoken answers, and a signed, smaller installer.
+
 ### 2a. Voice
 
 Varshith Muthu asked for this on 26 December 2026: DeskPilot must listen to them, in English, Telugu, Kannada and Hindi.

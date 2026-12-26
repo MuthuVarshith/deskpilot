@@ -106,6 +106,35 @@ def test_notepad_types_and_saves(lab, tmp_path):
     assert out[-1].replace("\r\n", "\n") == text and out[2:4] == ["VERIFIED", "COMPLETE"]
 
 
+def test_save_as_only_in_the_users_folders(lab, tmp_path):
+    def body(do, core, e):
+        def starts(r, name, role):
+            got = [x["n"] for x in r.observation["elements"]
+                   if x["role"] == role and x.get("name", "").startswith(name)]
+            assert got, (name, r.state, r.detail, r.observation)
+            return got[0]
+        r = do("open", app="notepad")
+        r = do("type", app="notepad", element=find(r, "Text Editor"), text="Call Asha")
+        r = do("click", app="notepad", element=find(r, "File", "MenuItem"))
+        do("click", app="notepad", element=starts(r, "Save As", "MenuItem"))
+        r = do("look", app="notepad")
+        print(r.observation)
+        out, outside = [], tmp_path / "outside.txt"
+        early = do("click", app="notepad", element=starts(r, "Save", "Button"))
+        out.append(early.detail)                   # "*.txt" is not a path
+        for name in (e.docs / "note.bat", outside, e.docs / "note.txt"):
+            r = do("type", app="notepad", element=starts(early, "File name", "Edit"),
+                   text=str(name), replace=True)
+            out.append(r.detail or r.state)
+        r = do("click", app="notepad", element=starts(r, "Save", "Button"))
+        c = do("check", app="notepad", shows=["Call Asha"])
+        return [*out, r.state, c.state, sorted(x.name for x in e.docs.iterdir()), outside.exists()]
+    no = "CHANGED:FULL_PATH_IN_YOUR_FOLDERS_ONLY"
+    out = run(lab, tmp_path, body)
+    print(out)
+    assert out == [no, no, no, "VERIFIED", "VERIFIED", "VERIFIED", ["note.txt"], False]
+
+
 def test_explorer_opens_a_folder(lab, tmp_path):
     def body(do, core, e):
         (e.docs / "Invoices").mkdir()

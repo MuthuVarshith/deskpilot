@@ -1,4 +1,5 @@
-"""NVIDIA, Gemini, and a model on this computer. They turn a checked, masked request into the provider's own format.
+"""NVIDIA, Gemini, and a model on this computer. They turn a checked, masked request into the
+provider's own format.
 
 Used only by gateway.py, which has already masked and audited the body. An error never carries
 the provider's words, because they can repeat what we sent. Sources, read December 2026:

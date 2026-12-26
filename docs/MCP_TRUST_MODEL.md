@@ -10,6 +10,8 @@ Every MCP call passes through the same action gateway as a built-in tool.
 
 ## 2. What is built when
 
+**In the first whole version:** a server that is a program on this computer, named by the user in `config.json` under `tool_servers`, spoken to with the MCP SDK (`workers/tool_server.py`). The user allows each tool in the panel under Details, and is asked before every call. Its result is never proven, because only the server itself says that it worked, so such a task ends as “not sure”. Not built: remote servers, sign-in, DeskPilot as a server.
+
 | Phase 1 | Phase 6 |
 | --- | --- |
 | Registry, snapshots, change detection, allow-list, revocation, risk rules and tests against a **fake server in the test lab** | Real client and server using the MCP SDK, real transports, connection to outside servers |
