@@ -227,7 +227,7 @@ Owner of these rules. Code: `core/broker/desktop.py` and `workers/desktop.py`.
 
 - **Only windows it opened.** DeskPilot acts in a window that it opened itself during this task, checked by window and process number each time. Your other windows are never touched.
 - **Only listed programs.** Notepad, Calculator and File Explorer at first. The user can add more under `desktop_apps` in the settings. Programs that run commands or change the system, such as PowerShell or the registry editor, cannot be added at all. The program must be in the Windows or Program Files folder, where only an administrator can write.
-- **No picture leaves the computer.** The model gets a list of names and values from Microsoft UI Automation. It passes the same masking as every other text. No screenshot is taken.
+- **No picture leaves the computer.** The model gets a list of names and values from Microsoft UI Automation. It passes the same masking as every other text. No screenshot is taken, unless the user records the run (section 9). That film is never sent to a model.
 - **Password fields** are never read and never typed into. Placeholders for hidden values cannot be typed yet.
 - **What is under the pointer is checked** before each click. If another window covers the target, nothing is clicked.
 - **One action for each reading of the screen.** An action names the newest screen number. If the target has changed since then, the action is cancelled. This also prevents a double click by mistake.
@@ -236,3 +236,18 @@ Owner of these rules. Code: `core/broker/desktop.py` and `workers/desktop.py`.
 - **Not available at all:** the Windows key, Alt combinations, pasting, right-click, and typing into File Explorer's address bar, which can start programs.
 - Windows Explorer starts the programs, so they belong to the user. They stay open after Stop, with whatever was typed.
 - The ring with the label "DeskPilot" lets clicks through and never takes the keyboard.
+
+## 9. Recording a run
+
+Owner of these rules. Code: `workers/film.py`, `to_cover` in `core/broker/desktop.py`, `_picture` in `core/broker/engine.py`.
+
+**Nothing is recorded in general use.** A film is made only when the user switches it on for one run. It is then off again.
+
+- **One picture for each desktop step,** with the name of the step and a ring where DeskPilot clicked. At most 200. It is a GIF in the folder `recordings` beside DeskPilot's data. DeskPilot never sends it anywhere and never uses it as evidence.
+- **Only windows that DeskPilot opened.** Each window draws itself into the picture (`PrintWindow`), so another program lying on top of it is not in it. Nor is the desktop.
+- **Covered:** password fields, every element whose name or value holds a secret, fields whose name says so (such as "PIN" or "Card number"), secrets split over several fields, and texts that were too long to check whole. The whole element is covered, so a card number in a Notepad file hides the whole text.
+- **No picture at all** when the title holds a secret, when the window has more elements than DeskPilot reads, or when the screen was not the same before and after the picture.
+- Pictures are covered before they leave the film worker's memory. The file is written when the run has ended. Stop ends the film too, and then there is no file.
+- The film never changes the work. If the film worker fails, that run has no film, and the panel says so.
+
+**Limits.** DeskPilot knows only what UI Automation lists. Text that an application draws without listing it, such as inside a picture, is not covered. The masking can miss secrets, as MODEL_GATEWAY.md section 5 says. Personal data that is not a secret, such as names and email addresses, stays visible. So look at a film before you share it.

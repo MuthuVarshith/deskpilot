@@ -44,14 +44,27 @@ def windows(req: dict[str, Any]) -> list[tuple[tuple[int, int], Image.Image]]:
             memory.SelectObject(bitmap)
             ok = ctypes.windll.user32.PrintWindow(h, memory.GetSafeHdc(), 2)   # draw all of it
             if ok:
-                out.append(((x, y), Image.frombuffer("RGB", (w, t), bitmap.GetBitmapBits(True),
-                                                     "raw", "BGRX", 0, 1)))
+                page = Image.frombuffer("RGB", (w, t), bitmap.GetBitmapBits(True), "raw", "BGRX",
+                                        0, 1)
+                box = visible(h) or (x, y, right, bottom)
+                out.append((box[:2], page.crop((box[0] - x, box[1] - y, box[2] - x, box[3] - y))))
         finally:
             memory.DeleteDC()
             dc.DeleteDC()
             win32gui.ReleaseDC(h, source)
             win32gui.DeleteObject(bitmap.GetHandle())
     return out
+
+
+def visible(h: int) -> tuple[int, int, int, int] | None:
+    """The window without its invisible border for resizing, which would be drawn black."""
+    import ctypes
+    from ctypes import wintypes
+    r = wintypes.RECT()
+    failed = ctypes.windll.dwmapi.DwmGetWindowAttribute(      # 9: the frame that can be seen
+        wintypes.HWND(h), 9, ctypes.byref(r), ctypes.sizeof(r))
+    return None if failed or r.right <= r.left or r.bottom <= r.top else (
+        r.left, r.top, r.right, r.bottom)
 
 
 class Film:

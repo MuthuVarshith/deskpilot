@@ -218,12 +218,12 @@ def saved_film(core, e):
     return program.films.get(e.task)
 
 
-def show_in_log(name, path):
-    """The last picture, small, so that it can be looked at from the log. Invented data only."""
+def show_in_log(name, path, which=-1):
+    """One picture, small, so that it can be looked at from the log. Invented data only."""
     if folder := os.environ.get("DESKPILOT_SHOTS"):
         Path(folder).mkdir(exist_ok=True)
         shutil.copy(path, Path(folder) / f"{name}.gif")
-    small, out = pictures(path)[-1], io.BytesIO()
+    small, out = pictures(path)[which], io.BytesIO()
     small.thumbnail((640, 640))
     small.save(out, "JPEG", quality=60)
     data = base64.b64encode(out.getvalue()).decode()
@@ -252,7 +252,7 @@ def test_a_note_is_written_again_without_a_model_and_filmed(lab, tmp_path):
     assert texts == ["Shopping\nMilk\nMilk", "Trip\nTent\nCafé, 2 maps"]
     shots = pictures(r["film"])
     print("FILM", len(shots), shots[0].size, Path(r["film"]).stat().st_size, "bytes")
-    show_in_log("notepad", r["film"])
+    show_in_log("notepad", r["film"], 1)             # typing, with the ring at the place
     assert len(shots) == 4 and {p.size for p in shots} == {(1280, 800)}
     assert plain["film"] is None
 
@@ -292,8 +292,9 @@ def lies_over(rect):
 
 def test_a_film_shows_only_its_own_window_and_covers_a_card_number(lab, tmp_path):
     def body(do, core, e):
-        import win32gui
         from PIL import ImageGrab
+
+        from deskpilot.workers.film import visible
         out = {}
         for name, text in (("plain", "Hello\n" * 9), ("card", f"Rent\n{CARD}\n")):
             file = e.docs / f"{name}.txt"
@@ -302,7 +303,7 @@ def test_a_film_shows_only_its_own_window_and_covers_a_card_number(lab, tmp_path
             r = do("open", app="notepad", path=str(file))
             assert r.state == "VERIFIED", r
             screens = core.screens[e.task]
-            x, y, right, low = win32gui.GetWindowRect(screens.windows["notepad"]["hwnd"])
+            x, y, right, low = visible(screens.windows["notepad"]["hwnd"])
             field = next(x for x in screens.last["notepad"]["elements"]
                          if x["n"] == find(r, "Text Editor"))["rect"]
             fx, fy, fw, fh = field
@@ -332,6 +333,8 @@ def test_a_film_shows_only_its_own_window_and_covers_a_card_number(lab, tmp_path
                                   left + (fx - x + fw) * scale, top + (fy - y + fh) * scale)]
         inner = page.crop(box)
         colours = inner.getcolors(1 << 24)
+        edge = page.crop((round(left) + 2, box[1], round(left) + 5, box[3])).getcolors(1 << 24)
+        assert not any(max(c) < 16 for _, c in edge), edge        # no black border
         assert not any(near(c, (255, 0, 255)) for _, c in page.getcolors(1 << 24))
         cover = sum(n for n, c in colours if near(c, (0x22, 0x30, 0x2b)))
         share = cover / (inner.width * inner.height)

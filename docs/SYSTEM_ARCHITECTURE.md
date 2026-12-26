@@ -93,4 +93,40 @@ An MCP tool counts as an API route, with its lower evidence limit.
 
 ## 6. Learning cycle
 
-Teaching and correction produce workflow versions. A workflow is a list of proposals with inputs, so replay passes through the same gateway, approvals and verification. A workflow cannot carry an approval, a permission or a lower risk. This arrives in Phase 5 and needs no change to the harness.
+Owner of these rules. Code: `core/learning/saved.py` (what is saved), `core/learning/place.py` (how a place on the screen is known again) and `agent_host/replay.py` (the repeat).
+
+**A saved task is a list of proposals with slots for the user's own words.** Repeating it sends every step through the same gateway, approvals and verification as before. It needs no model while everything still fits.
+
+### What is saved
+
+- Only when the user asks, and only from a task that is COMPLETE. At most 100 tasks.
+- The request, and the proven steps. Failed attempts and `desktop.look` are left out.
+- **Inputs**: text in quotes, words with a digit, dot, slash or @, and words of the request that appear in an argument. The user can write new ones for each repeat.
+- For a desktop step, the place: the element's role, its name, which of its equals it was, and how many windows were open. If there are equals, also its neighbours. For an answer such as "Yes" or "OK", also the question. For keys, which go to whatever is in front, all buttons, menus and fields of the window.
+- **Never saved**: an approval, a permission, a result, a picture, or a position on the screen. A task with a hidden secret in its request is not saved. If a step holds one, or an action may have changed something unproven, only the request is kept, and a model plans it again.
+
+### Who decides each step
+
+| Mark | Meaning | Examples |
+| --- | --- | --- |
+| NEVER | The step repeats without a model | Everything in it came from the user, or it is a fixed command such as Ctrl+S or the button "Save" |
+| IF_CHANGED | It repeats only with the same inputs | The result that `desktop.check` looks for after a sum. With other numbers nobody knows it yet |
+| ALWAYS | A model decides again each time | Text, numbers, files or list entries that are not in the request, so they may have been read. In other applications, also what comes after reading data |
+
+### When a repeat ends
+
+The next step is sent only if the last one was VERIFIED. A desktop step is sent only if its place on the new screen equals the saved one. If something was renamed, is missing, doubled, or stands in another row, nothing is pressed. The core then reads the window once more before it sends, as always.
+
+The user is asked whether the model may go on: STEP_NOT_PROVEN, SCREEN_LOOKS_DIFFERENT or NEEDS_A_DECISION. Without a yes, or without a model, the task ends as PARTIAL. After a restart the rest of the steps is lost, and the user is asked in the same way. Risky actions ask for approval in every repeat. COMPLETE needs the same evidence as the first time, for desktop work a proven `desktop.check` as the last step.
+
+### Corrections
+
+- What the user teaches is a sentence of up to 300 characters, at most 30 of them. The model gets it with the next task, masked like every other text. Sentences with a secret are refused.
+- A correction to a saved task makes a new version without steps, so the model plans it again. When that run is COMPLETE and the user saves it, it becomes the next version. "Forget" deletes all versions.
+
+### Limits
+
+- A repeat does not understand conditions. "If the file says X, write Y" would be repeated as the steps of the first time. The final check proves only what it looks for.
+- A number clicked digit by digit is ALWAYS decided again. The same number sent as keys can repeat.
+- A place with the same names but another meaning cannot be noticed.
+- A window that changes its buttons on its own is handed over more often than needed.
