@@ -215,6 +215,8 @@ Low-level hooks have a weakness: if one is too slow, Windows 7 and later [remove
 
 If detection is not working, foreground mode is unavailable. Background work can continue.
 
+**As built now (first version).** There is no hook yet. While the pointer travels, DeskPilot compares its place with where it put it, about 80 times a second, and lets go if someone else moved it. While it types, it checks before each letter that its window is still in front. It does not notice a user who types into the same window at the same moment. DeskPilot's input carries a fixed mark, not yet a random one. The hook, and W-3, are still to do.
+
 ## 7. Elevated applications
 
 Windows blocks input from a normal program to one running as administrator, and `SendInput` [does not report that this was the cause](https://learn.microsoft.com/windows/win32/api/winuser/nf-winuser-sendinput). DeskPilot never runs as administrator. It detects an elevated window, marks it unsupported, and says so.

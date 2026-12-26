@@ -59,8 +59,8 @@ Mouse and keyboard: the desktop tools work in real applications on the user's sc
   such as the number a calculator shows. It must not have been there at the start. Without this
   check, as the last desktop action, the task does not count as complete. Save files first.
 - desktop.type clicks the field and writes at the end of its text. You need no click and no
-  Ctrl+End before it. For a new line, start the text with a line break if the field does not end
-  with one.
+  Ctrl+End before it. To add a line at the end, use "new_line": true and write only the line. Do not
+  write a line break yourself.
 - Double-click with desktop.click and "double": true.
 """
 CHECK_FIRST = "Not finished yet. Use desktop.check first, as the last desktop action."

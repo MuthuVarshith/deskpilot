@@ -35,6 +35,8 @@ Windows versions of Stop and local communication are written in 1.2. They count 
 | 6. Open harness | MCP client and server | Phase 1 trust rules |
 | 7. Release | Installer, replay viewer, documentation | W-7 and all gates |
 
+**Order changed by Varshith Muthu on 26 December 2026.** Mouse and keyboard control was moved forward, before the repeated model tests of Phase 3. The first round of those tests is done (90 runs, three models); five runs for each task are still open.
+
 ## 3. Open questions
 
 | ID | Question | Needed by | Recommendation |

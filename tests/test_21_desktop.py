@@ -166,6 +166,35 @@ def test_typed_text_is_compared_with_the_field(env):
     assert on(env, body, FakeDesktop()) == ["VERIFIED"] * 3 + ["COMPLETE"]
 
 
+@pytest.mark.parametrize("start", ["", "Tea", "Tea\n"])
+@pytest.mark.parametrize("text", ["Milk", "\nMilk"])
+def test_a_new_line_never_adds_an_empty_one(env, start, text):
+    fake = FakeDesktop()
+    fake.text = start
+
+    def body(do, core):
+        do("open", app="notepad")
+        return do("type", app="notepad", element=1, text=text, new_line=True).state, fake.text
+    assert on(env, body, fake) == ["VERIFIED", "Tea\nMilk" if start else "Milk"]
+
+
+def test_a_new_line_that_joined_the_last_one_is_not_accepted(env):
+    fake = FakeDesktop()
+    fake.text = "Tea\n"
+    call = fake.call
+
+    def joins(kind, req):
+        if req["driver"] == "desktop_type":
+            fake.text = "Tea"
+        return call(kind, req)
+    fake.call = joins
+
+    def body(do, core):
+        do("open", app="notepad")
+        return do("type", app="notepad", element=1, text="Milk", new_line=True).state, fake.text
+    assert on(env, body, fake) == ["UNCERTAIN", "TeaMilk"]
+
+
 def test_only_allowed_apps_and_only_windows_it_opened(env):
     fake = FakeDesktop()
 

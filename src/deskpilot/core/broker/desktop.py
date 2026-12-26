@@ -77,6 +77,7 @@ class TypeText(Strict):
     element: Number
     text: Annotated[str, StringConstraints(min_length=1, max_length=2000)]
     replace: bool = False
+    new_line: bool = False
 
 
 def joined(keys: Any) -> Any:
@@ -278,6 +279,16 @@ def changed_back(a: Any, ctx: Context, oid, reader: Reader, body) -> Finding:
                    detail="" if different else "NOTHING_CHANGED")
 
 
+def typed(a: TypeText, old: str) -> str:
+    """The keys to send. With new_line, DeskPilot works out whether a line break is needed: a model
+    cannot see the end of a field well, and an extra empty line is a wrong result."""
+    text, old = plain(a.text), plain(old)
+    if not a.new_line or a.replace:
+        return text
+    text = text.lstrip("\n")
+    return "\n" + text if old and not old.endswith("\n") else text
+
+
 def typed_back(a: TypeText, ctx: Context, oid, reader: Reader, body) -> Finding:
     now, before = read_screen(ctx, reader, a.app), ctx.screens.last[a.app]
     if now is None:
@@ -286,8 +297,9 @@ def typed_back(a: TypeText, ctx: Context, oid, reader: Reader, body) -> Finding:
     found = [x for x in now["elements"] if x["id"] == e["id"]]
     if not found:
         return Finding(False, detail="FIELD_IS_GONE")
-    have, old, want = plain(found[0]["value"]), plain(e["value"]), plain(a.text)
-    right = have == (want if a.replace else old.rstrip("\n") + want) or have == old + want
+    have, old, want = plain(found[0]["value"]), plain(e["value"]), typed(a, e["value"])
+    right = have == (want if a.replace else old + want) or (
+        not a.replace and not a.new_line and have == old.rstrip("\n") + want)
     return Finding(True, [{"text": a.text if right else have}], authoritative=False,
                    detail="" if right else "NOTHING_CHANGED" if have == old else "OTHER_TEXT")
 
@@ -360,7 +372,8 @@ def desktop_tools() -> list[Tool]:
              changed, changed_back, still_the_same, "It depends on the button",
              cautions=cautions),
         tool("type", TypeText, "UPDATE", lambda a, c: {
-            "driver": "desktop_type", **target(a, c), "text": plain(a.text),
+            "driver": "desktop_type", **target(a, c), "text": typed(
+                a, element(c.screens.last[a.app], a.element)["value"]),
             "replace": a.replace, "timeout": 15.0 + 0.05 * len(a.text)},
              lambda a: {"text": a.text}, typed_back, still_the_same,
              "The text can be removed again", cautions=cautions),
