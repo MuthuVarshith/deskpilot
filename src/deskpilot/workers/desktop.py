@@ -291,7 +291,7 @@ class Desktop:
         end = time.monotonic() + 8
         while time.monotonic() < end:
             try:
-                if self._read(req)["elements"]:
+                if len(self._read(req)["elements"]) > 1:            # the Close button is one
                     return
             except comtypes.COMError:
                 pass

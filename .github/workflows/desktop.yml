@@ -26,7 +26,15 @@ jobs:
           $k = 'HKCU:\Software\Microsoft\Windows\CurrentVersion\UserProfileEngagement'
           New-Item $k -Force | Out-Null
           Set-ItemProperty $k ScoobeSystemSettingEnabled 0 -Type DWord
-          Get-Process explorer, WWAHost, UserOOBEBroker -ErrorAction SilentlyContinue | Stop-Process -Force
+          $m = 'HKLM:\SOFTWARE\Microsoft\Windows\CurrentVersion\OOBE'
+          Get-ItemProperty $m | Out-String | Write-Host
+          Set-ItemProperty $m LaunchUserOOBE 0 -Type DWord
+          Set-ItemProperty $m SkipUserOOBE 1 -Type DWord
+          $p = 'HKLM:\SOFTWARE\Policies\Microsoft\Windows\OOBE'
+          New-Item $p -Force | Out-Null
+          Set-ItemProperty $p DisablePrivacyExperience 1 -Type DWord
+          Get-Process | Where-Object { $_.SessionId -ge 1 } | Select-Object -Expand Name | Sort-Object -Unique | Out-String | Write-Host
+          Get-Process CloudExperienceHost*, explorer, WWAHost, UserOOBEBroker -ErrorAction SilentlyContinue | Stop-Process -Force
           Start-Sleep 5
           if (-not (Get-Process explorer -ErrorAction SilentlyContinue)) { Start-Process explorer.exe }
           Start-Sleep 8
