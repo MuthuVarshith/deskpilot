@@ -11,10 +11,11 @@ from typing import Any
 from .broker import desktop
 from .broker.engine import Config, Core
 from .broker.pool import WorkerPool, supervisor_channel
-from .contract.models import Route
+from .contract.models import Risk, Route
 from .ipc import api
 from .ipc.auth import Role, role_key
 from .learning.saved import NotSaved
+from .mcp_trust.trust import NotAllowed, Trust
 
 SHELL_RESTARTS = 3
 AGENT_START = 30.0
@@ -33,6 +34,9 @@ class Program:
                 Route(r): v for r, v in a["routes"].items()})
         if sys.platform == "win32" or "desktop_apps" in config:
             desktop.register(self.core.registry, config.get("desktop_apps"))
+        self.trust = Trust(self.core)
+        self.servers = {n: self.trust.approve_program(n, c["command"])
+                        for n, c in config.get("tool_servers", {}).items()}
         self.agent_config = agent or {k: config[k] for k in ("provider", "model") if k in config}
         self.gateway_config = gateway or {"allowed": config.get("allowed_providers", []),
                                           "local_only": config.get("local_only", False)}
@@ -127,7 +131,8 @@ class Program:
                     request, plan, film), "app.view": self.view, "app.quit": self.quit.set,
                 "voice.hear": self.hear, "saved.save": self.save, "saved.run": self.run_saved,
                 "saved.forget": self.core.learning.forget, "saved.go_on": self.go_on,
-                "lesson.add": self.teach, "lesson.forget": self.core.learning.unteach}
+                "tools.view": self.view_tools, "tools.allow": self.allow_tool,
+                "tools.block": self.trust.block, "lesson.add": self.teach, "lesson.forget": self.core.learning.unteach}
 
     def ask_person(self, task_id: str, kind: str, lines: list[str]) -> str:
         """The agent waits here: may the model go on, or is this plan right? A yes to either
@@ -142,6 +147,19 @@ class Program:
             q = self.question = {"task_id": task_id, "kind": kind, "answer": "WAIT", "lines": [
                 mask(str(x))[:200] for x in lines[:10]]}
         return q["answer"]
+
+    def view_tools(self) -> list[dict[str, Any]]:
+        return [self.trust.shown(n) if state != "PROGRAM_NOT_FOUND" else
+                {"server": n, "problem": state, "tools": []}
+                for n, state in self.servers.items()]
+
+    def allow_tool(self, server: str, name: str, schema_hash: str) -> dict[str, Any]:
+        """One exact definition. Each use is still asked about, with all its values."""
+        try:
+            self.trust.review(server, name, schema_hash, kind="SEND", risk=Risk.HIGH)
+        except NotAllowed as why:
+            return {"refused": str(why)}
+        return {}
 
     def go_on(self, task_id: str, kind: str, yes: bool) -> None:
         q = self.question
@@ -214,7 +232,7 @@ class Program:
         core.handle_stops()
         out: dict[str, Any] = {"stopped": core.pool.control.stopped, "task": None,
                                "model": self.agent_config.get("model"), "waiting": [],
-                               "question": None, "saved": [
+                               "question": None, "tool_servers": len(self.servers), "saved": [
             {**{k: s[k] for k in ("saved_id", "name", "request", "inputs")},
              "steps": len(s["steps"]), "needs_model": not s["steps"] or any(
                  x["model"] == "ALWAYS" for x in s["steps"])}

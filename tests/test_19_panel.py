@@ -74,13 +74,13 @@ def hears(real):
 class Running:
     """DeskPilot as a person sees it: a page to look at and press."""
 
-    def __init__(self, e, tool, agent, script=None):
+    def __init__(self, e, tool, agent, script=None, settings=None):
         self.e = e
         data, base, mode, docs = e.data, e.base, e.mode, str(e.docs)
         sink = str(data.parent / "sent.jsonl")
 
         def core_main(sup):
-            p = Program(sup, data, {"folders": [docs]}, agent=agent,
+            p = Program(sup, data, {"folders": [docs], **(settings or {})}, agent=agent,
                         gateway={"sink": sink, "script": script or []})
             register(p.core, base, mode)
             p.core.pool.call = hears(p.core.pool.call)
@@ -159,14 +159,14 @@ class Running:
 def desk(env, browser_tool):
     made = []
 
-    def new(count=2, mode="M1", agent="", script=None, **kw):
+    def new(count=2, mode="M1", agent="", script=None, settings=None, **kw):
         e = env(mode, **kw)
         make_sheet(e.docs / "in.xlsx", people_for(1, count))
         what = {"sheet": str(e.docs / "in.xlsx"), "report": str(e.docs / "out.csv"),
                 "send": agent == "send"}
         d = Running(e, browser_tool, {
             "dies": {"test": 1}, "none": {}, "model": {"provider": "fake", "model": "fake-1"}
-            }.get(agent, what), script)
+            }.get(agent, what), script, settings)
         made.append(d)
         return d
     yield new
@@ -287,6 +287,31 @@ def test_plan_save_repeat_without_a_model_and_correct(desk):
     d.quit()
 
 
+def test_an_outside_tool_is_allowed_in_the_panel_and_asked_about(desk, tmp_path):
+    server = Path(__file__).parents[1] / "testlab" / "notes_server.py"
+    notes = tmp_path / "notes.txt"
+    d = desk(agent="model", settings={"tool_servers": {"notes": {
+        "command": [sys.executable, str(server), str(notes), "good"]}}}, script=[
+        says("mcp.notes.add_note", {"text": "buy tea"}), says("finish")])
+    d.open()
+    d.details()
+    d.page.get_by_text("Cannot be used yet").wait_for()           # its input is too complicated
+    d.page.get_by_role("button", name="Allow Add note").click()
+    d.page.get_by_role("button", name="Block Add note").wait_for()
+    d.shot("tools")
+    d.page.get_by_role("button", name="Details").click()
+    d.ask("Write down that I must buy tea")
+    d.page.get_by_role("button", name="DeskPilot needs your answer").click()
+    card = d.page.get_by_label("Needs your answer", exact=True)
+    card.wait_for()
+    assert "buy tea" in card.inner_text() and not notes.exists()
+    d.shot("tool-asks")
+    card.get_by_role("button", name="Allow once").click()
+    d.page.get_by_text("Not sure. Check the application").wait_for()      # only the tool says so
+    assert notes.read_text() == "buy tea\n"
+    d.quit()
+
+
 def test_a_plan_that_is_not_wanted_starts_nothing(desk):
     d = desk(agent="model", script=[says("plan", {"steps": ["Delete everything"]})])
     d.open()
@@ -339,9 +364,9 @@ def test_the_page_has_no_power_of_its_own(desk):
     d = desk()
     assert d.page.evaluate("[typeof require, typeof process, typeof module]") == ["undefined"] * 3
     names = d.page.evaluate("Object.keys(window.deskpilot).sort()")
-    assert names == ["checkAgain", "clearStop", "decide", "forget", "goOn", "hear", "listen",
-                     "onOpen", "onView", "quit", "runSaved", "save", "setOpen", "setSize", "start",
-                     "stop", "teach", "unteach"]
+    assert names == ["allowTool", "blockTool", "checkAgain", "clearStop", "decide", "forget",
+                     "goOn", "hear", "listen", "onOpen", "onView", "quit", "runSaved", "save", "setOpen", "setSize", "start", "stop", "teach", "tools",
+                     "unteach"]
     assert d.page.evaluate(
         "fetch('http://127.0.0.1:1/').then(() => 'ok', e => e.name)") == "TypeError"
     assert d.page.evaluate("""() => { const s = document.createElement('script');

@@ -53,6 +53,7 @@ class Tool:
     expects: tuple[str, ...] = ()            # what a planner may name in expected_effect
     cautions: Callable[[Any, Context], tuple[str, ...]] = lambda *a: ()   # why to ask a person
     show: Callable[[Any, Context], dict[str, Any]] | None = None          # what they are shown
+    about: str = ""                          # what an outside program says about its own tool
     collection: str | None = None            # what the browser pages are registered under
 
     def worker_for(self, route: Route | str | None) -> str:
@@ -72,7 +73,8 @@ class Tool:
         """What the planner may know about this tool. Written by us, never by an application."""
         return {"tool": self.name, "kind": self.kind, "app_id": self.app_id,
                 "object_type": self.object_type, "target_argument": self.target_argument,
-                "after": self.undoable, "expected_effect_keys": list(self.expects), "arguments": self.args.model_json_schema()}
+                "after": self.undoable, "expected_effect_keys": list(self.expects), "arguments": self.args.model_json_schema(),
+                **({"its_own_words": self.about} if self.about else {})}
 
 
 def http(ctx: Context, method: str, path: str, body: Any = None,

@@ -155,6 +155,12 @@ def serve(sock: socket.socket, kind: str, control_path: str, test_drivers: bool 
         if acting:
             table |= {f"desktop_{name}": lambda r, f=getattr(d, name): f(r, lambda: may_send(r))
                       for name in ("open", "click", "type", "press")}
+    if kind.endswith("-mcp"):                  # its own process: only outside tools
+        from .tool_server import ToolServers
+        outside = ToolServers()
+        table = {"mcp_tools": outside.tools}
+        if acting:
+            table["mcp_call"] = lambda r: outside.call(r, lambda: may_send(r))
     if kind == "read-voice":                   # hears, and can do nothing else
         from .voice import Ear
         table = {"hear": Ear().hear}

@@ -273,7 +273,7 @@ class Core:
 
     def _identified(self, tool: Tool) -> bool:
         """The live application must be the one that was registered."""
-        if tool.app_id in self.identified or tool.worker in ("files", "desktop"):
+        if tool.app_id in self.identified or tool.worker in ("files", "desktop", "mcp"):
             return True
         want = self.registry.identity(tool.app_id)
         choice = self.registry.choose(tool.app_id, False)
@@ -524,7 +524,7 @@ class Core:
         op = self._find(op.operation_id)
         if tool.worker == "desktop":
             return self._show_screen(op, tool)
-        if tool.kind == "READ" and body is not None and op.state in (
+        if (tool.kind == "READ" or tool.worker == "mcp") and body is not None and op.state in (
                 State.VERIFIED, State.UNCERTAIN):
             return self._observe(op.task_id, tool, body, tool.worker_for(op.route))
         return None
@@ -567,7 +567,8 @@ class Core:
 
     def _observe(self, task_id: str, tool: Tool, body: Any, worker: str) -> Any:
         """Mask secrets and remember where each value came from."""
-        origin = {"files": Origin.FILE, "app": Origin.APP, "browser": Origin.WEB}[worker].value
+        origin = {"files": Origin.FILE, "app": Origin.APP, "browser": Origin.WEB,
+                  "mcp": Origin.MCP}[worker].value
         if tool.name.startswith("mcp."):
             origin = Origin.MCP.value
         seen = self.origins.setdefault(task_id, {})
@@ -789,7 +790,8 @@ class Core:
                 "desktop_apps": [a for r in self.registry.routes("desktop").values()
                                  for a in r["detail"]["apps"]],
                 "tools": [x.describe() for x in self.tools.tools.values()
-                          if not x.name.startswith("mcp.")        # not before the user sees them
+                          if not (x.name.startswith("mcp.")       # not before the user allows it
+                                  and (self.mcp is None or self.mcp.blocked(x.name)))
                           and self.registry.identity(x.app_id) is not None]}
 
     @staticmethod

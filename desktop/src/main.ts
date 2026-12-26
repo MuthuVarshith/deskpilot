@@ -120,6 +120,10 @@ async function start(): Promise<void> {
     core.call("saved.go_on", { task_id, kind, yes: yes === true }));
   answer("teach", (lesson, task_id) => core.call("lesson.add", { lesson, task_id }));
   answer("unteach", (lesson_id) => core.call("lesson.forget", { lesson_id }));
+  answer("tools", () => core.call("tools.view"));
+  answer("allowTool", (server, name, schema_hash) =>
+    core.call("tools.allow", { server, name, schema_hash }));
+  answer("blockTool", (server, name) => core.call("tools.block", { server, name }));
   let limit: NodeJS.Timeout | undefined;
   answer("listen", async (on) => {
     listening = on === true;

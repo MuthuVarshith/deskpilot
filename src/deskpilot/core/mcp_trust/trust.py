@@ -1,4 +1,5 @@
-"""Trust rules for MCP tools. Mirrors docs/MCP_TRUST_MODEL.md. No real MCP protocol yet."""
+"""Trust rules for MCP tools. Mirrors docs/MCP_TRUST_MODEL.md. The protocol itself is in
+workers/tool_server.py; the older test server speaks plain HTTP."""
 
 import hashlib
 import json
@@ -11,6 +12,7 @@ from sqlalchemy import text
 
 from ..broker.tools import Tool, http
 from ..contract.models import Risk, Route, State
+from ..contract.program import identity
 from ..events import types as T
 from ..events.types import E
 from ..verify.grade import Finding
@@ -28,12 +30,13 @@ def definition_hash(d: dict[str, Any]) -> str:
 
 def args_model(schema: dict[str, Any]):
     """Only flat objects with simple fields. Anything else is refused rather than guessed."""
-    if schema.get("type") != "object" or set(schema) - {
-            "type", "properties", "required", "additionalProperties"}:
+    words = {"title", "description", "default"}             # they change nothing we rely on
+    if schema.get("type") != "object" or set(schema) - words - {
+            "$schema", "type", "properties", "required", "additionalProperties"}:
         raise NotAllowed("SCHEMA_NOT_SUPPORTED")
     fields = {}
     for name, p in schema.get("properties", {}).items():
-        if p.get("type") not in TYPES or set(p) - {"type", "description"} \
+        if p.get("type") not in TYPES or set(p) - {"type"} - words \
                 or not name.isidentifier():
             raise NotAllowed("SCHEMA_NOT_SUPPORTED")
         required = name in schema.get("required", [])
@@ -66,6 +69,60 @@ class Trust:
                 "idempotency": False, "search_reliable": False}}})
         self.sync(server)
 
+    def approve_program(self, server: str, command: list[str]) -> str:
+        """A server that is a program on this computer. The user named it in the settings."""
+        try:
+            who = identity(command)
+        except (OSError, ValueError):
+            return "PROGRAM_NOT_FOUND"
+        old = self.core.registry.identity(f"mcp:{server}")
+        changed = old is not None and old != who
+        with self.db.begin() as c:
+            c.execute(text("INSERT INTO mcp_servers(server_id, identity, status, approved_at) "
+                           "VALUES (:s, :i, 'APPROVED', :t) ON CONFLICT(server_id) DO UPDATE "
+                           "SET identity = :i, status = 'APPROVED', approved_at = :t"),
+                      {"s": server, "i": json.dumps(who), "t": self.core.clock().isoformat()})
+            if changed:                            # another program: every tool is reviewed again
+                c.execute(text("UPDATE mcp_tool_snapshots SET status = 'BLOCKED' WHERE "
+                               "server_id = :s"), {"s": server})
+        self.core.registry.register(f"mcp:{server}", who, "1", {Route.API: {
+            "status": "CONFIRMED", "best_grade": "C", "detail": {
+                "server": who, "timeout_ms": 30_000, "settle_ms": 0, "idempotency": False,
+                "search_reliable": False}}})
+        for name, definition in self._allowed(server):       # allowed before the last restart
+            self._add(server, name, definition, Risk.HIGH, False, "SEND")
+        return "CHANGED" if changed else "OK"
+
+    def _allowed(self, server: str) -> list[tuple[str, dict[str, Any]]]:
+        with self.db.begin() as c:
+            return [(r[0], json.loads(r[1])) for r in c.execute(text(
+                "SELECT tool_name, definition FROM mcp_tool_snapshots WHERE server_id = :s AND "
+                "status = 'ALLOWED'"), {"s": server})]
+
+    def block(self, server: str, name: str) -> None:
+        with self.db.begin() as c:
+            c.execute(text("UPDATE mcp_tool_snapshots SET status = 'BLOCKED' WHERE "
+                           "server_id = :s AND tool_name = :n"), {"s": server, "n": name})
+        self._cancel_waiting({f"mcp.{server}.{name}"}, "MCP_CHANGED")
+
+    def shown(self, server: str) -> dict[str, Any]:
+        """For the person: every tool the program offers now, and what they decided about it."""
+        live = self._live(server, self._read)
+        if live is None:
+            return {"server": server, "problem": "NO_ANSWER", "tools": []}
+        status, tools = self.sync(server), []
+        for name, d in live.items():
+            try:
+                args_model(d.get("inputSchema", {}))
+                usable = name.replace("-", "_").isidentifier()
+            except NotAllowed:
+                usable = False
+            tools.append({"name": name, "says": str(d.get("description", ""))[:300],
+                          "hash": definition_hash(d), "usable": usable,
+                          "allowed": status[name] == "ALLOWED"
+                          and f"mcp.{server}.{name}" in self.tools})
+        return {"server": server, "problem": "", "tools": tools}
+
     def _status(self, server: str) -> str | None:
         with self.db.begin() as c:
             return c.execute(text("SELECT status FROM mcp_servers WHERE server_id = :s"),
@@ -73,7 +130,9 @@ class Trust:
 
     def _live(self, server: str, reader) -> dict[str, dict[str, Any]] | None:
         detail = self.core.registry.routes(f"mcp:{server}")[Route.API]["detail"]
-        r = reader({"driver": "http", "method": "GET", "path": "/tools", "timeout": 2.0,
+        r = reader({"driver": "mcp_tools", "server": detail["server"], "timeout": 25.0}
+                   if "server" in detail else
+                   {"driver": "http", "method": "GET", "path": "/tools", "timeout": 2.0,
                     "base_url": detail["base_url"]})
         try:
             return {t["name"]: t for t in r["body"]["tools"]}
@@ -81,7 +140,8 @@ class Trust:
             return None
 
     def _read(self, req):
-        return self.core.pool.call("read-app", req, 3.0)
+        kind = "read-mcp" if req["driver"].startswith("mcp_") else "read-app"
+        return self.core.pool.call(kind, req, req["timeout"] + 1.0)
 
     def sync(self, server: str) -> dict[str, str]:
         """Save new definitions. New and changed tools are UNREVIEWED; others keep their status."""
@@ -113,7 +173,7 @@ class Trust:
         if row is None:
             raise NotAllowed("UNKNOWN_DEFINITION")
         d = json.loads(row)
-        model = args_model(d.get("inputSchema", {}))
+        args_model(d.get("inputSchema", {}))
         if kind == "READ":
             raise NotAllowed("READ_TOOLS_ARE_CHECKED_LIKE_WRITES")
         with self.db.begin() as c:
@@ -122,7 +182,18 @@ class Trust:
             c.execute(text("UPDATE mcp_tool_snapshots SET status = 'ALLOWED', risk = :r WHERE "
                            "server_id = :s AND tool_name = :n AND schema_hash = :h"),
                       {"s": server, "n": name, "h": schema_hash, "r": risk.value})
-        full = f"mcp.{server}.{name}"
+        return self._add(server, name, d, risk, trusted_read, kind)
+
+    def _add(self, server: str, name: str, d: dict[str, Any], risk: Risk, trusted_read: bool,
+             kind: str) -> str:
+        full, model = f"mcp.{server}.{name}", args_model(d.get("inputSchema", {}))
+        program = "server" in self.core.registry.routes(f"mcp:{server}")[Route.API]["detail"]
+
+        def send(a, c):
+            if not program:
+                return http(c, "POST", f"/call/{name}", a.model_dump())
+            return {"driver": "mcp_call", "server": c.profile["server"], "definition": d,
+                    "arguments": a.model_dump(exclude_none=True), "timeout": 30.0}
 
         def read_back(a, ctx, oid, reader, body):
             if not trusted_read:
@@ -133,10 +204,10 @@ class Trust:
                 return Finding(False, detail=r["detail_code"])
             return Finding(True, r["body"]["items"], authoritative=False)
 
-        tool = Tool(full, schema_hash[:12], f"mcp:{server}", kind, "mcp", model,
+        tool = Tool(full, definition_hash(d)[:12], f"mcp:{server}", kind, "mcp", model,
                     lambda a: a.model_dump(), "TASK", risk, "B" if trusted_read else "C",
-                    "Unknown; this is an outside tool", "app",
-                    request=lambda a, c: http(c, "POST", f"/call/{name}", a.model_dump()),
+                    "Unknown; this is an outside tool", "mcp" if program else "app",
+                    request=send, about=str(d.get("description", ""))[:300],
                     effect=lambda a: a.model_dump(), read_back=read_back,
                     max_grade="B" if trusted_read else "C")
         self.core.tools.tools.pop(full, None)

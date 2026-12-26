@@ -1,7 +1,7 @@
 // Everything from an application is shown as plain text. React never treats it as HTML.
 import { useEffect, useLayoutEffect, useRef, useState, type ReactNode } from "react";
 import { createRoot } from "react-dom/client";
-import type { Answer, Approval, Bridge, Saved, Step, View } from "./types";
+import type { Answer, Approval, Bridge, Saved, Step, ToolServer, View } from "./types";
 
 declare global { interface Window { deskpilot: Bridge } }
 const dp = window.deskpilot;
@@ -159,6 +159,35 @@ function Question({ q }: { q: NonNullable<View["question"]> }) {
       </div>
     </section>
   );
+}
+
+/** Tools of outside programs. Off until allowed here, and every use is still asked about. */
+function Tools({ failed }: { failed: (why: string) => void }) {
+  const [found, setFound] = useState<ToolServer[] | null>(null);
+  const look = () => dp.tools().then(setFound).catch(() => failed(""));
+  useEffect(() => { void look(); }, []);
+  if (!found) return <p className="mt-3 text-sm text-soft">Looking for connected tools</p>;
+  return <>{found.map((s) => (
+    <div key={s.server} className="mt-3">
+      <h2 className="text-xs font-semibold text-soft">Connected program: {s.server}</h2>
+      {s.problem && <p className="text-sm text-red">
+        {s.problem === "PROGRAM_NOT_FOUND" ? "The program was not found, or it is not allowed."
+          : "The program does not answer."}</p>}
+      <ul className="divide-y divide-line">{s.tools.map((t) => (
+        <li key={t.name} className="flex items-start gap-2 py-1.5 text-sm">
+          <span className="min-w-0 flex-1">{words(t.name)}
+            <span className="block break-words text-xs text-soft">It says: {t.says || "nothing"}
+            </span></span>
+          {!t.usable ? <span className="text-xs text-soft">Cannot be used yet</span>
+            : <Button aria-label={`${t.allowed ? "Block" : "Allow"} ${words(t.name)}`}
+              onClick={async () => {
+                const r = t.allowed ? await dp.blockTool(s.server, t.name)
+                  : await dp.allowTool(s.server, t.name, t.hash);
+                if ((r as Answer | null)?.refused) failed((r as Answer).refused!);
+                void look();
+              }}>{t.allowed ? "Block" : "Allow"}</Button>}
+        </li>))}</ul>
+    </div>))}</>;
 }
 
 const SLOT = /\ue000(\d+)\ue001/;
@@ -392,6 +421,7 @@ function Panel({ v }: { v: View | null }) {
                   Recording: {v.task.film}</p>}
                 {v.task.film === "" && <p className="mt-1 text-xs text-soft">
                   Nothing could be recorded in this run.</p>}</>}
+              {!busy && !!v?.tool_servers && <Tools failed={failed} />}
               <div className="mt-2 flex items-center gap-2 text-xs text-soft">
                 <span className="min-w-0 flex-1 truncate">
                   {v?.shortcut ? `Stop: ${v.shortcut}` : v?.model ?? ""}</span>

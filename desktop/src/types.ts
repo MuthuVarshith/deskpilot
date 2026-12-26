@@ -11,11 +11,16 @@ export type Saved = {
   saved_id: string; name: string; request: string; inputs: string[]; steps: number;
   needs_model: boolean;
 };
+export type ToolServer = {
+  server: string; problem: string;
+  tools: { name: string; says: string; hash: string; usable: boolean; allowed: boolean }[];
+};
 export type Answer = { refused?: string };
 export type View = {
   stopped: boolean;
   model: string | null;
   shortcut: string | null;
+  tool_servers: number;
   waiting: Approval[];
   task: { task_id: string; status: string; request: string; steps: Step[]; saved_id: string | null;
     film?: string | null; declined: boolean } | null;
@@ -35,6 +40,9 @@ export type Bridge = {
   goOn(taskId: string, kind: string, yes: boolean): Promise<unknown>;
   teach(lesson: string, taskId: string | null): Promise<Answer>;
   unteach(lessonId: string): Promise<unknown>;
+  tools(): Promise<ToolServer[]>;                 // starts the programs the user put in the settings
+  allowTool(server: string, name: string, hash: string): Promise<Answer>;
+  blockTool(server: string, name: string): Promise<unknown>;
   listen(on: boolean): Promise<unknown>;          // the microphone is refused at all other times
   hear(pcm: string, more: boolean): Promise<{ text?: string; refused?: string }>;
   decide(approvalId: string, fingerprint: string, approve: boolean): Promise<unknown>;
