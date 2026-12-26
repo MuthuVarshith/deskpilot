@@ -27,6 +27,8 @@ python tools/get_sqlite.py
 $env:PYTHONPATH = "src"; python -m deskpilot
 ```
 
+Or install it like any other program, with its own Python: [docs/INSTALLER.md](docs/INSTALLER.md).
+
 ## Where things are
 
 | Folder | Contents |
@@ -38,5 +40,6 @@ $env:PYTHONPATH = "src"; python -m deskpilot
 | `src/deskpilot/agent_host` | The scripted agent, and the planner that uses a model |
 | `desktop` | The floating button and panel |
 | `testlab` | Mock CRM, tasks and mail that misbehave on request |
+| `installer` | The script for the Windows installer |
 | `evals` | Scenarios, scorer, full evaluation, measurements |
 | `docs` | Design; start with `docs/README.md` |

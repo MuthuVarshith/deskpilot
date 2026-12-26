@@ -22,6 +22,7 @@ Each fact lives in one document. If two disagree, the owner named here is right.
 | MODEL_GATEWAY.md | Data leaving the computer |
 | MCP_TRUST_MODEL.md | MCP servers and tools |
 | WINDOWS_DRIVER_EXPERIMENT.md | Driver comparison and Windows checks |
+| INSTALLER.md | What is installed, where, and what stays; how the installer is made |
 | DATABASE_SCHEMA.md | Tables; database and event diagram |
 | PERFORMANCE_PLAN.md | Speed and memory targets |
 | EVALUATION_PLAN.md | Faults and the acceptance-test matrix |

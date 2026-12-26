@@ -1,0 +1,54 @@
+# Installer
+
+Owner of: what is installed, where it goes, what stays after removing it, and how the installer is made.
+
+One file, `DeskPilot-Setup-<version>.exe`, installs DeskPilot for the Windows user who runs it. It asks for no administrator rights and needs no other program: Python, SQLite and the panel are inside. Microsoft Edge, which comes with Windows, is used for browser tasks.
+
+## 1. What goes where
+
+| What | Where | After an update | After removing DeskPilot |
+| --- | --- | --- | --- |
+| The program | `%LOCALAPPDATA%\Programs\DeskPilot` (`python`, `src`, `desktop`) | Replaced | Gone |
+| Start menu | “DeskPilot”, “Set up DeskPilot” and “Uninstall DeskPilot” | Replaced | Gone |
+| The user's data: log, saved tasks, settings, recordings, speech model | `%LOCALAPPDATA%\DeskPilot` | Stays | **Stays** |
+| Files DeskPilot made | The folders chosen in the settings, first `Documents\DeskPilot` | Stay | **Stay** |
+| The model key | Windows Credential Manager, entry “DeskPilot” | Stays | **Stays** |
+
+The uninstaller says that these stay. To remove them too, delete the folder and the entry in Credential Manager by hand.
+
+Installing and removing stop while DeskPilot is running and ask to quit it first (panel, Details, Quit). A quiet installation then ends with an error and changes nothing.
+
+## 2. First start
+
+DeskPilot opens its panel without any setting, and says that no AI model is set up when a task is started.
+
+“Set up DeskPilot” (`python -m deskpilot.setup`) opens a console window. The installer also offers it at its end. It
+
+1. asks for the NVIDIA key. The typing is not shown. The key goes only into Windows Credential Manager, never into a file, an argument or a log;
+2. writes the model, the allowed provider and, if none was chosen before, the folder `Documents\DeskPilot` into `config.json`. Other settings stay;
+3. asks the model for one word and says whether it answered. Only fixed, invented text is sent;
+4. offers the speech model, if this version of DeskPilot has a download for it.
+
+It can be run again at any time, for example to change the key. DeskPilot reads its settings when it starts.
+
+## 3. What is inside
+
+- The official Python package for embedding, from python.org. Its `python313._pth` file lists the only places it loads from, so `PYTHONPATH`, another Python and the user's own packages change nothing.
+- The packages in `requirements-runtime.lock`, checked by hash: the tested versions from `requirements.lock` without the test tools. Make it again together with `requirements.lock`; the first lines of the file show the command.
+- The same layout as the repository, so the program finds the panel in one way everywhere.
+
+“DeskPilot” starts with `pythonw.exe`, which has no console. A reason not to start is therefore shown in a message window, and an error goes to `data\stderr.log`. Everything the supervisor starts uses `python.exe` with a hidden console, because otherwise each console program below it would open a window.
+
+## 4. Making it
+
+Push to `main` or `part/installer` with `[installer]` in the commit message. `.github/workflows/installer.yml` then makes the installer (`tools/build_installer.py`, `installer/deskpilot.iss`, Inno Setup 6), keeps it as an artifact for 7 days, and tries it (`tools/try_installer.py`): install with the administrator group switched off, look at the files and entries, start from the Start menu, press the buttons, set up an invented key in the console window, update, remove, and check what stayed. No secret is used. Python, SQLite and Inno Setup are fixed by version and SHA-256 or SHA3-256.
+
+## 5. What it does not do
+
+- **It is not signed.** Windows SmartScreen warns about an unknown publisher (“More info”, then “Run anyway”), and some companies block such files. The SHA-256 is printed by the workflow, so a copy can be compared.
+- It does not update itself. A new version is installed over the old one.
+- It does not start DeskPilot with Windows.
+- It does not support ARM or 32-bit Windows, or Windows before 10.
+- Everything in the program folder can be changed by programs of the same user, as with every installation without administrator rights.
+
+NOT TESTED: a normal laptop, Windows 10 and 11, an account that is not an administrator, SmartScreen, a virus scanner that objects, and a real key typed into the setup window.
