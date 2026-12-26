@@ -100,6 +100,7 @@ class Core:
         self.webs: dict[str, web.Web] = {}
         self.touched: dict[str, dict[str, Any]] = {}      # operation: the place it used
         self.filming: dict[str, bool] = {}    # tasks the person wants a film of: does it work?
+        self.last_read: list[Any] = []        # only while one action is being proven
         self.learning = Learning(self)
         self.mcp = None                       # set by mcp_trust.Trust.attach
         self.ready = False
@@ -571,30 +572,39 @@ class Core:
             driver=tool.worker_for(op.route), outcome=outcome, reported_success=ok,
             detail_code=r["detail_code"], object_id=oid)))
         op = self._find(op.operation_id)
-        self._verify(op, "INITIAL", body if ok else None)
+        reader = self._reader_after(tool, self._verify(op, "INITIAL", body if ok else None))
         op = self._find(op.operation_id)
         if tool.after:
-            return self._after(op, tool)
+            return self._after(op, tool, reader)
         if tool.worker == "desktop":
-            return self._show_screen(op, tool)
+            return self._show_screen(op, tool, reader)
         if (tool.kind == "READ" or tool.worker == "mcp") and body is not None and op.state in (
                 State.VERIFIED, State.UNCERTAIN):
             return self._observe(op.task_id, tool, body, tool.worker_for(op.route))
         return None
 
-    def _after(self, op: Operation, tool: Tool) -> Any:
+    def _reader_after(self, tool: Tool, proof: list[Any]) -> Callable[[dict], dict]:
+        """What the agent is shown after `look` and `check`: the read that has just proved them,
+        instead of the same read once more. After an action that touches something the window is
+        always read again, because more of it may have changed by then."""
+        read = self._reader(tool)
+        if tool.kind != "READ" or not proof or proof[1]["detail_code"] != "OK":
+            return read
+        return lambda req: proof[1] if req == proof[0] else read(req)
+
+    def _after(self, op: Operation, tool: Tool, reader: Callable | None = None) -> Any:
         try:
             args = self._tool_args(op)[1]
         except Exception:                         # the data was deleted
             return None
         return self._observe(op.task_id, tool, tool.after(
-            args, self._context(tool, op), self._reader(tool)), "browser")
+            args, self._context(tool, op), reader or self._reader(tool)), "browser")
 
-    def _show_screen(self, op: Operation, tool: Tool) -> Any:
+    def _show_screen(self, op: Operation, tool: Tool, reader: Callable | None = None) -> Any:
         """After every desktop action the agent sees the window again, masked."""
         args = self._tool_args(op)[1]
         app, before = args.app, self._screens(op.task_id).last.get(args.app)
-        now = desktop.read_screen(self._context(tool, op), self._reader(tool), app)
+        now = desktop.read_screen(self._context(tool, op), reader or self._reader(tool), app)
         if now is None:
             return {"app": app, "window": "It is closed, or it cannot be read."}
         if self.filming.get(op.task_id):
@@ -656,18 +666,21 @@ class Core:
 
     # --------------------------------------------------------- verification
 
-    def _verify(self, op: Operation, mode: str, body: Any, reason: str = "") -> None:
+    def _verify(self, op: Operation, mode: str, body: Any, reason: str = "") -> list[Any]:
+        """Returns the read that proved it, as [request, answer], or nothing."""
         if op.state is not State.VERIFICATION_PENDING:
             self.log.append(op.task_id, (E.VERIFICATION_STARTED, op.operation_id,
                             T.VerificationStarted(mode=mode, read_route=Route(op.route),
                                                   reason=reason)))
         v, observed, sources = self._judge(op, body)
+        proof, self.last_read = self.last_read, []
         event = {"VERIFIED": E.ACTION_VERIFIED, "FAILED": E.ACTION_FAILED,
                  "UNCERTAIN": E.ACTION_UNCERTAIN}[v.state]
         self._note_workers(op)
         self.log.append(op.task_id, (event, op.operation_id, T.Outcome(
             grade=v.grade, verifier=f"{op.tool}/1", observed=observed, mismatches=v.mismatches,
             effect=v.effect, detail=v.detail, object_id=v.object_id, secret_sources=sources)))
+        return proof if v.state == "VERIFIED" else []
 
     def _judge(self, op: Operation, body: Any) -> tuple[Verdict, dict, dict]:
         try:
@@ -685,8 +698,13 @@ class Core:
             return grade({}, Finding(False, detail="SECRET_UNAVAILABLE"), False), {}, {}
         limit = self.clock() + timedelta(milliseconds=settle or 0)
         delay = self.cfg.poll_ms / 1000
+        read = self._reader(tool)
+
+        def reader(req):
+            self.last_read = [req, read(req)]
+            return self.last_read[1]
         while True:
-            f = tool.read_back(args, ctx, op.object_id, self._reader(tool), body)
+            f = tool.read_back(args, ctx, op.object_id, reader, body)
             v = grade(expected, f, settle is not None)
             if v.settled or f.detail == "RESULT_LOST" or self.clock() >= limit:
                 break

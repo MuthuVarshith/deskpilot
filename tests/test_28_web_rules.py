@@ -618,3 +618,19 @@ def test_unknown_settings_are_refused(env):
             web.register(core.registry, {"steal": True})
         return True
     assert env().run(body)
+
+
+def test_a_page_is_not_read_a_third_time_after_a_look_or_a_check(env):
+    fake = FakeWeb()
+
+    def body(t, core):
+        def reads(tool, **kw):
+            fake.calls.clear()
+            r = t(tool, **kw)
+            assert r["state"] == "VERIFIED" and r["observation"]["elements"], r
+            return [k for k, q in fake.calls if q["driver"] == "web_screen"]
+        return [reads("type", element=t.n("From"), text="Pune"), reads("look"),
+                reads("check", shows=["Pune"])]
+    r, _ = on(env, fake, body)
+    # Typing: just before it, the proof after it, and once more, because lists can appear late.
+    assert r == [["read-web"] * 3, *[["act-web", "read-web"]] * 2]
