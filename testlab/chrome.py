@@ -30,7 +30,8 @@ class Chrome:
         reachable = "".join(f" , EXCLUDE {h}" for h in ("127.0.0.1", *hosts))
         ready = Path(folder) / "DevToolsActivePort"
         self.proc = subprocess.Popen(
-            [program(), *(["--window-size=1000,680", "--window-position=10,10"] if shown else
+            [program(), *(["--window-size=1000,680", "--window-position=10,10",
+                           "--test-type"] if shown else
                           ["--headless=new", "--window-size=1200,900"]),
              "--remote-debugging-port=0", "--no-first-run", "--no-default-browser-check",
              f"--user-data-dir={folder}",

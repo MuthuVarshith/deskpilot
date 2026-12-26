@@ -1,0 +1,46 @@
+name: Demo film
+# Runs only when the commit message holds "[demo]". Films the real program for README.md with
+# evals/demo.py. Everything comes out through the log: python -m evals.film LOG FOLDER.
+# The key is a repository secret of Varshith Muthu. Invented data only.
+on:
+  push:
+    branches: [main, claude/project-thread-ctu7kk]
+permissions:
+  contents: read
+jobs:
+  demo:
+    if: contains(github.event.head_commit.message, '[demo]')
+    runs-on: windows-latest
+    timeout-minutes: 35
+    env:
+      PYTHONPATH: src;.
+      PYTHONUTF8: "1"
+    steps:
+      - uses: actions/checkout@v5
+      - uses: actions/setup-python@v6
+        with:
+          python-version: "3.13"
+      - run: pip install --require-hashes -r requirements.lock
+      - run: python tools/get_sqlite.py
+      - uses: actions/setup-node@v5
+        with:
+          node-version: "22"
+      - name: Build the panel
+        working-directory: desktop
+        run: |
+          npm ci --ignore-scripts
+          npx --no-install install-electron
+          npm run build
+      - run: python -m deskpilot.setup_voice
+      - name: A made Telugu sentence, so that nobody's own voice is needed
+        shell: bash
+        run: python -m venv speaker && . speaker/Scripts/activate && pip install -q piper-tts && python -m evals.say said
+      - name: Put the key into this machine's Credential Manager
+        env:
+          NVIDIA_API_KEY: ${{ secrets.NVIDIA_API_KEY }}
+        run: python tools/ci_keys.py
+      - name: Film
+        timeout-minutes: 15
+        run: |
+          pip install -q imageio-ffmpeg==0.6.0
+          python -m evals.demo said/te-notepad-maya.wav --out demo-out

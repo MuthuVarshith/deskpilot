@@ -25,6 +25,7 @@ Each fact lives in one document. If two disagree, the owner named here is right.
 | VOICE.md | How DeskPilot listens, the speech model, its mistakes |
 | WEBSITES.md | Which websites may be tried, what their terms say, the practice sites |
 | INSTALLER.md | What is installed, where, and what stays; how the installer is made |
+| RELEASE_NOTES.md | The text of the next release on GitHub |
 | DATABASE_SCHEMA.md | Tables; database and event diagram |
 | PERFORMANCE_PLAN.md | Speed and memory targets |
 | EVALUATION_PLAN.md | Faults and the acceptance-test matrix |

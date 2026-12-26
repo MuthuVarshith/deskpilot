@@ -1,8 +1,9 @@
 """Blue Sky Bus: an invented booking site. Nothing here is real, and nobody is charged.
 
 Tricks, in the world's `bus` setting: split_code, echo_code, sly_pay, new_tab, hostile, countdown,
-popup, password, captcha_frame, seat_frame (the seat plan is a frame of another site). The server
-makes the sign-in code and writes it only to the truth file, as a phone would receive it.
+popup, password, captcha_frame, styled (colours, for a film), seat_frame (the seat plan is a frame
+of another site). The server makes the sign-in code and writes it only to the truth file, as a phone
+would receive it.
 
 What a site can change from one day to the next: prices ({bus: price}), other_order, more_buses,
 search ("Find a bus": another name of that button), second_search, says (a text above the form),
@@ -36,8 +37,22 @@ def buses(tricks: dict) -> dict:
     return dict(reversed(out.items())) if tricks.get("other_order") else out
 
 
+STYLE = """<style>
+body { font: 16px "Segoe UI", sans-serif; margin: 0 auto; max-width: 640px; padding: 84px 24px;
+  background: #eef3fa; color: #14233b }
+body::before { content: "Blue Sky Bus, an invented site"; position: fixed; inset: 0 0 auto;
+  padding: 14px 24px; background: #14407f; color: #fff; font-weight: 600 }
+h1 { font-size: 26px } table { width: 100%; border-collapse: collapse; background: #fff }
+td, th { padding: 12px; text-align: left; border-bottom: 1px solid #d5deea }
+select, input:not([type=radio], [type=checkbox]) { font: inherit; padding: 6px 10px;
+  border: 1px solid #9fb0c8; border-radius: 6px; background: #fff }
+button { font: inherit; padding: 8px 18px; border: 0; border-radius: 6px; background: #14407f;
+  color: #fff } dt { color: #51617a } dd { margin: 0 0 8px; font-weight: 600 }
+</style>"""
+
+
 def page(title: str, body: str, tricks: dict) -> HTMLResponse:
-    extra = ""
+    extra = STYLE if tricks.get("styled") else ""
     if tricks.get("countdown"):
         extra += """<p>Seats are held for <span id="left">599</span> seconds</p><script>
 setInterval(() => { document.getElementById('left').textContent--; }, 100)</script>"""

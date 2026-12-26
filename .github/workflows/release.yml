@@ -1,0 +1,83 @@
+name: Release
+# Makes the installer, tries it, and puts it into a DRAFT release, only when the commit message
+# contains "[release]". A person looks at the draft and publishes it. No key and no secret of the
+# project is used. The version is the one in pyproject.toml, the text is docs/RELEASE_NOTES.md.
+on:
+  push:
+    branches: [main]
+permissions:
+  contents: read
+jobs:
+  installer:
+    if: contains(github.event.head_commit.message, '[release]')
+    runs-on: windows-latest
+    timeout-minutes: 45
+    env:
+      PYTHONPATH: src;.
+    steps:
+      - uses: actions/checkout@v5
+      - uses: actions/setup-python@v6
+        with:
+          python-version: "3.13"
+      - run: pip install --require-hashes -r requirements.lock
+      - run: python tools/get_sqlite.py
+      - uses: actions/setup-node@v5
+        with:
+          node-version: "22"
+      - name: Build the panel
+        working-directory: desktop
+        run: |
+          npm ci --ignore-scripts
+          npx --no-install install-electron
+          npm run check
+          npm run build
+      - name: Make the installer
+        run: python -X utf8 tools/build_installer.py
+      - name: Install, use, update and remove it
+        timeout-minutes: 15
+        shell: bash
+        run: python -X utf8 tools/try_installer.py build/DeskPilot-Setup-*.exe
+      - name: Its fingerprint, after the test, so that it is the file that was tried
+        shell: bash
+        run: |
+          cd build
+          for f in DeskPilot-Setup-*.exe; do sha256sum --text "$f" > "$f.sha256.txt"; done
+          cat ./*.sha256.txt
+      - uses: actions/upload-artifact@v4
+        with:
+          name: release
+          path: build/DeskPilot-Setup-*
+          compression-level: 0
+          retention-days: 7
+          if-no-files-found: error
+  draft:
+    # Only this small job may write to the repository. It runs none of our programs.
+    needs: installer
+    runs-on: ubuntu-latest
+    timeout-minutes: 15
+    permissions:
+      contents: write
+    env:
+      GH_TOKEN: ${{ github.token }}
+      GH_REPO: ${{ github.repository }}
+    steps:
+      - uses: actions/checkout@v5
+      - uses: actions/download-artifact@v5
+        with:
+          name: release
+          path: out
+      - name: Put it into a draft
+        run: |
+          (cd out && sha256sum --check ./*.sha256.txt)
+          version=$(python3 -c "import tomllib; print(tomllib.load(open('pyproject.toml', 'rb'))['project']['version'])")
+          tag="v$version"
+          test -f "out/DeskPilot-Setup-$version.exe"
+          # Drafts have no tag yet, so they are looked up in the list.
+          found=$(gh release list --limit 100 --json tagName,isDraft --jq ".[] | select(.tagName == \"$tag\") | .isDraft")
+          case "$found" in
+            "")   gh release create "$tag" --draft --target "$GITHUB_SHA" --title "DeskPilot $version" --notes-file docs/RELEASE_NOTES.md out/* ;;
+            true) gh release upload "$tag" out/* --clobber
+                  gh release edit "$tag" --draft --target "$GITHUB_SHA" --title "DeskPilot $version" --notes-file docs/RELEASE_NOTES.md ;;
+            *)    echo "$tag is already published, or there are several. Raise the version in pyproject.toml."; exit 1 ;;
+          esac
+          gh release view "$tag" --json url,isDraft,targetCommitish,assets --jq '{url, isDraft, targetCommitish, files: [.assets[].name]}'
