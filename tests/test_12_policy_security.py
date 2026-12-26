@@ -413,7 +413,9 @@ def test_stop_survives_a_restart(env):
     assert e.run(lambda core, e: core.propose(e.customer()).detail) == "STOPPED"
 
 
-def test_when_the_supervisor_dies_everything_ends(env):
+@pytest.mark.parametrize("again", range(3))
+def test_when_the_supervisor_dies_everything_ends(env, again):
+    """Windows ends the job by itself, but not at once on a busy machine. The time is printed."""
     e = env()
     out = e.data / "pids"
 
@@ -426,13 +428,24 @@ def test_when_the_supervisor_dies_everything_ends(env):
         while not out.exists() or not out.read_text():
             time.sleep(0.01)
         os.kill(pid, getattr(signal, "SIGKILL", signal.SIGTERM))
-        time.sleep(0.3)
-        return [psutil.Process(p).status() if psutil.pid_exists(p) else "gone"
-                for p in map(int, out.read_text().split())]
+        begun = time.monotonic()
+
+        def state(p):
+            try:
+                return psutil.Process(p).status()
+            except psutil.NoSuchProcess:
+                return "gone"
+        while True:
+            now = [state(p) for p in map(int, out.read_text().split())]
+            took = time.monotonic() - begun
+            if set(now) <= {"gone", psutil.STATUS_ZOMBIE} or took > 5:
+                print(f"SUPERVISOR DIED: core and worker {now} after {took:.2f} s")
+                return now
+            time.sleep(0.02)
     seen = []
     with pytest.raises(AssertionError, match="without an answer"):
         e.run(body, during=lambda p: seen.extend(kill(p)))
-    assert set(seen) <= {"gone", psutil.STATUS_ZOMBIE}
+    assert seen and set(seen) <= {"gone", psutil.STATUS_ZOMBIE}
 
 
 def test_worker_refuses_old_stop_number_and_wrong_drivers(env):
