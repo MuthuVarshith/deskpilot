@@ -114,7 +114,7 @@ def sherpa(folder: Path, model: str) -> Say:
             g.num_steps, g.extra = 5, {"lang": lang}
         else:
             text = re.sub(r"[.?!।]+", ",", text).strip(" ,")       # it adds noise at a full stop
-            g.sid, g.extra = SPEAKER[lang], {"emotion_id": STYLE}
+            g.sid, g.extra = SPEAKER[lang], {"emotion_id": str(STYLE)}
         a = program.generate(text, g)
         return a.samples, a.sample_rate
     return say

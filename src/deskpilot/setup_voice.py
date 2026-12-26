@@ -70,7 +70,13 @@ CONVERSATION = (
                  8253, "42078d3aef1cd43ab43021f3c54f47d2d75ceb4e75f627f118890128b06a0d09")},
          ("sherpa-onnx-supertonic-3-tts-int8-2026-05-11.tar.bz2", 128774318,
           "82fa96f91c4ef8abaae3a14a3f4153facf88bed821d1f7331cec2700f432c427")),
-
+    More("vits_rasa_13, the Telugu and Kannada voice, by AI4Bharat, licence CC BY 4.0",
+         "rasa", ("https://huggingface.co/MatiasLin/sherpa-onnx-vits-rasa-13/resolve/"
+                  "b5afd4e991e3bdd6195528de650e2ed219d47506",), {
+             "model.onnx": (
+                 123338635, "4473f8d0b6f738196c1626bbf337cda99b34749b638bb7234c4cb8e1992bf804"),
+             "tokens.txt": (                      # the last one, as above
+                 9556, "32ad56b2533484ccd61f8c783cc32b1f90ae06e65469476548c2f832eb6d3a9c")}),
 )
 TRIES, PIECE = 5, 1 << 20
 

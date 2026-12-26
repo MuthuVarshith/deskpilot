@@ -44,9 +44,6 @@ jobs:
         shell: bash
         run: |
           d=$(python -c "from deskpilot.__main__ import home; print(home() / 'speech')")
-          mkdir -p "$d/rasa"
-          for f in model.onnx tokens.txt README.md; do curl -fsSL -o "$d/rasa/$f" https://huggingface.co/MatiasLin/sherpa-onnx-vits-rasa-13/resolve/b5afd4e991e3bdd6195528de650e2ed219d47506/$f; done
-          ls -l "$d/rasa"; sha256sum "$d"/rasa/*; cat "$d/rasa/README.md"
           python -X utf8 /dev/stdin "$d" <<'PY'
           import sys, time, pathlib, numpy as np
           sys.path[:0] = ["src", "."]
@@ -58,7 +55,7 @@ jobs:
           hear = voice.sherpa(d)
           for who, text in (("te", "పని పూర్తయింది, నేను సరిచూశాను. ఇంకేమైనా చేయాలా?"), ("kn", "ಕೆಲಸ ಮುಗಿದಿದೆ, ನಾನು ಪರಿಶೀಲಿಸಿದ್ದೇನೆ. ಇನ್ನೇನಾದರೂ ಮಾಡಬೇಕೇ?")):
               print(who, "missing letters", {c for c in text if c not in t})
-              for style in (0, 3, 4, 10, 16):
+              for style in (0, 3, 4, 10, 99):
                   speak.STYLE = style
                   b = time.time(); x, r = speak.sherpa(d, "te")(text, who); b = time.time() - b
                   x = speak.even(x, r); y = speak.resample(x, 24000, 16000)
