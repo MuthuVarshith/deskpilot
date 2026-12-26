@@ -47,7 +47,9 @@ jobs:
       - name: Everything together
         if: always()
         timeout-minutes: 12
-        run: python -m evals.whole said/te-notepad-maya.wav --out whole-out
+        run: |
+          pip install -q imageio==2.37.2 imageio-ffmpeg==0.6.0
+          python -m evals.whole said/te-notepad-maya.wav --out whole-out --film
       - uses: actions/upload-artifact@v5
         if: always()
         with:
