@@ -171,6 +171,9 @@ def serve(sock: socket.socket, kind: str, control_path: str, test_drivers: bool 
     if kind == "read-voice":                   # hears, and can do nothing else
         from .voice import Ear
         table = {"hear": Ear().hear}
+    if kind == "read-speak":                   # speaks, and can do nothing else
+        from .speak import Mouth
+        table = {"speak": Mouth().speak}
     if kind == "read-film":                    # pictures of a run, when the person asked for it
         from .film import Film
         f = Film()

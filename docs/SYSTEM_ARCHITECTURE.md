@@ -107,6 +107,7 @@ Owner of these rules. Code: `core/learning/saved.py` (what is saved, and which s
 - **By itself** only if a model was asked in that run, the steps can be repeated, the first one needs no model, and the request holds no secret. So a run that only repeated saved steps, and steps with a secret in them are not saved. An action that the user declined makes a task PARTIAL, so it is not saved either. An error while saving never changes the result of the task.
 - **Not by itself: requests with a condition**, such as "if", "unless", "until", "every" or "all" outside quotes. Saved steps cannot look at what is there this time (see Limits). Such a saved task also never answers a typed request; the user can still run it from the list. The list of words is in English, Hindi, Telugu and Kannada and is not complete.
 - The name is the request, shortened. A task with the same request gets a new version instead of a second entry, and only if its steps changed. The newest 5 versions are kept.
+- **Not by itself: what only the talk explains.** A task that got spoken words while it ran is not saved by itself, because its steps belong to no single sentence. A task that began after other talk is not saved by itself either. A sentence that points back, such as “do it again” or “write that there”, is not compared with saved tasks when there was talk before it. The list of such words is in four languages and is not complete.
 - At most 100 tasks. When the list is full, the one saved by itself that was not used for the longest time makes room. One that the user saved with the button is never dropped.
 - The request, and the proven steps. Failed attempts and `desktop.look` are left out.
 - **Inputs**: text in quotes, words with a digit, dot, slash or @, and words of the request that appear in an argument. The user can write new ones for each repeat.
@@ -191,3 +192,27 @@ A task can be planned for later, once, daily, on weekdays or weekly. The person 
 - The clock on the wall counts, so 9:00 stays 9:00 when daylight saving changes. At most 50 plans.
 
 Limits: the laptop must be on, awake and signed in, and DeskPilot must be running. DeskPilot does not wake a sleeping laptop. A locked screen blocks mouse and keyboard. If nobody is there to answer a question, the task waits.
+
+## 8. The conversation
+
+Owner of these rules. Code: `core/talk.py`. How sound becomes words and words become sound is in VOICE.md.
+
+The user switches it on and off in the panel. While it is on, every sentence they say reaches the core as text.
+
+**What a spoken sentence can do**
+
+| When | What happens |
+| --- | --- |
+| No task runs | DeskPilot reads the sentence back. The panel waits a moment after the sound, and then asks the core to start. A new sentence replaces the first one, and “no”, “stop” or “wrong” drops it |
+| A task runs | “Stop” makes the panel press the real Stop. Anything else is added to the request |
+| The plan is shown first | “Yes” or “no” counts, and “yes” only after the plan and the question were read aloud |
+| A website asks for a sign-in code | The person says it digit by digit. DeskPilot reads the digits back, and only a “yes” after that gives the code to that website, through the same door as the code field in the panel (SECURITY_MODEL.md, section 10) |
+| An approval, a sign-in or CAPTCHA, a payment or a saved task that no longer fits waits | **Nothing.** DeskPilot asks for the answer on the screen. The words go neither to the agent nor into the remembered talk, because they may be a code |
+
+- **Only what was read back can start.** The panel names the read-back it played. The core refuses one whose sound was never given out, that was replaced or dropped, or that is older than 60 seconds. If the words were not understood well, nothing starts and DeskPilot asks again.
+- **Words during a task count as the user's request does**, for example for the question whether an address came from the user. They are masked, saved like the request, and given to the agent between two steps. The agent cannot finish while there are words it has not read. If it gives up at that very moment, DeskPilot says that the words came too late.
+- **The evidence decides what is claimed.** The model's own sentence is spoken alone only when the task is COMPLETE. Otherwise a fixed sentence says first that the work is partly done, failed or uncertain, and the model's words follow only when it gave up, as its reason. An answer without any action is introduced as “only an answer”. A sentence of the model can still be wrong in its details, as COMPLETE has the limits of section 2.
+- The talk is kept in memory only, the last six sentences, and is forgotten when it is switched off. A new task gets them as data, never as a request, because an answer can repeat text from a page.
+- Secrets are hidden in what is spoken and shown.
+
+**Locks.** Everything in the core happens one at a time, except recognising and speaking, which can take seconds. Those two run without the core's lock, each with a lock of its own, and take the core's lock only to read or change the talk.

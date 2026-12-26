@@ -296,7 +296,8 @@ def filmed(core, e, fake, think, film=True, **kw):
     e.task = core.create_task("Do it")
     if film:
         core.filming[e.task] = True
-    program = SimpleNamespace(core=core, data=e.data, films={})
+    program = SimpleNamespace(core=core, data=e.data, films={}, talk=SimpleNamespace(
+        ended=lambda *a: None))
     r = plan(core, e, think, approve=True, **kw)
     Program.finished(program, e.task)
     return r, program.films.get(e.task), e.data.parent / "recordings"
@@ -405,7 +406,8 @@ def test_stop_ends_the_film_and_leaves_no_file(env):
         core.handle_stops()
         fake.film_fails = ""
         core.pool.call = type(core.pool).call.__get__(core.pool)       # the real workers again
-        program = SimpleNamespace(core=core, data=e.data, films={})
+        program = SimpleNamespace(core=core, data=e.data, films={}, talk=SimpleNamespace(
+        ended=lambda *a: None))
         outcome = Program.finished(program, e.task, True)
         return outcome, program.films[e.task], (e.data.parent / "recordings").exists()
     assert e.run(body) == ["BLOCKED", "", False]

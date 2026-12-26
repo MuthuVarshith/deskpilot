@@ -10,7 +10,7 @@ One file, `DeskPilot-Setup-<version>.exe`, installs DeskPilot for the Windows us
 | --- | --- | --- | --- |
 | The program | `%LOCALAPPDATA%\Programs\DeskPilot` (`python`, `src`, `desktop`) | Replaced | Gone |
 | Start menu | “DeskPilot”, “Set up DeskPilot” and “Uninstall DeskPilot” | Replaced | Gone |
-| The user's data: log, saved tasks, settings, recordings, speech model | `%LOCALAPPDATA%\DeskPilot` | Stays | **Stays** |
+| The user's data: log, saved tasks, settings, recordings, speech models | `%LOCALAPPDATA%\DeskPilot` | Stays | **Stays** |
 | Files DeskPilot made | The folders chosen in the settings, first `Documents\DeskPilot` | Stay | **Stay** |
 | The model key | Windows Credential Manager, entry “DeskPilot” | Stays | **Stays** |
 
@@ -27,7 +27,7 @@ DeskPilot opens its panel without any setting, and says that no AI model is set 
 1. asks for the NVIDIA key. The typing is not shown. The key goes only into Windows Credential Manager, never into a file, an argument or a log;
 2. writes the model, the allowed provider and, if none was chosen before, the folder `Documents\DeskPilot` into `config.json`. Other settings stay;
 3. asks the model for one word and says whether it answered. Only fixed, invented text is sent;
-4. offers the speech model (VOICE.md), about 500 MB.
+4. offers the speech models for listening and speaking (VOICE.md), about 760 MB.
 
 It can be run again at any time, for example to change the key. DeskPilot reads its settings when it starts.
 

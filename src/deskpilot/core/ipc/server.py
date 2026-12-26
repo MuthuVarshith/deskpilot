@@ -8,6 +8,7 @@ import sys
 import threading
 from collections import Counter
 from collections.abc import Callable
+from contextlib import nullcontext
 from pathlib import Path
 from typing import Any
 
@@ -27,9 +28,11 @@ class Server:
     def __init__(self, path: str | Path, keys: dict[Role, bytes],
                  methods: dict[Role, dict[str, Callable[..., Any]]],
                  lock: threading.Lock | None = None, connections: int = MAX_CONNECTIONS,
-                 gone: Callable[[Role], None] = lambda role: None):
+                 gone: Callable[[Role], None] = lambda role: None,
+                 free: frozenset[str] = frozenset()):
         """`lock` is shared when two servers reach one core. `gone` runs when a proven client
-        leaves."""
+        leaves. `free` names methods that take the lock themselves, and only for short."""
+        self.free = free
         self.keys, self.methods, self.path = keys, methods, path
         self.closing = False
         self.refused = 0
@@ -119,7 +122,7 @@ class Server:
             log.warning("call refused role=%s method=%s", role, method[:40])
             return {"error": "NOT_ALLOWED"}
         try:
-            with self.lock:
+            with nullcontext() if method in self.free else self.lock:
                 return {"result": f(**params)}
         except (TypeError, ValidationError, KeyError, ValueError):
             return {"error": "BAD_REQUEST"}
