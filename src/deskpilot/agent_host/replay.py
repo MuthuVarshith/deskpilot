@@ -9,7 +9,7 @@ import json
 import re
 from typing import Any
 
-from ..core.learning.place import found, place
+from ..core.learning.place import found, place, spot, spotted
 
 FINISH = {"action": "finish", "arguments": {}, "reason": "All saved steps are proven",
           "expected_effect": {}}
@@ -33,8 +33,8 @@ def in_words(s: dict[str, Any]) -> str:
         return f"Click “{s['place']['name'] or 'a button without a name'}”"
     if name == "check":
         return "Check that this is shown: " + ", ".join(a["shows"])
-    values = ", ".join(str(v) for v in a.values() if isinstance(v, str | int | float)
-                       and not isinstance(v, bool) and v != "")
+    values = ", ".join(str(v) for k, v in a.items() if isinstance(v, str | int | float)
+                       and k not in ("screen", "element") and not isinstance(v, bool) and v != "")
     return name.replace("_", " ").capitalize() + (f": {values}" if values else "")
 
 
@@ -69,7 +69,12 @@ class Replay:
         args = dict(s["arguments"])
         if "keys" in args:
             args["keys"] = as_keys(args["keys"])
-        if "screen" in args:
+        if s["tool"].startswith("web.") and args.get("screen") is not None:
+            if look := self._on_page(done, s["place"], args):
+                return look
+            if self.why:
+                return None
+        elif "screen" in args and not s["tool"].startswith("web."):
             last, screen = self._screen(done, args["app"])
             if screen is None and last != "desktop.look":      # after a person was asked
                 return {"action": "desktop.look", "arguments": {"app": args["app"]},
@@ -79,6 +84,26 @@ class Replay:
         self.at += 1
         return {"action": s["tool"], "arguments": args, "reason": "A step of a saved task",
                 "expected_effect": s["expected"]}
+
+    def _on_page(self, done: list[tuple[str, dict[str, Any]]], want: dict[str, Any],
+                 args: dict[str, Any]) -> dict[str, Any] | None:
+        """Fills in the numbers of today. A page may still be loading, or have several parts, so
+        it is looked at once more before a model is asked."""
+        said, result = next(((json.loads(x), r) for x, r in reversed(done)
+                             if x.startswith('{"action": "web.')), ({"action": ""}, {}))
+        page = result.get("observation")
+        if isinstance(page, dict) and "screen" in page:
+            now = spot(page, None)
+            if "role" in want:
+                args["element"] = spotted(page, want)
+            if args.get("element") if "role" in want else now == want:
+                args["screen"] = page["screen"]
+                return None
+        if said["action"] == "web.look":
+            self._end("SCREEN_LOOKS_DIFFERENT")
+            return None
+        return {"action": "web.look", "arguments": {"part": want.get("part", 1)},
+                "reason": "To see the page again", "expected_effect": {}}
 
     @staticmethod
     def _screen(done: list[tuple[str, dict[str, Any]]], app: str) -> tuple[str, Any]:

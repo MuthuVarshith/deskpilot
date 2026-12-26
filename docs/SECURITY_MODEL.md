@@ -244,8 +244,9 @@ Owner of these rules. Code: `core/broker/desktop.py` and `workers/desktop.py`.
 Since 26 December 2026 DeskPilot saves the steps of a finished task by itself, and uses them again for the same request (SYSTEM_ARCHITECTURE.md, section 6). For privacy and safety this means:
 
 - **Only DeskPilot's own steps.** Nothing that the user does with mouse or keyboard is recorded, and no picture is taken.
-- **What is kept:** the request, the text that DeskPilot typed, and the names of the buttons and fields it used, in the database on this computer. A task with a secret in its request or its steps is not saved by itself. Personal data that is not a secret, such as a name, is kept until the user presses Forget.
+- **What is kept:** the request, the text that DeskPilot typed, and the names of the buttons and fields it used, in the database on this computer. Of a website also the address without numbers and tokens, and the heading above the button. A task with a secret in its request is not saved by itself, and neither is a step with a secret. Personal data that is not a secret, such as a name, is kept until the user presses Forget.
 - **No permission is kept.** Each repeated step passes the gateway again, and a risky one is asked about each time.
+- **A website cannot steer it.** Names from a page are kept as data, compared letter by letter, and never become part of an instruction to a model. If the page changed, the step is not sent. Everything else is as if the model had proposed the step: the same rules for addresses and sites, the same refusals for paying, and a new question for each button that sends, books or cancels. A repeated step can do nothing that the gateway would not allow the model. A sign-in code is in no saved step; the person is asked for a new one.
 - **A page or a file cannot start it.** Only a request from the user, or a plan they agreed to, is compared with the saved tasks.
 - **The user can switch it off,** and only the panel can reach the switch.
 

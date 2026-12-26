@@ -7,6 +7,7 @@ page, and nothing else in DeskPilot ever holds it.
 
 import re
 import unicodedata
+from collections import Counter
 from ipaddress import ip_address
 from typing import Annotated, Any, Literal
 from urllib.parse import urlsplit
@@ -168,6 +169,7 @@ class Web:
         self.request, self.local, self.vault = request, local, vault
         self.tabs: list[str] = []                         # the newest one is in use
         self.count, self.part = 0, 1
+        self.shown: dict[str, Any] = {}                   # `last` as the agent got it, masked
         self.last: dict[str, Any] | None = None           # the newest numbered screen
         self.before: dict[str, Any] | None = None         # read just before the last action
         self.target: dict[str, Any] | None = None         # the element in `before`
@@ -362,10 +364,17 @@ def for_model(w: Web) -> dict[str, Any]:
     part = min(w.part, parts)
     if parts > 1:
         out |= {"part": part, "parts": parts}
+    every = without_secrets(s, w.vault)
+    here = every[(part - 1) * PART:part * PART]
     out["elements"] = [
         {"n": e["n"], **{k: e[k] for k in SHOWN if e.get(k)},
-         **({"options": e["options"][:60]} if e.get("options") else {})}
-        for e in without_secrets(s, w.vault)[(part - 1) * PART:part * PART]]
+         **({"options": e["options"][:60]} if e.get("options") else {})} for e in here]
+    if parts > 1:                                  # an equal that this part does not show
+        same = lambda e: (e["role"], e["name"], e.get("site") or "")  # noqa: E731
+        more = Counter(map(same, every)) - Counter(map(same, here))
+        for e, x in zip(here, out["elements"], strict=True):
+            if more[same(e)]:
+                x["also_in_other_parts"] = more[same(e)]
     if s.get("cut"):
         out["cut"] = True
     for e in out["elements"]:
