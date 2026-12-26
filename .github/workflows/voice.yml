@@ -10,6 +10,12 @@ jobs:
     if: contains(github.event.head_commit.message, '[voice check]')
     runs-on: ubuntu-latest
     timeout-minutes: 40
+    strategy:
+      fail-fast: false
+      matrix:
+        run:
+          - pip install onnx && python -m evals.voice_try /tmp/v/sravaani-1.5 /tmp/said
+          - rm -r /tmp/v/srav* /tmp/v/*300M* && cd /tmp/v && curl -fsSL https://github.com/k2-fsa/sherpa-onnx/releases/download/asr-models/sherpa-onnx-omnilingual-asr-1600-languages-1B-ctc-v2-int8-2026-02-05.tar.bz2 | tar xj && cd - && python -m evals.voice /tmp/v --count 40 --made /tmp/said
     steps:
       - uses: actions/checkout@v5
       - uses: actions/setup-python@v6
@@ -33,4 +39,4 @@ jobs:
           ls -l sravaani-1.5; sha256sum sravaani-1.5/*; cat sravaani-1.5/README.md; head -c 300 sravaani-1.5/tokens.txt
       - name: Made sentences
         run: pip install -q piper-tts && python -m evals.say /tmp/said || echo "NOT TESTED made sentences"
-      - run: python -m evals.voice /tmp/v --count 40 --made /tmp/said
+      - run: ${{ matrix.run }}
