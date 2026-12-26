@@ -2,11 +2,16 @@
 // Numbers in, numbers out: no page and no microphone, so it can be tested alone.
 export const RATE = 16000, FRAME = 320;                     // 20 ms
 const MS = (ms: number) => Math.round(ms / 20);             // milliseconds as frames
-const BEFORE = MS(300), START = MS(100), QUIET = MS(700), SHORTEST = MS(180), LONGEST = MS(29_000);
+const BEFORE = MS(300), START = MS(100), QUIET = MS(700), PAUSE = MS(240), SHORTEST = MS(180),
+  LONGEST = MS(29_000), SHORT = MS(12_000);
 // SHORTEST is short because “stop” is a short word. The core decides whether it was speech at all.
 const LEAST = 0.008, ABOVE = 3, OVER_US = 2;
 
-export type Found = { kind: "begin" } | { kind: "drop" } | { kind: "end"; sound: Float32Array };
+export type Found = { kind: "begin" } | { kind: "drop" } 
+  /** A short pause: the sentence may be over. Only in the first 12 seconds. */
+  | { kind: "pause"; sound: Float32Array }
+  /** `same`: nothing was said after the last pause. */
+  | { kind: "end"; sound: Float32Array; same: boolean };
 
 export class Finder {
   /** While DeskPilot itself speaks, only a louder voice counts: a little of its sound comes back. */
@@ -17,6 +22,7 @@ export class Finder {
   private loud = 0;                                         // loud frames in this piece
   private quiet = 0;                                        // quiet frames in a row
   private speaking = false;
+  private paused = false;                                   // told, and quiet since then
 
   /** One frame of 20 ms. */
   hear(frame: Float32Array): Found | null {
@@ -39,20 +45,29 @@ export class Finder {
       return { kind: "begin" };
     }
     // The end of a word is softer than its start, so staying in needs less.
-    if (level > needed * 0.6) { this.loud += 1; this.quiet = 0; } else this.quiet += 1;
-    if (this.quiet < QUIET && this.frames.length < LONGEST) return null;
-    const piece = this.frames, enough = this.loud >= SHORTEST;
+    if (level > needed * 0.6) { this.loud += 1; this.quiet = 0; this.paused = false; }
+    else this.quiet += 1;
+    const enough = this.loud >= SHORTEST;
+    if (this.quiet < QUIET && this.frames.length < LONGEST) {
+      if (this.quiet !== PAUSE || !enough || this.frames.length > SHORT) return null;
+      this.paused = true;
+      return { kind: "pause", sound: this.sound() };
+    }
+    const sound = this.sound(), same = this.paused;
     this.reset();
-    if (!enough) return { kind: "drop" };
-    const sound = new Float32Array(piece.length * FRAME);
-    piece.forEach((f, i) => sound.set(f, i * FRAME));
-    return { kind: "end", sound };
+    return enough ? { kind: "end", sound, same } : { kind: "drop" };
+  }
+
+  private sound(): Float32Array {
+    const sound = new Float32Array(this.frames.length * FRAME);
+    this.frames.forEach((f, i) => sound.set(f, i * FRAME));
+    return sound;
   }
 
   /** Forgets everything but the noise of the room. */
   reset(): void {
     this.frames = [];
     this.run = this.loud = this.quiet = 0;
-    this.speaking = false;
+    this.speaking = this.paused = false;
   }
 }

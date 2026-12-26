@@ -25,7 +25,7 @@ SHELL_START = 45.0                                # seconds for the panel to con
 NO_PANEL = 3                                      # exit code: the panel does not stay open
 AGENT_START = 30.0
 LOOK_EVERY = 5.0                                  # seconds between looks at the planned tasks
-WITHOUT_LOCK = frozenset({"voice.hear", "talk.heard", "talk.next"})        # speech takes seconds
+WITHOUT_LOCK = frozenset({"voice.hear", "talk.heard", "talk.pause", "talk.next"})   # speech takes seconds
 HEAR_LIMIT = 45.0                                 # the first time, the speech model is loaded too
 
 
@@ -212,6 +212,7 @@ class Program:
                     request, plan, film), "app.view": self.view, "app.quit": self.quit.set,
                 "voice.hear": self.hear, "talk.on": self.talk.switch_on,
                 "talk.off": self.talk.switch_off, "talk.heard": self.talk.heard,
+                "talk.pause": self.talk.pause,
                 "talk.next": self.talk.next, "talk.go": self.talk.go, "saved.save": self.save, "saved.run": self.run_saved,
                 "saved.forget": self.core.learning.forget, "saved.go_on": self.go_on,
                 "saved.by_itself": self.save_by_itself,
@@ -320,6 +321,10 @@ class Program:
             return {"refused": r["detail_code"]}
         return {"text": r["body"]["text"],
                 "doubtful": r["body"].get("doubtful") is True} if r["body"] else {}
+
+    def simple(self, text: str) -> bool:
+        """A whole command that needs no model and only opens, looks or scrolls."""
+        return False
 
     def start_task(self, request: str, plan: bool = False, film: bool = False,
                    saved_id: str | None = None,

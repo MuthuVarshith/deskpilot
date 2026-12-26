@@ -89,9 +89,11 @@ NOT TESTED: how pleasant and clear the voices are to a person who speaks these l
 
 - **The microphone stays open from one press to the next.** The panel and the round button show it the whole time. It ends by itself after 3 minutes without words, and with Stop or Quit. DeskPilot never opens it by itself.
 - **Only speech leaves the page.** `finder.ts` cuts out the pieces that are louder than the room, with 0.3 s before them and 0.7 s of quiet after them, at most 29 s. Everything else is forgotten at once. The pieces go to the voice process on the same computer, never further.
-- **What was heard is read back before it starts anything.** Then there are 1.2 seconds to object. “No” drops it, other words replace it, and a doubtful sentence is asked for again.
+- **It listens at each pause.** After 0.24 s of quiet, in the first 12 s of a sentence, the sound so far goes to the voice process already. “Stop” and simple commands count then. If nothing more is said, the words are known when the sentence ends and are not recognised a second time.
+- **What was heard is read back before it starts anything,** except a simple command that only opens, looks or scrolls (SYSTEM_ARCHITECTURE.md, section 8). Then there are 1.2 seconds to object. “No” drops it, other words replace it, and a doubtful sentence is asked for again.
 - **A sign-in code can be said**, digit by digit, when a website asks for one. DeskPilot reads it back and uses it only after a “yes”. The panel shows dots, and nothing keeps it. People in the room can hear it, so the field in the panel stays there too.
 - **Speaking interrupts.** DeskPilot is silent as soon as it hears a voice. If it was only a noise, it goes on where it was. Because its own voice is played by the same page, the browser's echo canceller can take it out of the microphone's sound.
+- When the talk begins, DeskPilot says that it listens, and loads the speech model meanwhile. The sound of “Okay” and “Done” is made once for each language and kept in memory, so that these answers come at once.
 - One sentence is made while the last one is heard, so that the gaps are short.
 
 The panel, the core, the agent and pretend speech models are tested together in `tests/test_33_talk_panel.py`. NOT TESTED: real speakers next to a real microphone, a noisy room, and whether the fixed Hindi, Telugu and Kannada sentences in `core/talk.py` sound natural to a native speaker.
