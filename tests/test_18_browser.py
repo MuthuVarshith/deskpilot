@@ -153,11 +153,16 @@ def test_the_browser_opens_no_port_and_ends_with_its_worker(env):
                  if c.status == psutil.CONN_LISTEN]
         for kind in ("read-browser", "act-browser"):
             core.pool.drop(kind, "TEST", end=True)
+
+        def lives(p):
+            try:
+                return p.is_running() and p.status() != "zombie"
+            except psutil.NoSuchProcess:           # it ended between the two questions
+                return False
         limit = time.monotonic() + 5
-        while any(p.is_running() and p.status() != "zombie" for p in family) \
-                and time.monotonic() < limit:
+        while any(map(lives, family)) and time.monotonic() < limit:
             time.sleep(0.05)
-        left = [p.name() for p in family if p.is_running() and p.status() != "zombie"]
+        left = [p.pid for p in family if lives(p)]
         return [len(family) > 2, ports, left]
     assert e.run(body) == [True, [], []]
 

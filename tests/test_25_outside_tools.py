@@ -109,7 +109,8 @@ def test_no_answer_after_sending_is_never_tried_again(env):
         full = allow(trust)
         tool = core.tools.get(full)
         real = tool.request
-        object.__setattr__(tool, "request", lambda a, c: {**real(a, c), "timeout": 2.0})
+        object.__setattr__(tool, "request", lambda a, c: {
+            **real(a, c), "timeout": 8.0})        # the program must start within it
         r = use(core, e)
         again = use(core, e)
         return r.state, again.state, again.detail, lines(trust)

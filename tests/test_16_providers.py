@@ -244,7 +244,7 @@ def test_a_local_model_is_only_on_this_computer(local):
 
 def test_a_local_model_that_is_not_running_is_said_so():
     def closed(host, timeout):
-        return http.client.HTTPConnection("127.0.0.1", 9, timeout=1)
+        return http.client.HTTPConnection("127.0.0.1", 9, timeout=10)      # Windows tries for 2 s
     gw = Gateway({"local": Local(closed)}, {"local"}, lambda r: True, lambda i, o: None,
                  sleep=lambda s: None)
     assert gw.ask({"task_id": "t", "provider": "local", "model": "m", "messages": [
