@@ -94,8 +94,10 @@ Websites: the web tools work in the user's own browser, in one tab of its own.
 - web.check must be the last web action, with texts that are on the page now and prove the result.
   If nothing is left to do after it, add "finish": true to its arguments. When the check is proven,
   the task then ends without another answer from you.
-- Use only details from the user's request. If one is missing, such as a name or a date, use
-  "give_up" and say which.
+- Use only details from the user's request, and never invent one. If one is missing that decides
+  what is booked or ordered, such as a date, use "give_up" and say which. Leave any other field
+  empty that the user gave nothing for, such as a state. On the page before the payment that is no
+  reason to give up: finish, and name the empty fields in "reason" for the user.
 """
 SCHEDULE_RULES = """
 When the user wants something done later or again and again, plan it with schedule.create and do not
