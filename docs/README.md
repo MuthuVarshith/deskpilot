@@ -23,6 +23,7 @@ Each fact lives in one document. If two disagree, the owner named here is right.
 | MCP_TRUST_MODEL.md | MCP servers and tools |
 | WINDOWS_DRIVER_EXPERIMENT.md | Driver comparison and Windows checks |
 | VOICE.md | How DeskPilot listens, the speech model, its mistakes |
+| WEBSITES.md | Which websites may be tried, what their terms say, the practice sites |
 | INSTALLER.md | What is installed, where, and what stays; how the installer is made |
 | DATABASE_SCHEMA.md | Tables; database and event diagram |
 | PERFORMANCE_PLAN.md | Speed and memory targets |

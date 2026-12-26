@@ -40,7 +40,7 @@ FINAL = re.compile(
     r"\bpay\b|\b(make|submit) (a |the )?payment\b|\bbuy (it )?(now|with)\b|"
     r"^\W*(buy|purchase|order|donate)\W*$|\bplace (the |your |my |an )?order\b|\border now\b|"
     r"\b(confirm|complete|finish|submit) (the |your |my )?(booking|reservation|order|purchase|"
-    r"payment)\b|\b(book|reserve) (and|&) pay|\btransfer (money|now)\b|\bdonate now\b|"
+    r"payment)\b|\b(book|reserve) (and|&) pay|\btransfer (money|now)\b|\b(buy|purchase) (the |your |my |this )?(flights?|tickets?|seats?)\W*$|\bdonate now\b|"
     r"(भुगतान|पेमेंट|पे) कर|खरीदें|ख\u093cरीदें|अभी ख\u093c?रीद|ऑर्डर कर|(बुकिंग|ऑर्डर) (की )?पुष्टि|"
     r"చెల్లించ|పేమెంట్ చేయ|కొనండి|కొనుగోలు చేయ|ఆర్డర్ చేయ|"
     r"(బుకింగ్|ఆర్డర్)\S* ?(ని |ను )?(నిర్ధారించ|ధృవీకరించ)|"

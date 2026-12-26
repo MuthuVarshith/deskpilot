@@ -20,14 +20,18 @@ def program() -> str | None:
 
 
 class Chrome:
-    def __init__(self, folder: Path, page: str = "about:blank"):
+    def __init__(self, folder: Path, page: str = "about:blank", hosts: tuple[str, ...] = (),
+                 log: Path | None = None):
+        """No real site can be reached, except `hosts`. `log`: Chrome's own list of requests."""
         self.user_data = str(folder)
+        reachable = "".join(f" , EXCLUDE {h}" for h in ("127.0.0.1", *hosts))
         ready = Path(folder) / "DevToolsActivePort"
         self.proc = subprocess.Popen(
             [program(), "--headless=new", "--remote-debugging-port=0", "--no-first-run",
              f"--user-data-dir={folder}", "--window-size=1200,900",
              # No real site, ever. With a proxy the proxy would look the names up, so none is used.
-             "--host-resolver-rules=MAP * ~NOTFOUND , EXCLUDE 127.0.0.1", "--no-proxy-server",
+             f"--host-resolver-rules=MAP * ~NOTFOUND{reachable}", "--no-proxy-server",
+             *([f"--log-net-log={log}"] if log else []),
              "--disable-component-update", "--disable-background-networking",
              *(["--no-sandbox"] if not WINDOWS and os.geteuid() == 0 else []), page],
             stdout=subprocess.DEVNULL, stderr=subprocess.DEVNULL, **LINUX)
