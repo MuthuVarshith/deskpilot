@@ -46,7 +46,7 @@ On 26 December 2026 Varshith Muthu asked why all phases could not be built at on
 2. **One review** by Varshith Muthu when that works.
 3. **Rounds.** Each round improves the weakest parts, measured, and ends with a review.
 
-Quick tests run on every change. The slow Windows runs are for larger steps (put `[skip ci]` in other commits). **The safety rules and their tests do not get thinner**: a part without its safety tests is not joined.
+Quick tests run on every change. The slow Windows runs are for larger steps (put `[quick]` in other commits). **The safety rules and their tests do not get thinner**: a part without its safety tests is not joined.
 
 | Part | In the first whole version | Left for the rounds |
 | --- | --- | --- |

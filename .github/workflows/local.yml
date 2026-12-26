@@ -25,7 +25,14 @@ jobs:
           python-version: "3.13"
       - run: nproc; free -m; lscpu | grep "Model name"; df -h . /mnt || true
       - run: pip install --require-hashes -r requirements.lock
-      - run: python tools/get_sqlite.py
+      - name: SQLite 3.55.0, because DeskPilot refuses the older one on this machine
+        run: |
+          curl -fsSL -o /tmp/s.zip https://www.sqlite.org/2026/sqlite-amalgamation-3550000.zip
+          cd /tmp && unzip -q s.zip && cd sqlite-amalgamation-3550000
+          gcc -O2 -fPIC -shared -DSQLITE_THREADSAFE=1 -DSQLITE_ENABLE_FTS5 -DSQLITE_ENABLE_COLUMN_METADATA \
+            -Wl,-soname,libsqlite3.so.0 -o libsqlite3.so.0 sqlite3.c -lpthread -ldl -lm
+          sudo cp libsqlite3.so.0 /usr/local/lib/ && sudo ldconfig
+          python -c "import sqlite3; print(sqlite3.sqlite_version); assert sqlite3.sqlite_version_info >= (3, 51, 3)"
       - name: Get the model and the program that runs it
         env:
           GH_TOKEN: ${{ github.token }}

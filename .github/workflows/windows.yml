@@ -7,7 +7,7 @@ permissions:
   contents: read
 jobs:
   windows:
-    if: ${{ !contains(github.event.head_commit.message, '[live') && !contains(github.event.head_commit.message, '[desktop') }}       # their own workflows
+    if: ${{ !contains(github.event.head_commit.message, '[live') && !contains(github.event.head_commit.message, '[desktop') && !contains(github.event.head_commit.message, '[local') && !contains(github.event.head_commit.message, '[voice') && !contains(github.event.head_commit.message, '[quick]') }}       # their own workflows
     runs-on: windows-latest
     timeout-minutes: 120
     env:

@@ -1,0 +1,34 @@
+name: Voice check
+# "[voice check]": free speech programs on public recordings. No key, and nobody's own voice.
+on:
+  push:
+    branches: [main]
+permissions:
+  contents: read
+jobs:
+  voice:
+    if: contains(github.event.head_commit.message, '[voice check]')
+    runs-on: ubuntu-latest
+    timeout-minutes: 40
+    steps:
+      - uses: actions/checkout@v5
+      - uses: actions/setup-python@v6
+        with:
+          python-version: "3.13"
+      - run: pip install sherpa-onnx numpy
+      - name: Get the speech programs
+        env:
+          GH_TOKEN: ${{ github.token }}
+        run: |
+          mkdir -p /tmp/v && cd /tmp/v
+          k=https://github.com/k2-fsa/sherpa-onnx/releases/download/asr-models
+          gh api --paginate repos/k2-fsa/sherpa-onnx/releases/tags/asr-models --jq '.assets[].name' | grep -iE "omnilingual|indic|telugu|hindi|kannada|whisper-(small|turbo|medium)\." | sed 's/^/HAS /' || true
+          for n in sherpa-onnx-omnilingual-asr-1600-languages-300M-ctc-v2-int8-2026-02-05 sherpa-onnx-omnilingual-asr-1600-languages-300M-ctc-int8-2025-11-12 \
+                   sherpa-onnx-omnilingual-asr-1600-languages-1B-ctc-int8-2025-11-12 sherpa-onnx-whisper-small sherpa-onnx-whisper-turbo; do
+            curl -fsSL "$k/$n.tar.bz2" | tar xj || echo "NOT FOUND $n"
+          done
+          t=https://github.com/saeedtechshop/transly-speech-packs/releases/download/indic-v1
+          mkdir -p indicconformer-te && cd indicconformer-te
+          curl -fsSLO $t/indicconformer-te-int8-matmul.onnx && curl -fsSLO $t/indicconformer-te-tokens.txt || echo "NOT FOUND te"
+          cd ..; du -sh *; find . -name "LICENSE*" -exec head -5 {} \;
+      - run: python -m evals.voice /tmp/v --count 30
