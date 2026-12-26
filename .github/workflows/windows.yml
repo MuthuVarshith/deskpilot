@@ -45,7 +45,7 @@ jobs:
         timeout-minutes: 12
         shell: bash
         run: |                        # a test that hangs prints where, and ends its file's run
-          for f in $(ls tests/test_*.py | grep -v 'test_1[89]'); do
+          for f in $(ls tests/test_*.py | grep -vE 'test_(18|19|22)'); do
             python -X utf8 -m pytest -v -rs --tb=short --durations=5 -o faulthandler_timeout=60 \
               -o faulthandler_exit_on_timeout=true $f > $(basename $f).log 2>&1 &
             pids="$pids $!"

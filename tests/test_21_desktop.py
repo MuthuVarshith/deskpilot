@@ -1,4 +1,4 @@
-"""Mouse and keyboard tools against an invented desktop. The real one is in tests/windows."""
+"""Mouse and keyboard tools against an invented desktop. The real one is in test_22."""
 
 import pytest
 

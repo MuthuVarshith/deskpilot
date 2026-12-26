@@ -9,16 +9,8 @@ if sys.platform != "win32":
     pytest.skip("needs Windows", allow_module_level=True)
 
 from testlab.harness import Env
-from testlab.server import Lab
 from testlab.setup_core import register_desktop
 from tests.test_21_desktop import Hand
-
-
-@pytest.fixture(scope="module")
-def lab():
-    x = Lab()
-    yield x
-    x.close() if hasattr(x, "close") else None
 
 
 @pytest.fixture(autouse=True)
