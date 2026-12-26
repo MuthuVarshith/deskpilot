@@ -8,6 +8,7 @@ buttons through Microsoft UI Automation. The key is invented. The one that runs 
 DeskPilot of their own, so it refuses when it finds one.
 """
 
+import contextlib
 import ctypes
 import os
 import subprocess
@@ -163,8 +164,12 @@ class Panel:
             raise
 
     def press(self, name: str) -> None:
-        self.find(U.UIA_ButtonControlTypeId, name).GetCurrentPattern(
-            U.UIA_InvokePatternId).QueryInterface(U.IUIAutomationInvokePattern).Invoke()
+        button = self.find(U.UIA_ButtonControlTypeId, name)
+        if way := button.GetCurrentPattern(U.UIA_InvokePatternId):
+            way.QueryInterface(U.IUIAutomationInvokePattern).Invoke()
+        else:                                     # a button that opens a part of the panel
+            button.GetCurrentPattern(U.UIA_ExpandCollapsePatternId).QueryInterface(
+                U.IUIAutomationExpandCollapsePattern).Expand()
 
     def ask(self, text: str) -> None:
         self.press("Open DeskPilot")
@@ -224,7 +229,8 @@ def set_up() -> None:
     program = until(lambda: next((p for p in psutil.process_iter(["exe", "cmdline"]) if
                                   "deskpilot.setup" in (p.info["cmdline"] or [])), None),
                     30, "the setup program")
-    win32console.FreeConsole()
+    with contextlib.suppress(pywintypes.error):   # this program may have no console
+        win32console.FreeConsole()
     win32console.AttachConsole(program.pid)
 
     def console(name: str):
