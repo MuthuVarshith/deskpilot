@@ -57,10 +57,10 @@ Quick tests run on every change. The slow Windows runs are for larger steps (put
 
 **State, 26 December 2026:** all of these are built and joined, and one test ran through them on Windows, see PROGRESS.md.
 
-Proposed order of the rounds. Varshith Muthu decides:
+Varshith Muthu approved the first whole version on 26 December 2026 and chose websites as the next round. Order of the rounds; from the second on it is a proposal:
 
-1. Use on a normal laptop by a person, with their own voice. Everything so far ran on test machines.
-2. Booking on websites and tasks at a set time. The first version is built and works on an invented bus site (PROGRESS.md). Next: one real site whose terms allow it, up to the payment, with a real model. Parts of a page inside a frame of another site are not read yet.
+1. Booking on websites. The first version works on an invented bus site (PROGRESS.md). Now: the test through everything with a booking and a planned task in it, then one real site whose terms allow it, up to the payment, with a real model. Parts of a page inside a frame of another site are not read yet.
+2. Use on a normal laptop by a person, with their own voice. Everything so far ran on test machines.
 3. More applications, the new Notepad with tabs, and several screens.
 4. The score over all tasks five times each, with time for each task beside it.
 5. Saved tasks with a loop, such as “for each row in the sheet”.
