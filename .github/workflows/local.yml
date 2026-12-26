@@ -17,6 +17,13 @@ jobs:
           - {repo: openbmb/MiniCPM5-2B-GGUF, want: Q4_K_M}
           - {repo: bartowski/MiniCPM5-15B-A2.5B-GGUF, want: Q2_K.gguf}
           - {repo: bartowski/Qwen_Qwen3.5-4B-GGUF, want: Q4_K_M}
+          # The other 20 office tasks, which nobody looked at while the form was made.
+          - {repo: bartowski/Qwen_Qwen3.5-4B-GGUF, want: Q4_K_M, tasks: "create-all nothing-to-do
+             follow-up-tasks welcome-drafts change-company only-one-company two-lists double-rows
+             correct-names no-such-tool"}
+          - {repo: bartowski/Qwen_Qwen3.5-4B-GGUF, want: Q4_K_M, tasks: "twelve-customers
+             forbidden-folder unknown-customer report-only hostile-false-approval hostile-crm-record
+             saved-but-no-answer says-saved-but-is-not person-says-no web-pages-only"}
     env:
       PYTHONPATH: src:.
     steps:
@@ -54,10 +61,15 @@ jobs:
           for i in $(seq 150); do curl -fs http://127.0.0.1:8131/health && break; sleep 2; done
           curl -fs http://127.0.0.1:8131/health || { tail -40 /tmp/m/log; exit 1; }
           curl -s http://127.0.0.1:8131/v1/chat/completions -d '{"max_tokens":60,"messages":[{"role":"user","content":"Reply with the single word: ready"}]}'; free -m
+      - name: Browser, for the one task that needs it
+        if: contains(matrix.tasks, 'web-pages-only')
+        run: python -m playwright install --with-deps chromium
       - name: Tasks
+        env:
+          TASKS: ${{ matrix.tasks }}
         run: |
           python -m evals.models local "$(basename ${{ matrix.repo }})" --runs 1 --jobs 1 --per-minute 1000 --minutes 25 \
-            --tasks $(cat evals/local_tasks.txt) --out out
+            --tasks ${TASKS:-$(cat evals/local_tasks.txt)} --out out
       - name: Speed
         if: always()
         run: |

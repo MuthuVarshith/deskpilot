@@ -129,7 +129,7 @@ class Planner:
                 {k: h[k] for k in ("tool", "arguments", "state", "object_id")} for h in done]}))
         if self.agree and not done and not self.planned():
             return self.finish(True)
-        reminders, look_again = 2, bool(self.form)
+        reminders = 2
         for _ in range(self.max_steps):
             answer = self.next()
             if answer is None:                     # the person did not want the model to go on
@@ -143,11 +143,6 @@ class Planner:
                 reminders -= 1
                 self.steps.append((json.dumps(a, ensure_ascii=False), {
                     "state": "NOT_FINISHED", "detail": CHECK_FIRST}))
-                continue
-            if a["action"] == "finish" and look_again and len(self.steps) > 1:
-                look_again = False                 # small models often stop one row too early
-                self.steps.append((json.dumps(a, ensure_ascii=False), {
-                    "state": "NOT_FINISHED", "detail": small.LOOK_AGAIN}))
                 continue
             if a["action"] in ("finish", "give_up"):
                 self.why = a["action"].upper()
