@@ -31,6 +31,8 @@ SHOW = Path(__file__).parents[1] / "testlab" / "show_panel.js"
 
 
 SUM, RESULT = "Open the calculator and work out 1234 times 56.", "69104"
+QUICK = ('Open Notepad and write "Call Asha on Monday".', "What is 24 times 17?",
+         "Put the calculator on the right")
 # Remembers when the page opened the microphone and what it played. It changes nothing.
 LISTEN = """() => { window.heard = { mic: 0, said: [] };
   const mic = navigator.mediaDevices.getUserMedia.bind(navigator.mediaDevices);
@@ -41,6 +43,9 @@ LISTEN = """() => { window.heard = { mic: 0, said: [] };
     window.heard.said.push({ at: Date.now(), rate: this.buffer.sampleRate,
       sound: Array.from(this.buffer.getChannelData(0), (v) => Math.round(v * 32767)) });
     return start.apply(this, x); }; }"""
+
+SAID_ALL = """(from) => { const s = window.heard.said.at(-1); return s && s.at > from
+  && s.at + 1000 * s.sound.length / s.rate + 3000 < Date.now(); }"""
 
 
 def serve(sound: str) -> int:
@@ -82,9 +87,26 @@ def windows(show: int, wanted) -> None:
 
 
 def chrome(shown: bool) -> None:
+    """The person's browser, on the screen or in the taskbar. Its window can come late."""
     import win32con
-    windows(win32con.SW_RESTORE if shown else win32con.SW_MINIMIZE,
-            lambda kind, title: kind == "Chrome_WidgetWin_1" and "Chrome" in title)
+    import win32gui
+    found = []
+
+    def one(kind, title):
+        return kind == "Chrome_WidgetWin_1" and "Chrome" in title
+
+    def each(h, _):
+        if win32gui.IsWindowVisible(h) and one(win32gui.GetClassName(h),
+                                               win32gui.GetWindowText(h)):
+            found.append(bool(win32gui.IsIconic(h)))
+
+    def right():
+        windows(win32con.SW_RESTORE if shown else win32con.SW_MINIMIZE, one)
+        time.sleep(0.5)
+        found.clear()
+        win32gui.EnumWindows(each, None)
+        return found and all(x is not shown for x in found)
+    until(right, 20)
 
 
 def tidy() -> None:
@@ -162,16 +184,16 @@ class Demo(Whole):
         self.button("Talk with DeskPilot").click()
         said = self.page.get_by_label("Talk", exact=True).locator("p")
         until(lambda: said.count() > 2, 60)        # both lines, and what it does now
+        self.mark("read back")
         self.picture("panel-talk")
         until(lambda: self.tasks() > before, 60)
         self.mark("started")
         says, found = self.ended(300), notepad_texts()
         self.mark("done")
+        ended = time.time() - 3
         self.open()
-        quiet = self.page.get_by_text("Listening")
-        time.sleep(2)
-        until(lambda: quiet.count(), 60)           # it has said what it had to say
-        time.sleep(1)
+        # Its answer has begun after the work, and every sound has come to its end.
+        until(lambda: self.page.evaluate(SAID_ALL, ended * 1000), 90)
         lines = said.all_inner_texts()
         self.picture("panel-answer")
         self.button("End the talk").click()
@@ -181,6 +203,33 @@ class Demo(Whole):
     def sum_shown(self) -> bool:
         from evals.desktop import shown
         return shown(RESULT)(self.docs)
+
+    def quick(self):
+        """Three short commands, and what the computer shows after them."""
+        import win32api
+        import win32gui
+
+        from evals.desktop import shown
+        calls, took = self.model_calls(), []
+        for words in QUICK:
+            self.ready()
+            self.line.press_sequentially(words, delay=45)
+            self.page.get_by_label("Show me the plan first").uncheck()
+            time.sleep(0.5)
+            before, begun = self.tasks(), time.monotonic()
+            self.button("Start", exact=True).click()
+            until(lambda n=before: self.tasks() > n, 20)
+            says = self.ended(60)
+            took.append([words, says, round(time.monotonic() - begun, 1)])
+            time.sleep(1.5)
+        left = win32gui.GetWindowRect(win32gui.FindWindow("CalcFrame", None))[0]
+        found, right = notepad_texts(), shown("408")(self.docs)
+        calls = self.model_calls() - calls
+        moved = left >= win32api.GetSystemMetrics(0) // 2 - 20
+        return not calls and right and moved and [x.strip() for x in found] == [
+            "Call Asha on Monday"] and all(x[1] == "COMPLETE" for x in took), {
+            "seconds": took, "model_calls": calls, "in_notepad": found,
+            "right_sum_in_calculator": right, "calculator_on_the_right": moved}
 
     def plan(self):
         calls = self.model_calls()
@@ -311,6 +360,8 @@ def main() -> int:
             t = Demo(page, folder, docs, seconds, tool, site, screen, out)
             time.sleep(2)
             t.part("talk", t.talk)
+            tidy()
+            t.part("quick", t.quick)
             tidy()
             t.part("plan", t.plan)
             t.part("again", t.again)

@@ -17,7 +17,7 @@ from pathlib import Path
 W, H, BAR, FPS = 1280, 720, 64, 15
 FONTS = ["/usr/share/fonts/truetype/dejavu/DejaVuSans.ttf", "C:/Windows/Fonts/segoeui.ttf"]
 ASKED = {"sign-in code": "The code from the person's phone is typed in by the person",
-         "robot": "A CAPTCHA is for the person. DeskPilot never solves it"}
+         "you are a person": "A CAPTCHA is for the person. DeskPilot never solves it"}
 
 
 def cuts(marks: list[dict], passed: set[str], length: float) -> list[tuple]:
@@ -32,10 +32,15 @@ def cuts(marks: list[dict], passed: set[str], length: float) -> list[tuple]:
     out = []
     if "talk" in passed:
         go, done = at("talk", "started"), at("talk", "done")
-        out += [(at("talk", "begin"), go, 1,
+        back = at("talk", "read back")
+        out += [(at("talk", "begin"), back, 1,
                  "Talk to it, here in Telugu: “open Notepad and write namaskaram”"),
+                (back, go, 1, "It says what it heard, and leaves time to object"),
                 (go, done, 2, "A real AI model works with mouse and keyboard"),
                 (done, at("talk", "end"), 1, "It reads Notepad again, then answers aloud")]
+    if "quick" in passed:
+        out.append((at("quick", "begin"), at("quick", "end"), 1,
+                    "Short commands start at once, without any AI model"))
     if "plan" in passed:
         a, b, yes, done = (at("plan", x) for x in ("model", "shown", "yes", "done"))
         out += [(at("plan", "begin"), a, 1, "Or type, and ask for the plan first"),
@@ -118,6 +123,11 @@ def main() -> int:
             "".join(f"file '{i:03}.mp4'\n" for i in range(len(pieces))))
         run("-f", "concat", "-i", folder / "list.txt", "-c", "copy", "-movflags", "+faststart",
             out / "demo.mp4")
+    for part, name, after in (("plan", "desktop", 4), ("book", "booking", 1)):
+        if part in passed:                         # a still of the whole screen
+            begun = next(m["at"] for m in told["marks"] if m.get("part") == part)
+            at = next(m["at"] for m in told["marks"] if m["what"] == "done" and m["at"] > begun)
+            run("-ss", at + after, "-i", film, "-frames:v", 1, out / f"{name}.png")
     # The short moving picture at the top of the page: up to the proof, smaller and without sound.
     first = sum((b - a) / s for a, b, s, w in pieces if "bus booking" not in w and "asks" not in w
                 and w not in ASKED.values() and "payment" not in w)

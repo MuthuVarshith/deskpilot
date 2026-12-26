@@ -8,10 +8,12 @@
 
 | | |
 | --- | --- |
-| ![The panel shows its plan and waits for a yes](docs/media/panel-plan.png) | ![DeskPilot writing in Notepad](docs/media/notepad.png) |
-| The plan is shown first, if you want that | Mouse and keyboard work in Notepad |
-| ![A booking on an invented bus site, filled in up to the payment](docs/media/booking.png) | ![A finished task, saved to be repeated](docs/media/panel-saved.png) |
-| A booking on an invented site, up to the payment | A finished task is saved and can be repeated |
+| ![The talk in the panel: what was heard, and DeskPilot's answers](docs/media/panel-answer.png) | ![The plan of a task, with Start and Don't start](docs/media/panel-plan.png) |
+| Talk with it, in one of four languages | The plan is shown first, if you want that |
+| ![Calculator with the right sum, and the proof of each step in the panel](docs/media/desktop.png) | ![A booking on an invented bus site, filled in up to the payment](docs/media/booking.png) |
+| It uses real programs, and proves each step | A booking on an invented site, up to the payment |
+
+These pictures and the video come from one run on GitHub's Windows Server 2025, with a real NVIDIA model. A program pressed the panel's buttons in the place of a person, the voice in the talk is a made one, and the bus site is invented. Waiting is shown faster, and the video says so. DeskPilot normally keeps its panel out of screenshots; for these it was allowed.
 
 ## What it can do
 
@@ -22,9 +24,7 @@
 - **Start later:** once, every day or every week, while the computer is on and DeskPilot is running.
 - **Use outside tools (MCP)** that run on your computer, after you allow each one.
 - **Stay out of the way:** one small button in a corner of the screen, no dashboard.
-<!-- after join: live voice (pull request 4)
 - **Talk with you.** Switch a conversation on, and DeskPilot reads back what it heard, starts unless you object, and answers aloud. You can interrupt or correct it while it works. The voices run on your computer. A spoken yes never answers an approval or a payment.
--->
 <!-- after join: commands without AI (speed branch)
 - **Do simple commands at once,** such as "open Notepad", without an AI model, in the four languages.
 -->
@@ -94,9 +94,7 @@ NVIDIA's trial terms exclude production use and personal or confidential data. U
 - A real shop or booking site beyond its first page, and Chrome's own permission questions in a normal profile.
 - Desktop programs other than the three above, several screens, and a person working at the same time.
 - Gemini with its real service, and how often a task works when it is repeated many times.
-<!-- after join: live voice (pull request 4)
 - Live conversation with a real person, real speakers and a real AI model.
--->
 
 ## Run from source
 
