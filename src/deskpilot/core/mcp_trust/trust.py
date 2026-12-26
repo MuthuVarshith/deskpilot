@@ -119,7 +119,7 @@ class Trust:
                 usable = False
             tools.append({"name": name, "says": str(d.get("description", ""))[:300],
                           "hash": definition_hash(d), "usable": usable,
-                          "allowed": status[name] == "ALLOWED"
+                          "allowed": status.get(name) == "ALLOWED"
                           and f"mcp.{server}.{name}" in self.tools})
         return {"server": server, "problem": "", "tools": tools}
 

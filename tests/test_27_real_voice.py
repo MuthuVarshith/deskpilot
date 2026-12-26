@@ -20,8 +20,9 @@ from deskpilot.core.main import Program
 from deskpilot.setup_voice import FILES, right
 from evals.voice import LANGUAGES, distance, made, plain, samples
 
-if not os.environ.get("DESKPILOT_VOICE_TEST"):
-    pytest.skip("needs the real speech model", allow_module_level=True)
+# Not a skip of the whole file: the core's own process imports it too, without this variable.
+pytestmark = pytest.mark.skipif(not os.environ.get("DESKPILOT_VOICE_TEST"),
+                                reason="needs the real speech model")
 
 PIECE = 480_000                                   # as in the panel, bytes for each message
 MOST_WRONG = {"en": 40, "te": 40, "kn": 40, "hi": 40}       # letters, in each hundred
@@ -47,14 +48,14 @@ def memory(pid):
 
 
 def test_four_languages_through_the_real_process(env):
-    folder = home() / "speech"
+    folder, data = home() / "speech", home() / "data"
     assert all(right(folder / n, *f) for n, f in FILES.items())
     said = [(lang, kind, text, (pcm * 32767).clip(-32768, 32767).astype("<i2").tobytes())
             for lang, kind, text, pcm in sentences()]
 
     def body(core, e):
         p = Program.__new__(Program)
-        p.core, p.data = core, home() / "data"
+        p.core, p.data = core, data
         before, out = len(core.log.tasks), []
         for lang, kind, text, pcm in said:
             begun = time.monotonic()

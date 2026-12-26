@@ -18,6 +18,7 @@ import subprocess
 import sys
 import time
 import traceback
+from array import array
 from pathlib import Path
 
 GREETING = "నమస్కారం"
@@ -51,9 +52,9 @@ def notepad_texts() -> list[str]:
     def inner(h, _):
         if win32gui.GetClassName(h) in ("Edit", "RichEditD2DPT"):
             n = win32gui.SendMessage(h, win32con.WM_GETTEXTLENGTH, 0, 0) + 1
-            buffer = win32gui.PyMakeBuffer(n * 2)
-            got = win32gui.SendMessage(h, win32con.WM_GETTEXT, n, buffer)
-            out.append(bytes(buffer[:got * 2]).decode("utf-16-le"))
+            buffer = array("H", [0] * n)
+            got = win32gui.SendMessage(h, win32con.WM_GETTEXT, n, buffer.buffer_info()[0])
+            out.append(buffer[:got].tobytes().decode("utf-16-le"))
 
     def each(h, _):
         if win32gui.GetClassName(h) == "Notepad":
@@ -148,8 +149,9 @@ class Whole:
             "steps": self.rows("SELECT tool, state FROM operations ORDER BY rowid")}
 
     def film(self):
-        made = until(lambda: list((self.home / "recordings").glob("*")), 60)
-        return len(made) == 1 and made[0].stat().st_size > 1000, {
+        folder = self.home / "recordings"         # it is still being written at first
+        made = until(lambda: [x for x in folder.glob("*") if x.stat().st_size > 1000], 60)
+        return len(made) == 1, {
             "film": made[0].name, "kb": made[0].stat().st_size // 1024}
 
     def again(self):
