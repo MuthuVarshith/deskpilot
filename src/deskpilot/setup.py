@@ -79,8 +79,8 @@ def model() -> None:
 def voice() -> None:
     if importlib.util.find_spec(VOICE) is None:
         return
-    print("\nDeskPilot can also listen to you. For that it downloads a speech model once, about\n"
-          "500 MB. Your voice never leaves this computer.")
+    print("\nDeskPilot can also listen to you and talk with you. For that it downloads its speech\n"
+          "models once, about 760 MB. Your voice never leaves this computer.")
     if input("Download it now? (y/n) ").strip().lower() in ("y", "yes"):
         runpy.run_module(VOICE, run_name="__main__")
 

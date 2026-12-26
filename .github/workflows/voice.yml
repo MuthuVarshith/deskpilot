@@ -40,28 +40,6 @@ jobs:
       - name: Made sentences
         shell: bash
         run: python -m venv speaker && . speaker/*/activate && pip install -q piper-tts && python -m evals.say said
-      - name: PROBE
-        shell: bash
-        run: |
-          d=$(python -c "from deskpilot.__main__ import home; print(home() / 'speech')")
-          python -X utf8 /dev/stdin "$d" <<'PY'
-          import sys, time, pathlib, numpy as np
-          sys.path[:0] = ["src", "."]
-          from deskpilot.workers import speak, voice
-          from evals.voice import distance, plain
-          d = pathlib.Path(sys.argv[1])
-          t = {x.split(" ")[0] for x in (d / "rasa/tokens.txt").read_text("utf-8").splitlines()}
-          print("ZWNJ", "\u200c" in t, "digits", [c for c in "0129,.?|" if c in t], "latin", "a" in t)
-          hear = voice.sherpa(d)
-          for who, text in (("te", "పని పూర్తయింది, నేను సరిచూశాను. ఇంకేమైనా చేయాలా?"), ("kn", "ಕೆಲಸ ಮುಗಿದಿದೆ, ನಾನು ಪರಿಶೀಲಿಸಿದ್ದೇನೆ. ಇನ್ನೇನಾದರೂ ಮಾಡಬೇಕೇ?")):
-              print(who, "missing letters", {c for c in text if c not in t})
-              for style in (0, 3, 4, 10, 99):
-                  speak.STYLE = style
-                  b = time.time(); x, r = speak.sherpa(d, "te")(text, who); b = time.time() - b
-                  x = speak.even(x, r); y = speak.resample(x, 24000, 16000)
-                  h = hear(y)
-                  print(who, "style", style, round(len(x) / 24000, 2), "s, with loading", round(b, 2), "wrong", distance(plain(text), plain(h)), h)
-          PY
       - name: Tests of this part
         run: python -m pytest -q -rs tests/test_23_voice.py tests/test_26_setup_voice.py tests/test_31_speak.py
       - name: Four languages through DeskPilot's own voice process

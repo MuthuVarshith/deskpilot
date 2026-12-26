@@ -82,8 +82,8 @@ def even(sound: Any, rate: int) -> Any:
     top = float(np.abs(sound).max()) if len(sound) else 0.0
     if not top >= SMALLEST_SOUND:
         raise ValueError("silence")
-    loud = np.flatnonzero(np.abs(sound) > top * 0.02)
-    edge = rate // 50
+    loud = np.flatnonzero(np.abs(sound) > top * 0.01)
+    edge = rate // 16                             # a soft first sound, such as “p”, is quiet
     sound = resample(sound[max(0, loud[0] - edge):loud[-1] + edge], rate, RATE)
     sound = sound * (LOUDNESS / float(np.sqrt((sound ** 2).mean())))
     top = float(np.abs(sound).max())
@@ -93,7 +93,7 @@ def even(sound: Any, rate: int) -> Any:
 def sherpa(folder: Path, model: str) -> Say:
     """The speech program sherpa-onnx with the models from setup_voice."""
     import sherpa_onnx as s
-    threads = max(1, min(4, (os.cpu_count() or 2) // 2))
+    threads = max(1, min(4, (os.cpu_count() or 2) - 1))     # the person waits for the sound
     if model == "en":
         d = folder / "supertonic"
         config = s.OfflineTtsModelConfig(num_threads=threads, supertonic=(
