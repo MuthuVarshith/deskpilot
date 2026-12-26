@@ -156,7 +156,8 @@ The user switches it on and off in the panel. While it is on, every sentence the
 | No task runs | DeskPilot reads the sentence back. The panel waits a moment after the sound, and then asks the core to start. A new sentence replaces the first one, and “no”, “stop” or “wrong” drops it |
 | A task runs | “Stop” makes the panel press the real Stop. Anything else is added to the request |
 | The plan is shown first | “Yes” or “no” counts, and “yes” only after the plan and the question were read aloud |
-| An approval, a sign-in code, a payment or a saved task that no longer fits waits | **Nothing.** DeskPilot asks for the answer on the screen. The words go neither to the agent nor into the remembered talk, because they may be a code |
+| A website asks for a sign-in code | The person says it digit by digit. DeskPilot reads the digits back, and only a “yes” after that gives the code to that website, through the same door as the code field in the panel (SECURITY_MODEL.md, section 10) |
+| An approval, a sign-in or CAPTCHA, a payment or a saved task that no longer fits waits | **Nothing.** DeskPilot asks for the answer on the screen. The words go neither to the agent nor into the remembered talk, because they may be a code |
 
 - **Only what was read back can start.** The panel names the read-back it played. The core refuses one whose sound was never given out, that was replaced or dropped, or that is older than 60 seconds. If the words were not understood well, nothing starts and DeskPilot asks again.
 - **Words during a task count as the user's request does**, for example for the question whether an address came from the user. They are masked, saved like the request, and given to the agent between two steps. The agent cannot finish while there are words it has not read. If it gives up at that very moment, DeskPilot says that the words came too late.

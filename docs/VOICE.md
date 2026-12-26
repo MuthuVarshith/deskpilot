@@ -89,6 +89,7 @@ NOT TESTED: how pleasant and clear the voices are to a person who speaks these l
 - **The microphone stays open from one press to the next.** The panel and the round button show it the whole time. It ends by itself after 3 minutes without words, and with Stop or Quit. DeskPilot never opens it by itself.
 - **Only speech leaves the page.** `finder.ts` cuts out the pieces that are louder than the room, with 0.3 s before them and 0.7 s of quiet after them, at most 29 s. Everything else is forgotten at once. The pieces go to the voice process on the same computer, never further.
 - **What was heard is read back before it starts anything.** Then there are 1.2 seconds to object. “No” drops it, other words replace it, and a doubtful sentence is asked for again.
+- **A sign-in code can be said**, digit by digit, when a website asks for one. DeskPilot reads it back and uses it only after a “yes”. The panel shows dots, and nothing keeps it. People in the room can hear it, so the field in the panel stays there too.
 - **Speaking interrupts.** DeskPilot is silent as soon as it hears a voice. If it was only a noise, it goes on where it was. Because its own voice is played by the same page, the browser's echo canceller can take it out of the microphone's sound.
 - One sentence is made while the last one is heard, so that the gaps are short.
 

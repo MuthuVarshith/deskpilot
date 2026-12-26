@@ -1,8 +1,8 @@
 """The spoken conversation: what the person said, and what DeskPilot says next.
 
 It exists only between talk.on and talk.off, in memory. Rules: docs/SYSTEM_ARCHITECTURE.md,
-section 8. A spoken word can start a task, add to it, stop it and agree to a plan. It can never
-answer an approval, a code or a payment: this file has no way to reach them.
+section 8. A spoken word can start a task, add to it, stop it, agree to a plan and give a sign-in
+code that a website asks for. It can never answer an approval or a payment.
 """
 
 import re
@@ -28,6 +28,9 @@ SAY: dict[str, dict[str, str]] = {
         "again": "I did not understand that well. Please say it again.",
         "ok": "Okay.", "dropped": "Okay, I will not start.",
         "screen": "Please answer that on the screen.",
+        "code": "{} wants the sign-in code. Please say it, one digit at a time.",
+        "is_it": "I heard: {}. Shall I use this code? Say yes or no.",
+        "once_more": "Please say the code again, one digit at a time.",
         "needs": "I need your answer. Please look at the screen.",
         "stopped": "Stopped. To go on, press Clear Stop on the screen.",
         "COMPLETE": "Done. Every action was checked.",
@@ -42,6 +45,9 @@ SAY: dict[str, dict[str, str]] = {
         "again": "मुझे ठीक से समझ नहीं आया। कृपया फिर से कहिए।",
         "ok": "ठीक है।", "dropped": "ठीक है, मैं शुरू नहीं करूँगा।",
         "screen": "कृपया इसका जवाब स्क्रीन पर दीजिए।",
+        "code": "{} साइन-इन कोड माँग रहा है। कृपया एक-एक अंक बोलिए।",
+        "is_it": "मैंने सुना: {}। क्या यह कोड इस्तेमाल करूँ? हाँ या नहीं कहिए।",
+        "once_more": "कृपया कोड फिर से, एक-एक अंक बोलिए।",
         "needs": "मुझे आपका जवाब चाहिए। कृपया स्क्रीन देखिए।",
         "stopped": "रोक दिया। आगे बढ़ने के लिए स्क्रीन पर Clear Stop दबाइए।",
         "COMPLETE": "काम पूरा हुआ। हर कदम जाँचा गया।",
@@ -56,6 +62,9 @@ SAY: dict[str, dict[str, str]] = {
         "again": "నాకు సరిగ్గా అర్థం కాలేదు. దయచేసి మళ్లీ చెప్పండి.",
         "ok": "సరే.", "dropped": "సరే, మొదలు పెట్టను.",
         "screen": "దయచేసి దీనికి జవాబు స్క్రీన్ మీద ఇవ్వండి.",
+        "code": "{} సైన్ ఇన్ కోడ్ అడుగుతోంది. దయచేసి ఒక్కో అంకె చెప్పండి.",
+        "is_it": "నేను విన్నది: {}. ఈ కోడ్ వాడనా? అవును లేదా వద్దు అని చెప్పండి.",
+        "once_more": "దయచేసి కోడ్‌ను మళ్లీ, ఒక్కో అంకెగా చెప్పండి.",
         "needs": "నాకు మీ జవాబు కావాలి. దయచేసి స్క్రీన్ చూడండి.",
         "stopped": "ఆపేశాను. కొనసాగించడానికి స్క్రీన్ మీద Clear Stop నొక్కండి.",
         "COMPLETE": "పని పూర్తయింది. ప్రతి దశను సరిచూశాను.",
@@ -71,6 +80,9 @@ SAY: dict[str, dict[str, str]] = {
         "again": "ನನಗೆ ಸರಿಯಾಗಿ ಅರ್ಥವಾಗಲಿಲ್ಲ. ದಯವಿಟ್ಟು ಮತ್ತೆ ಹೇಳಿ.",
         "ok": "ಸರಿ.", "dropped": "ಸರಿ, ಶುರು ಮಾಡುವುದಿಲ್ಲ.",
         "screen": "ದಯವಿಟ್ಟು ಇದಕ್ಕೆ ಉತ್ತರವನ್ನು ಸ್ಕ್ರೀನ್ ಮೇಲೆ ಕೊಡಿ.",
+        "code": "{} ಸೈನ್ ಇನ್ ಕೋಡ್ ಕೇಳುತ್ತಿದೆ. ದಯವಿಟ್ಟು ಒಂದೊಂದೇ ಅಂಕಿ ಹೇಳಿ.",
+        "is_it": "ನಾನು ಕೇಳಿದ್ದು: {}. ಈ ಕೋಡ್ ಬಳಸಲೇ? ಹೌದು ಅಥವಾ ಬೇಡ ಎಂದು ಹೇಳಿ.",
+        "once_more": "ದಯವಿಟ್ಟು ಕೋಡ್ ಅನ್ನು ಮತ್ತೆ, ಒಂದೊಂದೇ ಅಂಕಿಯಾಗಿ ಹೇಳಿ.",
         "needs": "ನನಗೆ ನಿಮ್ಮ ಉತ್ತರ ಬೇಕು. ದಯವಿಟ್ಟು ಸ್ಕ್ರೀನ್ ನೋಡಿ.",
         "stopped": "ನಿಲ್ಲಿಸಿದ್ದೇನೆ. ಮುಂದುವರಿಸಲು ಸ್ಕ್ರೀನ್ ಮೇಲೆ Clear Stop ಒತ್ತಿ.",
         "COMPLETE": "ಕೆಲಸ ಮುಗಿದಿದೆ. ಪ್ರತಿ ಹಂತವನ್ನೂ ಪರಿಶೀಲಿಸಿದ್ದೇನೆ.",
@@ -109,6 +121,42 @@ def plain(text: str) -> str:
                     "" if c in "\u200b\u200c\u200d" else " " for c in t).split()
     words = [w for w in words if w != "deskpilot"]
     return " ".join(w for i, w in enumerate(words) if i == 0 or w != words[i - 1])
+
+
+# A sign-in code is said digit by digit. Whole numbers ("forty eight") are asked for again.
+DIGITS = [set(x.split()) for x in (
+    "0 zero oh शून्य ज़ीरो जीरो సున్నా సున్న జీరో ಸೊನ್ನೆ ಶೂನ್ಯ ಜೀರೋ",
+    "1 one एक वन ఒకటి వన్ ಒಂದು ವನ್", "2 two दो टू రెండు టూ ಎರಡು ಟೂ",
+    "3 three तीन थ्री మూడు త్రీ ಮೂರು ತ್ರೀ", "4 four चार फोर నాలుగు ఫోర్ ನಾಲ್ಕು ಫೋರ್",
+    "5 five पाँच पांच फाइव ఐదు ఫైవ్ ಐದು ಫೈವ್", "6 six छह छः छे सिक्स ఆరు సిక్స్ ಆರು ಸಿಕ್ಸ್",
+    "7 seven सात सेवन ఏడు సెవెన్ ಏಳು ಸೆವೆನ್", "8 eight आठ एट ఎనిమిది ఎయిట్ ಎಂಟು ಏಟ್",
+    "9 nine नौ नाइन తొమ్మిది నైన్ ಒಂಬತ್ತು ನೈನ್")]
+TIMES = {"double": 2, "डबल": 2, "డబుల్": 2, "ಡಬಲ್": 2, "triple": 3, "ट्रिपल": 3, "ట్రిపుల్": 3,
+         "ಟ್ರಿಪಲ್": 3}
+AROUND = set("""the code is it's my otp o t p sign in number
+    कोड है ओटीपी मेरा కోడ్ ఓటీపీ నా ಕೋಡ್ ಒಟಿಪಿ ನನ್ನ""".split())
+
+
+def spoken_code(text: str) -> str | None:
+    """The digits, or None when anything in the sentence is not clearly one."""
+    known = {unicodedata.normalize("NFC", w): str(n) for n, ws in enumerate(DIGITS) for w in ws}
+    out, times = "", 1
+    clean = "".join(" " if unicodedata.category(c)[0] in "PZ" and c != "'" else c
+                    for c in unicodedata.normalize("NFC", text).casefold())
+    for w in clean.split():
+        if w in TIMES:
+            times = TIMES[w]
+            continue
+        if w.isdecimal():
+            digits = "".join(str(unicodedata.decimal(c)) for c in w)
+        elif w in known:
+            digits = known[w]
+        elif w in AROUND and not out:
+            continue
+        else:
+            return None
+        out, times = out + digits * times, 1
+    return out if 3 <= len(out) <= 12 and times == 1 else None
 
 
 MEANS = {plain(w): what for what, line in WORDS.items() for w in line.split("|")}
@@ -150,6 +198,12 @@ def shorter(text: str, size: int) -> str:
     return text if len(text) <= size else (cut(text, size - 1)[0] + "…")
 
 
+def site_of_code(a: dict[str, Any]) -> str:
+    """The website that waits for a sign-in code, by the address that the core knows."""
+    v = {x["field"]: x["value"] for x in a["values"]}
+    return v.get("site", "") if a["action"] == "web.your_turn" and v.get("what") == "CODE" else ""
+
+
 class Talk:
     """`program` gives the lock, the ear, the workers and the start of a task. Every method that
     does not say otherwise is called with the lock held."""
@@ -165,6 +219,7 @@ class Talk:
         self.delivered: set[str] = set()          # sentences the panel was given as sound
         self.wish: dict[str, Any] | None = None
         self.plan: dict[str, str] | None = None   # the question that was read aloud
+        self.code: dict[str, str] | None = None   # a code that was read back, until the yes
         self.told: set[str] = set()               # what the person was already called for
         self.stopped = False
         self.knows: dict[str, list[dict[str, str]]] = {}     # task: the talk before it
@@ -202,14 +257,16 @@ class Talk:
         text = "".join(c if c.isprintable() or c in "\u200c\u200d" else " " for c in text)
         return PLACEHOLDER.sub(SAY[self.lang]["hidden"], Vault().mask(vault.mask(text)))
 
-    def _say(self, text: str) -> str:
-        """Puts it at the end of the queue. The answer is the id of its last piece."""
-        self._line("DESKPILOT", text)
+    def _say(self, text: str, shown: str | None = None) -> str:
+        """Puts it at the end of the queue. The answer is the id of its last piece. With `shown`
+        the panel gets that text instead: a code is heard once and never shown."""
+        self._line("DESKPILOT", shown or text)
         last = ""
         for piece in sentences(text):
             last = str(uuid.uuid4())
             self.queue.append({"id": last, "text": piece, "lang": language(piece)
-                               if language(piece) != "en" else language(text), "starts": False})
+                               if language(piece) != "en" else language(text), "starts": False,
+                               "shown": shown or piece})
         return last
 
     def say(self, *names: str) -> str:
@@ -239,7 +296,7 @@ class Talk:
             self.delivered.add(item["id"])
             if self.wish and self.wish["id"] == item["id"]:
                 self.wish["until"] = time.monotonic() + WISH_LIMIT
-            return {"id": item["id"], "text": item["text"], "pcm": r["body"]["pcm"],
+            return {"id": item["id"], "text": item["shown"], "pcm": r["body"]["pcm"],
                     "rate": r["body"]["rate"], "starts": item["starts"]}
 
     # -- hearing ----------------------------------------------------------------------------
@@ -301,6 +358,10 @@ class Talk:
 
     def _while_working(self, text: str, means: str | None) -> None:
         task_id, q = self.p.current, self.p.question
+        if a := self._code_wanted(task_id):
+            self._about_code(a, text, means)
+            return
+        self.code = None
         if self._screen_only(task_id):            # not even kept: it may be a code
             self.say("screen")
             return
@@ -318,6 +379,33 @@ class Talk:
             self.say("ok")
         else:
             self.say("late")
+
+    def _code_wanted(self, task_id: str) -> dict[str, Any] | None:
+        """The one thing that waits, if it is a sign-in code for a website."""
+        core = self.p.core
+        ops = [o for o in core.log.tasks[task_id].operations.values()
+               if o.state.value == "AWAITING_APPROVAL"]
+        if len(ops) != 1 or ops[0].tool != "web.your_turn":
+            return None
+        a = core.approval_view(ops[0].operation_id)
+        return a if site_of_code(a) else None
+
+    def _about_code(self, a: dict[str, Any], text: str, means: str | None) -> None:
+        """Twice on purpose: the digits, and a yes after they were read aloud. So a wrongly heard
+        code does not use up a try, and no single sound in the room can give one. The core's own
+        door for codes checks everything else. Nothing of this is kept or shown."""
+        c, self.code = self.code, None
+        same = c and (c["approval"], c["mark"]) == (a["approval_id"], a["fingerprint"])
+        if means == "YES" and same and c["id"] in self.delivered:
+            r = self.p.core.give_code(c["approval"], c["mark"], c["digits"])
+            self.say("once_more" if r.detail in ("BAD_CODE", "APPROVAL_EXPIRED") else "ok")
+        elif digits := spoken_code(text):
+            how = SAY[self.lang]["is_it"]
+            id = self._say(how.format(", ".join(digits)), how.format("•" * len(digits)))
+            self.code = {"approval": a["approval_id"], "mark": a["fingerprint"],
+                         "digits": digits, "id": id}
+        else:
+            self.say("once_more")
 
     def _screen_only(self, task_id: str) -> bool:
         q = self.p.question
@@ -359,7 +447,8 @@ class Talk:
         for a in waiting:
             if a["fingerprint"] not in self.told:          # asked again after its time: said once
                 self.told.add(a["fingerprint"])
-                self.say("needs")
+                site = site_of_code(a)
+                self._say(SAY[self.lang]["code"].format(site)) if site else self.say("needs")
         if question and (key := question["task_id"] + question["kind"]) not in self.told:
             self.told.add(key)
             if question["kind"] != "PLAN":

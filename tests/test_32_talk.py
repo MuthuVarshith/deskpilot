@@ -11,10 +11,11 @@ import pytest
 from deskpilot.agent_host.scripted import make
 from deskpilot.core.events.log import EventLog
 from deskpilot.core.main import Program
-from deskpilot.core.talk import MEANS, PIECE, SAY, WORDS, Talk, cut, language, plain
+from deskpilot.core.talk import MEANS, PIECE, SAY, WORDS, Talk, cut, language, plain, spoken_code
 from testlab import launch
 from testlab.setup_core import register
 from tests.test_17_planner import plan
+from tests.test_28_web_rules import HOST, FakeWeb, Tab, sent, web
 
 CARD = "4111 1111 1111 1111"
 
@@ -188,6 +189,63 @@ def test_a_spoken_yes_never_answers_an_approval_a_code_or_a_stuck_task(env):
     assert r[3] == [SAY["en"]["screen"]] * 3 + [SAY["te"]["screen"]]
     assert r[5:7] == [[], False] and r[7]["stop"] is True
     assert r[8] == SAY["te"]["screen"] and r[9] == "WAIT"
+
+
+def test_a_code_is_only_what_is_clearly_digits():
+    assert {spoken_code(x) for x in (
+        "4 8 2 9 1 3", "482913", "482 913", "my code is four eight two nine one three",
+        "నాలుగు ఎనిమిది రెండు తొమ్మిది ఒకటి మూడు", "ನಾಲ್ಕು ಎಂಟು ಎರಡು ಒಂಬತ್ತು ಒಂದು ಮೂರು",
+        "चार आठ दो नौ एक तीन।", "ओटीपी है ४८२९१३")} == {"482913"}
+    assert spoken_code("double four, one zero") == "4410"
+    assert not any(map(spoken_code, ("forty eight", "four eight", "yes", "", "book 2 tickets 482913",
+                                     "482913 and pay", "1234 double", "1" * 13)))
+
+
+def test_a_sign_in_code_is_said_read_back_and_given_after_a_yes(env, capfd):
+    """It reaches the page and nothing else: no log, no database, no view, no agent."""
+    e, fake = env(), FakeWeb()
+
+    def body(core, e):
+        fake.attach(core)
+        web.register(core.registry, {})
+        p, x = small(core, e)
+        t = Tab(core)
+        p.current = t.task
+        t("open", url=HOST + "/")
+        fake.go("code")
+        t("look")
+        t("your_turn", what="CODE", element=t.n("OTP"), say=None)
+        p.view()
+        x.listen()
+        out = {"asks": x.said[:]}
+        x.said.clear()
+        out["early"] = [x.say(w)[0] for w in ("yes", "it is the blue one")]
+        shown = [x.say("4 8 2 9 1 9")[0], x.say("no")[0]]
+        x.hear("four eight two nine one three")
+        x.hear("yes")                              # before it was read back
+        out["unheard"] = sent(fake, "code")
+        x.listen()
+        shown.append(x.say("my code is four eight two nine one three")[0])
+        shown.append(json.dumps(p.talk.view()))
+        out["before"] = sent(fake, "code")
+        out["ok"] = x.say("yes")[0]
+        out["after"] = sent(fake, "code")
+        shown += [json.dumps(p.talk.view()), json.dumps(core.history(t.task)),
+                  json.dumps(core.context(t.task))]
+        return {**out, "shown": shown, "spoken": x.said, "added": core.added(t.task),
+                "code": [r for k, r in fake.calls if r["driver"] == "web_code"][0]}
+    r = e.run(body)
+    assert "bus.example wants the sign-in code" in " ".join(r["asks"])
+    assert r["early"] == [SAY["en"]["once_more"]] * 2
+    assert r["unheard"] == r["before"] == [] and r["after"] == ["web_code"]
+    assert "482913" in json.dumps(r["code"]) and r["ok"] == SAY["en"]["ok"] and r["added"] == []
+    assert any("4, 8, 2, 9, 1, 3" in x for x in r["spoken"])          # aloud, to be checked
+    out = capfd.readouterr()
+    for text in (*r["shown"], out.out, out.err):
+        assert not any(c in text for c in ("482913", "4, 8, 2", "4 8 2", "four eight"))
+    for f in e.data.rglob("*"):
+        if f.is_file():
+            assert not any(c in f.read_bytes() for c in (b"482913", b"4, 8, 2", b"four eight")), f
 
 
 def test_a_plan_is_agreed_to_only_after_it_was_read_aloud(env):
