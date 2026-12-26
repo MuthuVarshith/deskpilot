@@ -7,10 +7,10 @@ import functools
 import json
 import os
 import shutil
-import socket
 import subprocess
 import sys
 import time
+import urllib.request
 from pathlib import Path
 
 import psutil
@@ -110,33 +110,33 @@ class Running:
                        self.settings)
 
     def find(self, log):
-        """Rarely this test's own connection misses the window, or the panel ended at its start and
-        the core opened another one. The output says which, because only the second is DeskPilot's."""
+        """If the panel ended at its start, the core opens another one. The output then says so."""
         port = self.until(self._port, 30)
-        for patience in (15_000, 15_000, 30_000):
-            try:
-                return self.look(port, patience)
-            except Closed as why:
-                old, alive = port, True
-                try:
-                    socket.create_connection(("127.0.0.1", old), 1).close()
-                except OSError:
-                    alive = False
-                print("NO WINDOW AT FIRST:", "the panel still runs" if alive else "THE PANEL ENDED",
-                      type(why).__name__, log.read_text(errors="replace")[-1500:]
-                      if log.exists() else "")
-                if not alive:
-                    port = self.until(lambda: p if (p := self._port()) != old else None, 60)
-        raise AssertionError("no panel")
+        try:
+            return self.look(port)
+        except (AssertionError, Closed) as why:
+            print("THE PANEL ENDED AT ITS START:", type(why).__name__,
+                  log.read_text(errors="replace")[-1500:] if log.exists() else "")
+            self.look(self.until(lambda: p if (p := self._port()) != port else None, 60))
 
-    def look(self, port, patience=15_000):
+    def look(self, port):
         self.port = port
+        # The port opens before the window exists. Playwright sometimes never notices a window that
+        # appears while it connects, so it connects only when the window is there.
+        self.until(lambda: self._window(port), 30)
         self.browser = self.tool.chromium.connect_over_cdp(f"http://127.0.0.1:{port}")
-        # The port opens before the window exists. Playwright notices a later window only while it is
-        # called, so sleeping and looking again would never find it.
-        c = self.browser.contexts[0]
-        self.page = c.pages[0] if c.pages else c.wait_for_event("page", timeout=patience)
+        self.page = self.browser.contexts[0].pages[0]
         self.page.get_by_role("button", name="Open DeskPilot").wait_for()
+
+    @staticmethod
+    def _window(port):
+        try:
+            with urllib.request.build_opener(urllib.request.ProxyHandler({})).open(
+                    f"http://127.0.0.1:{port}/json/list", timeout=5) as r:
+                return any(x["type"] == "page" and x["url"].endswith("panel.html")
+                           for x in json.load(r))
+        except OSError:
+            return False
 
     def shell_pid(self):
         return next(p.pid for p in psutil.Process(self.supervisor).children(recursive=True)
