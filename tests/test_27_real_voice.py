@@ -83,3 +83,17 @@ def test_four_languages_through_the_real_process(env):
     print(f"\nfirst sentence {out[0][3]} s, second {out[1][3]} s, memory at most {mb} MB")
     assert (tasks, kept) == (0, 0)
     assert all(100 * wrong[x] / letters[x] <= MOST_WRONG[x] for x in LANGUAGES), (wrong, letters)
+
+
+def test_what_each_length_of_silence_gives(monkeypatch):
+    """For docs/VOICE.md: does listening again help the made sentences?"""
+    from deskpilot.workers import voice
+    hear = voice.sherpa(home() / "speech")
+    for lang, kind, text, pcm in sentences():
+        if kind == "made":
+            print(f"\n{lang} said {text}")
+            for quiet in voice.QUIET:
+                monkeypatch.setattr(voice, "QUIET", (quiet,))
+                heard = hear(pcm.astype("float32"))
+                print(f"  {quiet} s: {heard}{'  <- other letters' * voice.other_letters(heard)}")
+            monkeypatch.undo()

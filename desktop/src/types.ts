@@ -44,7 +44,7 @@ export type Bridge = {
   allowTool(server: string, name: string, hash: string): Promise<Answer>;
   blockTool(server: string, name: string): Promise<unknown>;
   listen(on: boolean): Promise<unknown>;          // the microphone is refused at all other times
-  hear(pcm: string, more: boolean): Promise<{ text?: string; refused?: string }>;
+  hear(pcm: string, more: boolean): Promise<{ text?: string; doubtful?: boolean; refused?: string }>;
   decide(approvalId: string, fingerprint: string, approve: boolean): Promise<unknown>;
   stop(): Promise<boolean>;
   clearStop(): Promise<unknown>;

@@ -15,15 +15,34 @@ from typing import Any
 RATE, LONGEST = 16000, 30                          # sounds a second, seconds
 PART = 12                                         # seconds given to the model at once, at most
 LESS_SILENT = 1.0                                 # against words that are left out
+QUIET = (0.5, 0.25, 1.0)                          # seconds of silence around a part; see heard_well
 Hear = Callable[[Any], str]
 
 
-def pieces(sound: Any) -> list[Any]:
+def other_letters(text: str) -> bool:
+    """Letters that none of the four languages uses, such as Tamil ones: a sure sign of a mistake."""
+    return any(unicodedata.category(c)[0] in "LM" and not (
+        c < "\u0250" or "\u0300" <= c < "\u0370" or "\u0900" <= c < "\u0980"
+        or "\u0c00" <= c < "\u0d00") for c in text)
+
+
+def heard_well(hear_with: Callable[[float], str]) -> str:
+    """Listens again, with another length of silence around the same sound, when the letters show a
+    mistake. The words are still only the model's. If no try is better, the first one counts."""
+    tries: list[str] = []
+    for quiet in QUIET:
+        tries.append(hear_with(quiet))
+        if not other_letters(tries[-1]):
+            return tries[-1]
+    return tries[0]
+
+
+def pieces(sound: Any, silence: float = QUIET[0]) -> list[Any]:
     """Long speech in parts, cut where it is quietest: the model leaves out whole sentences when it
-    gets much more than PART seconds at once. Each part gets half a second of silence around it;
+    gets much more than PART seconds at once. Each part gets silence around it;
     without that, short Telugu sentences came out in the letters of another language."""
     import numpy as np
-    quiet, step, parts = np.zeros(RATE // 2, np.float32), RATE // 5, []
+    quiet, step, parts = np.zeros(int(RATE * silence), np.float32), RATE // 5, []
     while len(sound) > PART * RATE:
         window = sound[PART * RATE // 2:PART * RATE]
         loud = [float(np.abs(window[i:i + step]).mean())
@@ -44,14 +63,15 @@ def sherpa(folder: Path) -> Hear:
         tokens=str(folder / "tokens.txt"), model_type="nemo_transducer", feature_dim=128,
         blank_penalty=LESS_SILENT, num_threads=max(1, min(4, (os.cpu_count() or 2) // 2)))
 
+    def once(part) -> str:
+        s = r.create_stream()
+        s.accept_waveform(RATE, part)
+        r.decode_stream(s)
+        return s.result.text
+
     def hear(sound) -> str:
-        heard = []
-        for part in pieces(sound):
-            s = r.create_stream()
-            s.accept_waveform(RATE, part)
-            r.decode_stream(s)
-            heard.append(s.result.text)
-        return " ".join(heard)
+        return " ".join(heard_well(lambda quiet, i=i: once(pieces(sound, quiet)[i]))
+                        for i in range(len(pieces(sound))))
     return hear
 
 
@@ -88,5 +108,6 @@ class Ear:
             return done("NOT_SENT", "SPEECH_PROGRAM_FAILED")
         text = " ".join("".join(c for c in unicodedata.normalize("NFC", str(text))
                                 if c.isprintable() or c in "\u200c\u200d").split())[:1000]
-        return done("RESPONDED", "OK", body={"text": text}) if text \
+        return done("RESPONDED", "OK", body={
+            "text": text, "doubtful": other_letters(text)}) if text \
             else done("NOT_SENT", "NOTHING_HEARD")

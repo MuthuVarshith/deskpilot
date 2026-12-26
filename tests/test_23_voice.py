@@ -6,7 +6,8 @@ import json
 import pytest
 
 from deskpilot.core.main import Program
-from deskpilot.workers.voice import LONGEST, RATE, Ear, pieces
+from deskpilot.workers.voice import (
+    LONGEST, QUIET, RATE, Ear, heard_well, other_letters, pieces)
 
 np = pytest.importorskip("numpy")
 
@@ -38,7 +39,8 @@ def test_pieces_are_heard_as_one_and_then_forgotten(ear):
     a, b = tone(1), tone(0.5)
     assert ear.ask(a, more=True)["body"] is None and not ear.heard
     r = ear.ask(b)
-    assert r["body"] == {"text": "నోట్‌ప్యాడ్ తెరువు"} and ear.heard == [int(1.5 * RATE)]
+    assert r["body"] == {"text": "నోట్‌ప్యాడ్ తెరువు", "doubtful": False}
+    assert ear.heard == [int(1.5 * RATE)]
     assert not ear.sound
     ear.ask(b)
     assert ear.heard[-1] == int(0.5 * RATE)
@@ -92,6 +94,21 @@ def test_hearing_starts_nothing_and_leaves_no_trace(env):
                 said[:60] in rows]
     assert e.run(body) == [{"refused": "NO_SPEECH_MODEL"}, {"refused": "BAD_SOUND"},
                            "UNKNOWN_DRIVER", 0, False]
+
+
+def test_letters_of_another_language_mean_listen_again():
+    assert not any(map(other_letters, (
+        "notepad తెరిచి నమస్కారం అని రాయి", "नोटपैड खोलो।", "ನೋಟ್‌ಪ್ಯಾಡ್ ತೆರೆ", "café 12:30 ₹500")))
+    wrong, right = "notepyard தெரு నమస్కారం", "notepad తెరిచి నమస్కారం"       # really heard so once
+    assert other_letters(wrong)
+    asked = []
+
+    def model(answers):
+        asked.clear()
+        return lambda quiet: asked.append(quiet) or answers[len(asked) - 1]
+    assert heard_well(model([right])) == right and asked == [QUIET[0]]
+    assert heard_well(model([wrong, right])) == right and asked == [*QUIET[:2]]
+    assert heard_well(model([wrong, wrong + " x", wrong + " y"])) == wrong and len(asked) == 3
 
 
 def test_long_speech_is_cut_where_it_is_quiet():

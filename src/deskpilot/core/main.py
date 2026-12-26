@@ -214,7 +214,8 @@ class Program:
             "folder": str(self.data.parent / "speech")}, HEAR_LIMIT)
         if r["outcome"] != "RESPONDED":
             return {"refused": r["detail_code"]}
-        return {"text": r["body"]["text"]} if r["body"] else {}
+        return {"text": r["body"]["text"],
+                "doubtful": r["body"].get("doubtful") is True} if r["body"] else {}
 
     def start_task(self, request: str, plan: bool = False, film: bool = False,
                    saved_id: str | None = None,

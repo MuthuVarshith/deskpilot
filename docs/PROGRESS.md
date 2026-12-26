@@ -38,7 +38,9 @@ One known weakness, seen once: with ten test files running at the same time on t
 
 **Run 3 found a mistake.** The model's last check was refused because the note was not saved. Nobody had asked for a file, but the model searched through “Save as” and saved one. The steps of that detour could not be repeated without a model. The model is now told to save only when the user asks, and what to do otherwise; the test fails if an unasked file appears. Raw results: `evals/results/whole_*.jsonl`.
 
-Three runs, so this shows that it can work, not how often. In run 2 the waiting was for NVIDIA's free service, which answered much more slowly. The saved task does not depend on it.
+**Run 4, after that correction, with two made voices.** With the voice of the runs before, every part passed: 5 model calls, 18 s for the work, no unasked file, the repeat in 4 s without a model. With a second voice the task FAILED: “తెరిచి” (open) was heard as the Tamil word “தெரு” (street), and DeskPilot typed “தெரு నమస్కారం అని రాయ్” instead of “నమస్కారం” and called that complete. A person sees the heard words and the plan before anything starts; the test presses Start without reading. DeskPilot now notices letters of a fifth language, listens again and otherwise warns (VOICE.md section 3).
+
+Five tries in four runs, three of them right in every part that DeskPilot is responsible for, so this shows that it can work, not how often. In run 2 the waiting was for NVIDIA's free service, which answered much more slowly. The saved task does not depend on it.
 
 **Found in the safety check of the new code and fixed:** in Notepad's “Save as” and “Open” windows the model could name any file on the computer. It could have written a program file or DeskPilot's own settings, or read a text file outside the user's folders. Now only the full path of a text file inside the chosen folders is accepted (SECURITY_MODEL.md section 8, `tests/test_28_file_dialog.py`).
 

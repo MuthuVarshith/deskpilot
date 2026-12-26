@@ -36,6 +36,7 @@ const REFUSED: Record<string, string> = {
   BUSY: "Another task is still running.",
   NO_MODEL: "No AI model is set up yet. Open “Set up DeskPilot” in the Start menu.",
   NO_SPEECH_MODEL: "Voice is not set up on this computer yet.",
+  DOUBTFUL: "Some words were not understood well. Correct them, or speak again.",
   NOTHING_HEARD: "Nothing was heard. Try again, a little closer to the microphone.",
   TOO_LONG: "That was longer than 30 seconds. Say it in a shorter way.",
   NO_MICROPHONE: "No microphone could be used. Check the Windows microphone setting.",
@@ -305,7 +306,7 @@ const base64 = (b: Uint8Array) => {
   return btoa(s);
 };
 
-async function understand(pcm: Uint8Array): Promise<{ text?: string; refused?: string }> {
+async function understand(pcm: Uint8Array): ReturnType<typeof dp.hear> {
   for (let i = 0; ; i += PIECE) {
     const more = i + PIECE < pcm.length;
     const r = await dp.hear(base64(pcm.subarray(i, i + PIECE)), more);
@@ -314,7 +315,8 @@ async function understand(pcm: Uint8Array): Promise<{ text?: string; refused?: s
 }
 
 /** Press, speak, press again. What was heard goes into the line above. It starts nothing. */
-function Microphone({ heard, failed }: { heard: (t: string) => void; failed: (w: string) => void }) {
+function Microphone({ heard, failed }: {
+  heard: (t: string) => void; failed: (w: string) => void }) {
   const [state, setState] = useState<"off" | "on" | "writing">("off");
   const now = useRef<{ stop: () => Promise<Uint8Array> } | null>(null);
   const timer = useRef<number | undefined>(undefined);
@@ -329,6 +331,7 @@ function Microphone({ heard, failed }: { heard: (t: string) => void; failed: (w:
       await dp.listen(false);
       const a = await understand(pcm);
       if (a.text) heard(a.text); else failed(a.refused ?? "NOTHING_HEARD");
+      if (a.text && a.doubtful) failed("DOUBTFUL");
     } catch { failed(""); }
     setState("off");
   };

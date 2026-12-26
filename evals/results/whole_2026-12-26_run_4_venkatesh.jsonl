@@ -1,0 +1,8 @@
+{"part": "Telugu speech becomes text, and starts nothing", "result": "PASSED", "detail": {"heard": "notepyard தெரு నమస్కారం అని రాయ్", "tasks_started": 0}, "seconds": 8.0}
+{"part": "The plan is shown, and nothing starts before the yes", "result": "PASSED", "detail": {"plan": ["Open Notepad", "Type the requested text", "Verify the text appears on screen"], "notepad_open_before_yes": 0}, "seconds": 10.0}
+{"part": "The model does the task with mouse and keyboard", "result": "FAILED", "detail": {"files_nobody_asked_for": [], "deskpilot_says": "COMPLETE", "in_notepad": ["தெரு నమస్కారం అని రాయ్"], "model_calls": 5, "steps": [["desktop.open", "VERIFIED"], ["desktop.type", "VERIFIED"], ["desktop.check", "VERIFIED"]]}, "seconds": 17.3}
+{"part": "The run was recorded", "result": "PASSED", "detail": {"film": "DeskPilot 2026-12-26 13.25.24.gif", "kb": 20}, "seconds": 0.1}
+{"part": "The saved task repeats without a model", "result": "FAILED", "detail": {"deskpilot_says": "COMPLETE", "in_notepad": ["தெரு నమస్కారం అని రాయ్"], "model_calls": 0}, "seconds": 4.1}
+{"part": "An outside tool, asked about first", "result": "PASSED", "detail": {"deskpilot_says": "UNCERTAIN", "in_the_notes": "buy tea\n"}, "seconds": 16.8}
+{"part": "Quit", "result": "PASSED", "detail": {}, "seconds": 0.2}
+{"part": "Everything has ended", "result": "PASSED", "detail": {"exit": 0}, "seconds": 0.1}
