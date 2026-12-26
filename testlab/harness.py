@@ -18,7 +18,7 @@ class Env:
     """Everything one test needs. Lives in the test process and in each core process."""
 
     def __init__(self, lab, root: Path, mode: str = "M1", faults=None, mcp=None, web=None,
-                 elsewhere="", **cfg):
+                 elsewhere="", customers=(), **cfg):
         self.lab, self.mode, self.cfg = lab, mode, cfg
         self.id, self.task = uuid.uuid4().hex, str(uuid.uuid4())
         self.data, self.docs = root / "data", root / "docs"
@@ -28,7 +28,8 @@ class Env:
         self.base = lab.world(
             id=self.id, mode=mode, truth=str(self.truth_path), faults=faults or {}, seed=1,
             mcp=mcp or {}, web=web, elsewhere=elsewhere, customers=[
-                {"name": "Control", "email": CONTROL, "company": "", "account_ref": ""}])
+                {"name": "Control", "email": CONTROL, "company": "", "account_ref": ""},
+                *customers])
 
     def run(self, body, test_drivers=False, during=None):
         """`body(core, env)` runs in the core. Its result comes back; its failure is raised."""

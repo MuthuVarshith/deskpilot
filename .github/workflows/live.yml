@@ -10,7 +10,7 @@ jobs:
   live:
     if: contains(github.event.head_commit.message, '[live')
     runs-on: windows-latest
-    timeout-minutes: 30
+    timeout-minutes: 60
     env:
       PYTHONPATH: src;.
     steps:
@@ -26,8 +26,18 @@ jobs:
           GEMINI_API_KEY: ${{ secrets.GEMINI_API_KEY }}
         run: python tools/ci_keys.py
       - name: Check
+        if: contains(github.event.head_commit.message, '[live nvidia]')
         shell: bash
         run: |
           while read -r provider models; do
             echo "== $provider"; python -X utf8 -m evals.live $provider $models || true
           done < <(tr -d '\r' < evals/live_models.txt)
+      # "[live tasks]": the Phase 3 tasks, one line of options for each run in evals/live_tasks.txt
+      - name: Tasks
+        if: contains(github.event.head_commit.message, '[live tasks]')
+        shell: bash
+        run: |
+          mkdir -p out
+          while read -r line; do
+            echo "== $line"; python -X utf8 -m evals.models $line --out "out/$RANDOM" || true
+          done < <(tr -d '\r' < evals/live_tasks.txt)
