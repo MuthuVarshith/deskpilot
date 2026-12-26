@@ -279,21 +279,27 @@ def test_a_sum_repeats_and_an_unknown_result_is_handed_over(lab, tmp_path):
 
 
 def lies_over(rect):
-    """A pink window of another program, on top of everything, until the returned call."""
+    """A pink window of another program, on top of everything. Returns how to look at the screen
+    there, and how to remove it."""
     import subprocess
+
+    from PIL import ImageGrab
     x, y, w, h = rect
     p = subprocess.Popen([sys.executable, "-c", (
         "import tkinter as t; r = t.Tk(); r.overrideredirect(True);"
         "r.attributes('-topmost', True); r.configure(bg='#ff00ff');"
         f"r.geometry('{w}x{h}+{x}+{y}'); r.mainloop()")])
-    time.sleep(2.5)
-    return p.kill
+
+    def seen():
+        return ImageGrab.grab().convert("RGB").getpixel((x + 20, y + 20))
+    end = time.monotonic() + 20                    # starting Python can be slow there
+    while seen() != (255, 0, 255) and time.monotonic() < end:
+        time.sleep(0.2)
+    return seen, p.kill
 
 
 def test_a_film_shows_only_its_own_window_and_covers_a_card_number(lab, tmp_path):
     def body(do, core, e):
-        from PIL import ImageGrab
-
         from deskpilot.workers.film import visible
         out = {}
         for name, text in (("plain", "Hello\n" * 9), ("card", f"Rent\n{CARD}\n")):
@@ -308,21 +314,21 @@ def test_a_film_shows_only_its_own_window_and_covers_a_card_number(lab, tmp_path
                          if x["n"] == find(r, "Text Editor"))["rect"]
             fx, fy, fw, fh = field
             pink = [fx + fw // 4, fy + fh // 4, fw // 2, fh // 2]
-            remove = lies_over(pink)
+            seen, remove = lies_over(pink)
             core.filming[e.task] = True
-            seen = ImageGrab.grab(all_screens=False).convert("RGB").getpixel(
-                (pink[0] + 20, pink[1] + 20))
+            before = seen()
             do("look", app="notepad")
+            after = seen()
             remove()
             out[name] = {"film": saved_film(core, e), "window": [x, y, right - x, low - y],
-                         "field": field, "on_screen": seen}
+                         "field": field, "on_screen": [before, after]}
             close_all()
             time.sleep(1)
         return out
     out = run(lab, tmp_path, body)
     print("\n", out)
     for name, o in out.items():
-        assert tuple(o["on_screen"]) == (255, 0, 255), "the pink window was not on top"
+        assert o["on_screen"] == [[255, 0, 255]] * 2, "the pink window was not on top"
         page, = pictures(o["film"])
         show_in_log(name, o["film"])
         x, y, w, h = o["window"]
