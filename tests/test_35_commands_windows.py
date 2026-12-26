@@ -54,16 +54,13 @@ def run(lab, tmp_path, *lines):
             ops = core.log.tasks[e.task].operations.values()
             out.append((r["outcome"], [(o.tool, o.state.value, o.detail) for o in ops],
                         round(time.monotonic() - begun, 2), len(r["bodies"])))
-            print(line, "|", *out[-1], "|", front())
-            if r["outcome"] != "COMPLETE":
-                print("WINDOWS", titles())
+            if r["outcome"] != "COMPLETE":         # what was there instead
+                out[-1] += (titles(),)
         return out
-    return Env(lab, tmp_path.resolve()).run(inside)
-
-
-def front():
-    h = win32gui.GetForegroundWindow()
-    return ascii(win32gui.GetWindowText(h)), win32gui.GetWindowRect(h)
+    out = Env(lab, tmp_path.resolve()).run(inside)
+    for line, x in zip(lines, out, strict=True):
+        print(ascii(line), *x)
+    return out
 
 
 def titles():
@@ -142,3 +139,18 @@ def test_a_known_website_opens(lab, tmp_path):
 def test_notepad_is_written_in_without_a_model(lab, tmp_path):
     all_done(run(lab, tmp_path, "Open Notepad", "What is 12 * 34?",
                  "Minimize Calculator", "Restore Calculator"))
+
+
+def test_deskpilots_own_panel_is_never_the_window_in_front(lab, tmp_path):
+    file = tmp_path / "long.txt"
+    file.write_text("\n".join(f"Line {i}" for i in range(500)), encoding="utf-8")
+    subprocess.Popen(["notepad.exe", str(file)])
+    shown("long")
+    panel = subprocess.Popen([sys.executable, "-c", (
+        "import tkinter as t; w = t.Tk(); w.title('DeskPilot'); w.geometry('200x80+0+0'); "
+        "w.attributes('-topmost', True); w.focus_force(); w.mainloop()")])
+    try:
+        shown("DeskPilot")
+        all_done(run(lab, tmp_path, "Scroll down", "Maximize this window"))
+    finally:
+        panel.kill()

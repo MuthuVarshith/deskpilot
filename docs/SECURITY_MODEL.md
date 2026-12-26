@@ -225,7 +225,7 @@ Windows blocks input from a normal program to one running as administrator, and 
 
 Owner of these rules. Code: `core/broker/desktop.py` and `workers/desktop.py`.
 
-- **Only windows it opened.** DeskPilot acts in a window that it opened itself during this task, checked by window and process number each time. Your other windows are never touched.
+- **Only windows it opened.** DeskPilot acts in a window that it opened itself during this task, checked by window and process number each time. Your other windows are never touched, except by your own exact command, see “Commands for the window in front” below.
 - **Only listed programs.** Notepad, Calculator and File Explorer at first. Only the exact name from the list is accepted. For any other name nothing is opened, and the model gets the names on the list. Code never replaces a name by a similar one. The user can add more under `desktop_apps` in the settings. Programs that run commands or change the system, such as PowerShell or the registry editor, cannot be added at all. The program must be in the Windows or Program Files folder, where only an administrator can write.
 - **No picture leaves the computer.** The model gets a list of names and values from Microsoft UI Automation. It passes the same masking as every other text. No screenshot is taken, unless the user records the run (section 9). That film is never sent to a model.
 - **Short secrets are known by their place.** “4711” alone is harmless, so the value of a field with a name such as PIN, OTP, CVV, card number or password is hidden whole, and so is a value beside or below such a label, and codes spread over several boxes. The names are known in English, Telugu, Kannada and Hindi. The model still sees that the field is there. Code: `core/privacy/on_screen.py`, also used for films. **Limit:** a short secret with no such name or label near it cannot be recognised.
@@ -238,6 +238,16 @@ Owner of these rules. Code: `core/broker/desktop.py` and `workers/desktop.py`.
 - **Not available at all:** the Windows key, Alt combinations, pasting, right-click, and typing into File Explorer's address bar, which can start programs.
 - Windows Explorer starts the programs, so they belong to the user. They stay open after Stop, with whatever was typed.
 - The ring with the label "DeskPilot" lets clicks through and never takes the keyboard.
+
+### Commands for the window in front
+
+“Scroll down” means the window that the person looks at, which DeskPilot did not open. Code: `core/broker/front.py`.
+
+- **Only the person's own sentence.** The core refuses these tools unless the whole request of the task is exactly this command (SYSTEM_ARCHITECTURE.md, section 9). A model, a page or a file cannot use them for anything else, and later words cannot make a command out of a request.
+- **Only this much:** the wheel, the place and size of the window, a new or another browser tab, starting a program from a fixed list, and opening an address from a fixed list. No click, no text, no closing.
+- **Nothing of the window is kept.** Its title and texts leave the reading process only as digests with a key that lives as long as that process, to compare before with after. They are not shown to a model, logged or stored.
+- The rules for the pointer, for a window that covers another one, for the user's hand and for Stop are the same as above.
+- **Limit:** a task planned for later runs as the person's own sentence, so a planned “scroll down” would act on whatever is in front then. The person agrees to each plan.
 
 ### Steps that are saved by themselves
 
