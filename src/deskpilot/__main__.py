@@ -87,7 +87,11 @@ def start() -> int:
     data.mkdir(parents=True, exist_ok=True, mode=0o700)
     with open(data / "stderr.log", "a", encoding="utf-8", buffering=1) as sys.stderr:
         try:
-            return main()
+            code = main()
+            if code:
+                tell("DeskPilot has closed, because its button could not stay open. The reason may "
+                     f"be in {data / 'stderr.log'}")
+            return code
         except SystemExit as why:
             tell(str(why))
         except Exception:

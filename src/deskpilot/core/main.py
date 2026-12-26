@@ -5,6 +5,7 @@ import os
 import secrets
 import sys
 import threading
+import time
 from pathlib import Path
 from typing import Any
 
@@ -19,6 +20,8 @@ from .mcp_trust.trust import NotAllowed, Trust
 from .schedule import NotPlanned
 
 SHELL_RESTARTS = 3
+SHELL_START = 45.0                                # seconds for the panel to connect
+NO_PANEL = 3                                      # exit code: the panel does not stay open
 AGENT_START = 30.0
 LOOK_EVERY = 5.0                                  # seconds between looks at the planned tasks
 HEAR_LIMIT = 45.0                                 # the first time, the speech model is loaded too
@@ -50,7 +53,8 @@ class Program:
         self.current: str | None = None
         self.question: dict[str, Any] | None = None        # what the agent waits for
         self.films: dict[str, str] = {}           # task: where its film is
-        self.restarts = 0
+        self.restarts = self.shells = 0
+        self.failed = False
 
     # -- processes ---------------------------------------------------------------
 
@@ -126,9 +130,27 @@ class Program:
                 break
 
     def start_shell(self) -> None:
-        self.core.pool.start_shell({"core": str(self.server.path), "key": self.shell_key,
-                                    "data": str(self.data / "shell"),
-                                    **self.core.pool.stop_door()})
+        pid = self.core.pool.start_shell({"core": str(self.server.path), "key": self.shell_key,
+                                          "data": str(self.data / "shell"),
+                                          **self.core.pool.stop_door()})
+        if pid is None:                           # this supervisor was given no panel: a test
+            return
+        self.shells += 1
+        threading.Thread(target=self.watch_shell, daemon=True, args=(
+            self.shells, self.server.proven[Role.SHELL])).start()
+
+    def watch_shell(self, number: int, before: int) -> None:
+        """`left` only hears of a panel that had connected. One that ends or hangs before that must
+        come back too, or DeskPilot would run without its button."""
+        limit = time.monotonic() + SHELL_START
+        while not self.quit.wait(0.5):
+            with self.lock:
+                if self.shells != number or self.server.proven[Role.SHELL] > before:
+                    return
+                if self.core.pool.shell_alive() and time.monotonic() < limit:
+                    continue
+            print("the panel did not connect", file=sys.stderr, flush=True)
+            return self.left(Role.SHELL)
 
     def start_agent(self, task_id: str, steps: list[dict[str, Any]] | None = None,
                     plan: bool = False) -> None:
@@ -157,6 +179,7 @@ class Program:
             return
         self.restarts += 1                        # the panel crashed; Stop must stay reachable
         if self.restarts > SHELL_RESTARTS:
+            self.failed = True
             self.quit.set()
             return
         with self.lock:
@@ -318,8 +341,9 @@ class Program:
 def main() -> None:
     """Windows: started by the supervisor. Linux forks and calls Program directly."""
     cfg = json.loads(sys.stdin.readline())
-    Program(supervisor_channel(cfg), Path(cfg["data"]), cfg["config"]).run()
-    os._exit(0)                                   # do not wait for server threads
+    p = Program(supervisor_channel(cfg), Path(cfg["data"]), cfg["config"])
+    p.run()
+    os._exit(NO_PANEL if p.failed else 0)         # do not wait for server threads
 
 
 if __name__ == "__main__":

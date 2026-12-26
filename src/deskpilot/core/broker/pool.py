@@ -66,8 +66,12 @@ class WorkerPool:
         return self._ask({"cmd": "start_process", "module": module, "config": config})[0]["pid"]
 
     def start_shell(self, config: dict[str, Any]) -> int | None:
-        """The button and panel. The supervisor knows the program; the core cannot choose one."""
+        """The button and panel. The supervisor knows the program; the core cannot choose one.
+        An earlier one is ended first, so there is never a second button."""
         return self._ask({"cmd": "start_shell", "config": config})[0].get("pid")
+
+    def shell_alive(self) -> bool:
+        return self._ask({"cmd": "shell_alive"})[0].get("alive") is True
 
     def stop_door(self) -> dict[str, Any]:
         """Where the shell presses Stop, and the shortcut that is in force, if any."""

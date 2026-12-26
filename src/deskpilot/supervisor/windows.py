@@ -50,6 +50,7 @@ class WindowsSupervisor:
         self.test_drivers, self.stderr = test_drivers, stderr
         self.workers: dict[int, tuple[Any, Job]] = {}
         self.others: list[tuple[Any, Job]] = []
+        self.shell: tuple[Any, Job] | None = None
 
     def python(self, module: str) -> list[str]:
         return [interpreter()[0], "-X", "utf8", "-m", module]
@@ -164,10 +165,17 @@ class WindowsSupervisor:
                 self.others.append((process, job))
                 self.reply(pipe, {"reply": "started", "pid": pid})
             case "start_shell" if self.panel:
+                if self.shell:
+                    self.others.remove(self.shell)
+                    self.end(*self.shell)
                 job = Job()
                 process, pid = job.start(self.panel, self.outer, msg["config"], self.stderr)
-                self.others.append((process, job))
+                self.shell = (process, job)
+                self.others.append(self.shell)
                 self.reply(pipe, {"reply": "started", "pid": pid})
+            case "shell_alive":
+                self.reply(pipe, {"reply": "shell", "alive": bool(
+                    self.shell and not ended(self.shell[0], 0))})
             case "stop_door":
                 self.reply(pipe, {"reply": "door", "address": self.stop_address,
                                   "shortcut": self.shortcut})

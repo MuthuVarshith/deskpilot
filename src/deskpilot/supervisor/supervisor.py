@@ -34,6 +34,7 @@ class Supervisor:
         self.test_drivers = test_drivers
         self.workers: dict[int, str] = {}
         self.processes: list[subprocess.Popen] = []
+        self.shell: subprocess.Popen | None = None
 
     def run(self) -> int:
         """Blocks until the core exits. Returns the core's exit code."""
@@ -123,8 +124,15 @@ class Supervisor:
                 pid = self.spawn([sys.executable, "-m", msg["module"]], KEEP_ENV, msg["config"])
                 framing.send(core, {"reply": "started", "pid": pid})
             case "start_shell" if self.panel:
+                if self.shell and self.shell.poll() is None:
+                    self.shell.kill()
+                    self.shell.wait()
                 pid = self.spawn(self.panel, (*KEEP_ENV, *SHELL_ENV), msg["config"])
+                self.shell = self.processes[-1]
                 framing.send(core, {"reply": "started", "pid": pid})
+            case "shell_alive":
+                framing.send(core, {"reply": "shell", "alive": bool(
+                    self.shell and self.shell.poll() is None)})
             case "stop_door":
                 framing.send(core, {"reply": "door", "address": self.stop_address,
                                     "shortcut": None})

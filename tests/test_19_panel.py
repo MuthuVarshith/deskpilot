@@ -7,6 +7,7 @@ import functools
 import json
 import os
 import shutil
+import socket
 import subprocess
 import sys
 import time
@@ -17,6 +18,7 @@ import pytest
 from playwright.sync_api import Error as Closed
 from playwright.sync_api import sync_playwright
 
+from deskpilot.core import main as core
 from deskpilot.core.main import Program
 from evals.scenario import make_sheet, people_for
 from testlab import launch
@@ -75,12 +77,14 @@ def hears(real):
 class Running:
     """DeskPilot as a person sees it: a page to look at and press."""
 
-    def __init__(self, e, tool, agent, script=None, settings=None):
+    def __init__(self, e, tool, agent, script=None, settings=None, shell_start=None):
         self.e, self.settings = e, settings
         data, base, mode, docs = e.data, e.base, e.mode, str(e.docs)
         sink = str(data.parent / "sent.jsonl")
 
         def core_main(sup):
+            if shell_start:
+                core.SHELL_START = shell_start
             p = Program(sup, data, {"folders": [docs], **(settings or {})}, agent=agent,
                         gateway={"sink": sink, "script": script or []})
             register(p.core, base, mode)
@@ -94,12 +98,7 @@ class Running:
         begun = time.monotonic()
         self.supervisor, self.wait = launch.start(data, core_main, panel=shell)
         self.tool = tool
-        first = self.until(self._port, 30)
-        try:
-            self.look(first)
-        except Closed:       # seen once on Windows, at its very first start: the core starts another
-            print("THE PANEL ENDED AT ITS START AND WAS STARTED AGAIN")
-            self.look(self.until(lambda: p if (p := self._port()) != first else None, 30))
+        self.find(data / "stderr.log")
         self.start_up = time.monotonic() - begun
 
     def again(self, script):
@@ -108,13 +107,33 @@ class Running:
         return Running(self.e, self.tool, {"provider": "fake", "model": "fake-1"}, script,
                        self.settings)
 
-    def look(self, port):
+    def find(self, log):
+        """Rarely this test's own connection misses the window, or the panel ended at its start and
+        the core opened another one. The output says which, because only the second is DeskPilot's."""
+        port = self.until(self._port, 30)
+        for patience in (15_000, 15_000, 30_000):
+            try:
+                return self.look(port, patience)
+            except Closed as why:
+                old, alive = port, True
+                try:
+                    socket.create_connection(("127.0.0.1", old), 1).close()
+                except OSError:
+                    alive = False
+                print("NO WINDOW AT FIRST:", "the panel still runs" if alive else "THE PANEL ENDED",
+                      type(why).__name__, log.read_text(errors="replace")[-1500:]
+                      if log.exists() else "")
+                if not alive:
+                    port = self.until(lambda: p if (p := self._port()) != old else None, 60)
+        raise AssertionError("no panel")
+
+    def look(self, port, patience=15_000):
         self.port = port
         self.browser = self.tool.chromium.connect_over_cdp(f"http://127.0.0.1:{port}")
         # The port opens before the window exists. Playwright notices a later window only while it is
         # called, so sleeping and looking again would never find it.
         c = self.browser.contexts[0]
-        self.page = c.pages[0] if c.pages else c.wait_for_event("page", timeout=15_000)
+        self.page = c.pages[0] if c.pages else c.wait_for_event("page", timeout=patience)
         self.page.get_by_role("button", name="Open DeskPilot").wait_for()
 
     def shell_pid(self):
@@ -171,7 +190,7 @@ class Running:
 def desk(env, browser_tool):
     made = []
 
-    def new(count=2, mode="M1", agent="", script=None, settings=None, **kw):
+    def new(count=2, mode="M1", agent="", script=None, settings=None, shell_start=None, **kw):
         e = env(mode, **kw)
         make_sheet(e.docs / "in.xlsx", people_for(1, count))
         what = {"sheet": str(e.docs / "in.xlsx"), "report": str(e.docs / "out.csv"),
@@ -180,7 +199,7 @@ def desk(env, browser_tool):
         made.append(d)                             # also ended when its start goes wrong
         d.__init__(e, browser_tool, {
             "dies": {"test": 1}, "none": {}, "model": {"provider": "fake", "model": "fake-1"}
-            }.get(agent, what), script, settings)
+            }.get(agent, what), script, settings, shell_start)
         return d
     yield new
     for d in made:
@@ -405,6 +424,29 @@ def test_a_dead_panel_comes_back_and_a_dead_agent_is_not_success(desk):
     d.open()
     d.page.get_by_text("This could not be done").wait_for()      # it asked the core again
     d.quit()
+
+
+@pytest.mark.parametrize("how", ["ends", "hangs"])
+def test_a_panel_that_never_connected_is_started_again(desk, tmp_path, monkeypatch, how):
+    """Seen on Windows at the very first start. The core had not met this panel yet, so nothing told
+    it that the panel was gone."""
+    real, once = str(ELECTRON), tmp_path / "once"
+    code = (f"import os,sys,time\nfirst = not os.path.exists({str(once)!r})\n"
+            f"open({str(once)!r}, 'a').write('x')\n"
+            f"if first: {'sys.exit(1)' if how == 'ends' else 'time.sleep(600)'}\n"
+            f"import subprocess\nsys.exit(subprocess.call([{real!r}, *sys.argv[1:]],"
+            f" stdin=sys.stdin))\n")
+    (tmp_path / "panel.py").write_text(code)
+    monkeypatch.setattr(launch, "start", functools.partial(started_with, launch.start, [
+        sys.executable, str(tmp_path / "panel.py")]))
+    d = desk(agent="none", shell_start=3.0)
+    d.open()
+    assert once.read_text() == "xx"
+    d.quit()
+
+
+def started_with(start, program, data, main, panel):
+    return start(data, main, panel=[*program, *panel[1:]])
 
 
 def test_hostile_text_is_only_text(desk):

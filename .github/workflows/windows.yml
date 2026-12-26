@@ -7,7 +7,7 @@ permissions:
   contents: read
 jobs:
   windows:
-    if: ${{ !contains(github.event.head_commit.message, '[live') && !contains(github.event.head_commit.message, '[desktop') && !contains(github.event.head_commit.message, '[local') && !contains(github.event.head_commit.message, '[voice') && !contains(github.event.head_commit.message, '[whole]') && !contains(github.event.head_commit.message, '[quick]') }}       # their own workflows
+    if: ${{ !contains(github.event.head_commit.message, '[live') && !contains(github.event.head_commit.message, '[desktop') && !contains(github.event.head_commit.message, '[local') && !contains(github.event.head_commit.message, '[voice') && !contains(github.event.head_commit.message, '[whole]') && !contains(github.event.head_commit.message, '[quick]') && !contains(github.event.head_commit.message, '[panel]') }}       # their own workflows
     runs-on: windows-latest
     timeout-minutes: 120
     env:
@@ -56,6 +56,35 @@ jobs:
         if: always()
         timeout-minutes: 12
         run: python -X utf8 -m pytest -v -s -rs --tb=short -o faulthandler_timeout=90 tests/test_18_browser.py tests/test_19_panel.py tests/test_27_web_driver.py tests/test_30_whole_booking.py
+  # "[panel]": only the button and panel, on several fresh machines, because the first start of a
+  # program on a new Windows machine is the hardest one.
+  panel:
+    if: contains(github.event.head_commit.message, '[panel]')
+    runs-on: windows-latest
+    timeout-minutes: 20
+    strategy:
+      fail-fast: false
+      matrix:
+        machine: [1, 2, 3, 4]
+    env:
+      PYTHONPATH: src;.
+    steps:
+      - uses: actions/checkout@v5
+      - uses: actions/setup-python@v6
+        with:
+          python-version: "3.13"
+      - run: pip install --require-hashes -r requirements.lock
+      - run: python tools/get_sqlite.py
+      - uses: actions/setup-node@v5
+        with:
+          node-version: "22"
+      - name: Build the panel
+        working-directory: desktop
+        run: |
+          npm ci --ignore-scripts
+          npx --no-install install-electron
+          npm run build
+      - run: python -X utf8 -m pytest -v -s -rs --tb=short -o faulthandler_timeout=90 tests/test_19_panel.py tests/test_26_desktop_again.py
   # Slow, so only when the commit message asks for it.
   sweep:
     if: contains(github.event.head_commit.message, '[sweep]')

@@ -6,6 +6,7 @@ import socket
 import struct
 import sys
 import threading
+from collections import Counter
 from collections.abc import Callable
 from pathlib import Path
 from typing import Any
@@ -17,6 +18,7 @@ from .auth import AuthError, Role, Session, server_side
 
 log = logging.getLogger("deskpilot.ipc")
 MAX_CONNECTIONS = 8
+PROOF_LIMIT = 20                   # seconds; a program's first start on Windows can be slow
 
 
 class Server:
@@ -31,7 +33,7 @@ class Server:
         self.keys, self.methods, self.path = keys, methods, path
         self.closing = False
         self.refused = 0
-        self.proven = 0                           # clients that proved who they are
+        self.proven: Counter[Role] = Counter()    # clients that proved who they are
         self.gone = gone
         self.lock = lock or threading.Lock()      # one request at a time reaches the core
         self.slots = threading.BoundedSemaphore(connections)
@@ -86,14 +88,14 @@ class Server:
     def _client(self, conn) -> None:
         role = None
         try:
-            conn.settimeout(5)
+            conn.settimeout(PROOF_LIMIT)
             if sys.platform != "win32":       # on Windows the pipe's access list does this
                 uid = struct.unpack("3i", conn.getsockopt(
                     socket.SOL_SOCKET, socket.SO_PEERCRED, 12))[1]
                 if uid != os.getuid():
                     raise AuthError("another user")
             role = server_side(conn, self.keys)
-            self.proven += 1
+            self.proven[role] += 1
             conn.settimeout(None)
             session = Session(role, self.keys[role])
             while True:
