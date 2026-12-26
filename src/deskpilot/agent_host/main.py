@@ -6,6 +6,7 @@ import time
 
 from ..core.ipc.auth import Client, Role
 from ..core.ipc.server import connect
+from .planner import Planner
 from .scripted import SpreadsheetAgent
 
 
@@ -40,6 +41,15 @@ def main() -> None:
         except OSError:
             time.sleep(0.05)
     model = Client(sock, Role.AGENT_TO_GATEWAY, bytes.fromhex(cfg["gateway_key"]))
+    if "model" in cfg:
+        def ask(messages):
+            return model.call("model.ask", request={
+                "task_id": cfg["task"], "provider": cfg["provider"], "model": cfg["model"],
+                "wants_action": True, "max_output_tokens": 4096, "messages": messages})
+
+        Planner(IpcPort(core), cfg["task"], core.call("task.context"), ask,
+                lambda gave_up: core.call("task.finish", gave_up=gave_up)).run()
+        return
     agent = SpreadsheetAgent(IpcPort(core), cfg["task"], cfg["sheet"], cfg["report"],
                              cfg.get("obey_notes", False))
     plain = agent.do

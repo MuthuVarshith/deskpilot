@@ -43,11 +43,20 @@ class Tool:
     effect: Callable[[Any], dict[str, Any]]
     read_back: Callable[[Any, Context, str | None, Reader, dict | None], Finding]
     precheck: Callable[[Any, Context, Reader], str | None] = lambda *a: None
-    object_id: Callable[[Any], str | None] = lambda a: None
+    target_argument: str | None = None       # the argument that names an existing record
     destinations: Callable[[Any], list[str]] = lambda a: []
     secret_fields: tuple[str, ...] = ()
     paths: Callable[[Any], list[str]] = lambda a: []
     max_grade: str = "A"
+
+    def object_id(self, args: Any) -> str | None:
+        return getattr(args, self.target_argument) if self.target_argument else None
+
+    def describe(self) -> dict[str, Any]:
+        """What the planner may know about this tool. Written by us, never by an application."""
+        return {"tool": self.name, "kind": self.kind, "app_id": self.app_id,
+                "object_type": self.object_type, "target_argument": self.target_argument,
+                "after": self.undoable, "arguments": self.args.model_json_schema()}
 
 
 def http(ctx: Context, method: str, path: str, body: Any = None,
@@ -263,7 +272,7 @@ def phase1_tools() -> list[Tool]:
              request=lambda a, c: http(c, "PATCH", f"/customers/{a.customer_id}", _changes(a),
                                        {"If-Match": str(a.version)}),
              effect=_changes, read_back=_update_back, precheck=_update_check,
-             object_id=lambda a: a.customer_id),
+             target_argument="customer_id"),
         rest_create("tasks.create", "mock_tasks", "tasks", "task", CreateTask,
                     ("customer_id", "title"), scope="TASK", risk=Risk.MEDIUM,
                     undoable="The task can be deleted"),

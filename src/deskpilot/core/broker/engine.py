@@ -712,8 +712,19 @@ class Core:
 
     # -------------------------------------------------------------- complete
 
-    def complete(self, task_id: str) -> str:
-        """The agent may ask to finish. The evidence decides what that means."""
+    def context(self, task_id: str) -> dict[str, Any]:
+        """The task and the tools, for a planner. Secrets in the request are already hidden."""
+        t = self.log.tasks[task_id]
+        return {"request": json.loads(self.log.value(t.request_ref) or '""'),
+                "folders": list(self.cfg.folders),
+                "tools": [x.describe() for x in self.tools.tools.values()
+                          if not x.name.startswith("mcp.")]}      # not before the user sees them
+
+    def complete(self, task_id: str, gave_up: bool = False) -> str:
+        """The agent may ask to finish. The evidence decides what that means.
+
+        `gave_up` can only make the result worse, so the agent cannot use it to claim anything.
+        """
         t = self.log.tasks[task_id]
         for op in t.operations.values():
             if op.state not in FINAL and op.state is not State.UNCERTAIN:
@@ -739,7 +750,7 @@ class Core:
         elif n[State.DENIED] or t.refused or not states:
             outcome = "PARTIAL" if n[State.VERIFIED] else "BLOCKED"
         else:
-            outcome = "COMPLETE"
+            outcome = "PARTIAL" if gave_up is not False else "COMPLETE"
         self.log.append(task_id, (E.TASK_COMPLETED, None, T.TaskCompleted(
             outcome=outcome, counts={k.value: v for k, v in n.items() if v})))
         return outcome

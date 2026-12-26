@@ -62,7 +62,8 @@ def methods(core: Core, agent_task: str | None) -> dict[Role, dict[str, Any]]:
             "task.propose": propose,
             "task.history": lambda: core.history(agent_task),
             "task.status": status,
-            "task.finish": lambda: core.complete(agent_task),
+            "task.finish": lambda gave_up=False: core.complete(agent_task, gave_up),
+            "task.context": lambda: core.context(agent_task),
         },
         Role.SHELL: {
             "approval.waiting": waiting,
