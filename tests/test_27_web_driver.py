@@ -253,6 +253,85 @@ def test_the_place_of_a_text_is_known(site):
     assert label[1] == value[1] > 2900 and 0 <= value[0] - label[0] - label[2] < 20
 
 
+@pytest.mark.parametrize("html", [
+    "<label>Security code <input autocomplete=cc-csc></label>",
+    "<label>CVV (3 digit code on the back) <input type=password></label>",
+    "<p>Card ending 4242</p><label>Security code <input></label>",
+    "<label>Security code <input name=cvc></label>"])
+def test_the_code_of_a_card_is_no_sign_in_code(site, html):
+    s = site()
+    page_at(s, html)
+    s.look()
+    assert [e["kind"] for e in s.s["elements"] if e["role"] == "textbox"] == ["CARD"]
+
+
+def test_a_card_code_field_gets_no_code(site):
+    s = site()
+    page_at(s, "<label>Security code <input autocomplete=cc-csc></label>")
+    s.look()
+    assert s.do("code", "Security code", code="123")["detail_code"] == "NOT_A_FIELD"
+
+
+def test_passwords_in_plain_sight_are_still_passwords(site):
+    s = site()
+    page_at(s, "<label>Password <input name=password value=hunter></label>"
+               "<label>MPIN <input type=tel value=1234></label>"
+               "<label>One time passcode <input></label>")
+    s.look()
+    assert [(e["kind"], e["value"]) for e in s.s["elements"] if e["role"] == "textbox"] == [
+        ("PASSWORD", ""), ("PASSWORD", ""), ("CODE", "")]
+
+
+@pytest.mark.parametrize("html", [
+    "<iframe src='https://js.stripe.com/x' style='border:0;width:300px;height:19.2px'></iframe>",
+    "<iframe src='https://a.example/x' title='Card number' width=300 height=40></iframe>",
+    "<iframe width=300 height=90 srcdoc='<label>Card number <input></label>'></iframe>"])
+def test_a_card_field_in_a_frame_is_seen(site, html):
+    s = site()
+    page_at(s, html)
+    s.look()
+    assert [f["kind"] for f in s.s["frames"]] == ["PAYMENT"]
+
+
+def test_a_button_is_known_by_its_face_too(site):
+    s = site()
+    page_at(s, "<input type=submit value='Pay now' aria-label=Continue>")
+    s.look()
+    assert s.find("Continue", "button")["text"] == "Pay now"
+
+
+def test_a_heading_does_not_press_the_button_in_it(site):
+    s = site()
+    page_at(s, "<h3 style='display:inline-block'><button onclick=\"document.title='PRESSED'\">More</button></h3>")
+    s.look()
+    assert s.do("click", s.find("More", "Heading"))["detail_code"] == "COVERED"
+    assert s.look()["title"] != "PRESSED"
+
+
+def test_each_day_of_a_calendar_can_be_chosen(site):
+    s = site()
+    page_at(s, "<div onclick='document.title=event.target.textContent'>" + "".join(
+        f"<span tabindex=-1 aria-label='January {i}, 2027'>{i}</span> " for i in range(1, 15))
+        + "</div><table role=grid><tr><td role=gridcell tabindex=0 aria-label='Fri 15 January'>15"
+          "</td></tr></table>")
+    s.look()
+    seventh = next(e for e in s.s["elements"] if e.get("text") == "January 7, 2027")
+    s.well("click", seventh)
+    assert s.look()["title"] == "7" and s.find("Fri 15 January", "gridcell")["text"] == "15"
+
+
+def test_a_page_that_asks_to_stay_can_be_left(site):
+    s = site()
+    s.open("phone")
+    s.well("type", "Mobile number", text="9", replace=True)
+    b = s.act.browser
+    b.end = time.monotonic() + 10
+    b.ask("Runtime.evaluate", b.sessions[s.tab], userGesture=True, expression=
+          "addEventListener('beforeunload', e => { e.preventDefault(); e.returnValue = 'x' })")
+    s.open("home")
+    assert s.look()["url"].endswith("/bus/home")
+
+
 def test_a_question_from_our_page_is_answered_no(site):
     s = site()
     page_at(s, "<button onclick=\"this.textContent = confirm('Sure?') ? 'YES' : 'NO'\">Ask</button>")

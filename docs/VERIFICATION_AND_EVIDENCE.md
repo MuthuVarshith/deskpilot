@@ -68,7 +68,7 @@ Reading is treated in the same way. A read is VERIFIED when the answer is well f
 | `web.accept_site` | The person agrees to the site that the tab is on | Another worker reads which site it is | B | UNCERTAIN |
 | `web.your_turn`, sign-in or CAPTCHA | The person does it in the tab | No password field, or no unsolved CAPTCHA, is left. Otherwise FAILED with STILL_THERE, and it can be asked again | B | UNCERTAIN |
 | `web.your_turn`, code | DeskPilot types the code that the person gave | Only the number of characters is compared, or the page has moved on. It does not prove that the site accepted the code | B | UNCERTAIN |
-| `web.check` | Reads the tab | Named texts must be on the page now. After a click or typing, at least one must be new since the page was opened | B | UNCERTAIN |
+| `web.check` | Reads the tab | Named texts must be on the page now, as whole words and whole numbers: “₹1” is not shown by “₹1,240”. After a click or typing, at least one must be new since the first page of the work. Opening a page again does not reset that | B | UNCERTAIN |
 
 **A click proves little, so a task with desktop actions is COMPLETE only when a VERIFIED `desktop.check` is its last desktop step.** The same holds for website actions and `web.check`. A booking that is COMPLETE is filled in and ready for the person to pay. It is not booked. That check also settles earlier attempts that never reached the application. It never settles an UNCERTAIN one. If the driver says that it pressed nothing, and the window or page also looks as before, the action is FAILED with the driver's reason, and may be tried again on a new screen.
 

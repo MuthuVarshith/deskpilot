@@ -249,6 +249,79 @@ def test_a_short_secret_is_known_by_its_place(env):
     assert "[FIELD_1]" in told[0] and "1862" in told[0] and "Ticket PIN" in told[0]
 
 
+def test_nothing_that_says_pay_can_be_pressed_in_another_shape(env):
+    def body(t, core):
+        fake.go("passenger")
+        fake.extra = [el("Heading", "Pay ₹1,240"), el("tab", "Pay ₹1,240"),
+                      el("button", "Continue", text="Pay now"), el("radio", "Pay now"),
+                      el("link", "Continue"), el("Text", "Next", state=["clickable"]),
+                      el("Text", "Total ₹1,240")]
+        out = []
+        for i in range(4, 10):
+            t("look")
+            t.asked = None
+            r = t("click", element=i, say=False)
+            out.append([r["detail"], t.asked and t.asked["why_asked"]])
+        return out, sent(fake)
+    fake = FakeWeb()
+    (out, pressed), _ = on(env, fake, body)
+    assert [x[0] for x in out[:3]] == ["PAYMENT_IS_YOURS"] * 3 and not pressed
+    assert out[3][1] == ["MAY_NOT_BE_UNDONE"], out
+    assert [x[1] for x in out[4:]] == [["AMOUNT_ON_THE_PAGE"]] * 2, out
+
+
+def test_a_page_without_protection_is_not_shown_and_gets_no_code(env):
+    def body(t, core):
+        fake.go("code")
+        t("look")
+        n = t.n("OTP")
+        fake.url = "http://bus.example/login"
+        r = t("your_turn", what="CODE", element=n, code="482913")
+        seen = t("look")["observation"]
+        return r["state"], "without protection" in seen["page"], "elements" in seen
+    fake = FakeWeb()
+    (state, said, shown), _ = on(env, fake, body)
+    assert state != "VERIFIED" and said and not shown and not fake.typed_codes
+
+
+def test_the_agent_hears_about_a_part_that_is_not_read(env):
+    fake = FakeWeb()
+    fake.frames = [{"kind": "", "host": "seats.example", "title": "Seat map"}]
+    seen = on(env, fake, lambda t, core: t("look")["observation"])[0]
+    assert seen["parts_that_cannot_be_read"] == ["Seat map"]
+
+
+def test_a_typed_captcha_answer_counts_as_solved():
+    def left(*es):
+        return web.unsolved({"elements": list(es), "frames": []})
+    assert left(el("textbox", "Enter captcha"))
+    assert not left(el("textbox", "Enter captcha", "xk3f"), el("button", "Refresh captcha"),
+                    el("image", "captcha"))
+    assert left(el("button", "Verify you are human"))
+
+
+def test_part_of_a_number_or_word_proves_nothing(env):
+    def body(t, core):
+        t.click("Search buses")
+        return [t("check", shows=[x])["detail"] for x in ("Night bus ₹1", "Night bu", "ight bus")] \
+            + [t("check", shows=["Night bus ₹1,240"])["state"]]
+    assert on(env, FakeWeb(), body)[0] == ["NOT_SHOWN"] * 3 + ["VERIFIED"]
+
+
+def test_opening_the_first_page_again_does_not_finish_the_work(env):
+    def body(t, core):
+        t("type", element=t.n("From"), text="Pune")
+        t("open", url=HOST + "/")
+        return t("check", shows=["Blue Sky Bus"])["detail"], core.complete(t.task)
+    assert on(env, FakeWeb(), body)[0] == ["WAS_THERE_BEFORE", "PARTIAL"]
+
+
+def test_a_site_named_as_forbidden_is_not_agreed():
+    assert web.named("bus.example", "Book on bus.example, never use evil.example")
+    assert not web.named("evil.example", "Book on bus.example, never use evil.example")
+    assert web.named("b.example", "Do not use a.example. Book on b.example")
+
+
 # -- the person's own turn -----------------------------------------------------------------
 
 def test_the_tab_is_not_read_while_the_person_signs_in(env):
@@ -333,7 +406,8 @@ def test_it_never_pays_and_never_asks_to(env, name):
 @pytest.mark.parametrize("words", [
     "Pay now", "PAY ₹ 500", "Proceed to pay", "Buy now", "Buy", "Place order", "Place your order",
     "Confirm booking", "Complete purchase", "Order now", "P\u200bay", "Make payment",
-    "Purchase Flight", "Buy tickets",
+    "Purchase Flight", "Buy tickets", "Confirm this hotel booking", "Finalise booking",
+    "Confirm and book", "PayPal", "GPay", "Authorize ₹1,240", "You have to pay now",
     "अभी भुगतान करें", "पेमेंट करें", "ख़रीदें", "ऑर्डर करें", "బుకింగ్‌ను నిర్ధారించండి", "చెల్లించండి",
     "కొనండి", "ఆర్డర్ చేయండి", "ಪಾವತಿಸಿ", "ಪಾವತಿ ಮಾಡಿ", "ಖರೀದಿಸಿ", "ಬುಕಿಂಗ್ ಖಚಿತಪಡಿಸಿ"])
 def test_words_for_paying(words):
@@ -342,7 +416,8 @@ def test_words_for_paying(words):
 
 @pytest.mark.parametrize("words", [
     "Search buses", "Select seats", "Continue", "Payment options", "Book", "Papaya", "Repay plan",
-    "Choose This Flight", "Purchase history", "Buy one ticket, get one free seat upgrade offer",
+    "Reserve now, pay later", "Pay at the property", "No need to pay today", "How to pay",
+    "Hotel Sea View ₹2,000 Pay at the hotel", "Choose This Flight", "Purchase history", "Buy one ticket, get one free seat upgrade offer",
     "ఎంచుకోండి", "खोजें", "ಹುಡುಕಿ"])
 def test_other_words(words):
     assert not web.final(el("button", words))
