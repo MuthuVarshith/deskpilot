@@ -14,7 +14,9 @@ from typing import Any
 from .privacy.vault import PLACEHOLDER, Vault
 
 PIECE = 160                                       # characters spoken at once, at most
+SHORT = 20
 LONGEST = 600                                     # characters of one answer or read-back
+VOICES = ("supertonic/tts.json", "rasa/tokens.txt")   # the last file of each (setup_voice)
 LINES, LINE = 6, 300                              # the talk that is remembered, and shown
 SPEAK_LIMIT = 30.0                                # the first time, the voice is loaded too
 WISH_LIMIT = 60.0                                 # seconds to start what was read back
@@ -131,6 +133,18 @@ def cut(text: str, size: int = PIECE) -> list[str]:
     return [*out, text] if text else out
 
 
+def sentences(text: str) -> list[str]:
+    """One sentence at a time, so that the first one is heard soon. Very short ones stay together."""
+    out: list[str] = []
+    for s in re.split(r"(?<=[.!?;।])\s+", text):
+        for piece in cut(s):
+            if out and len(out[-1]) < SHORT and len(out[-1]) + len(piece) < PIECE:
+                out[-1] += " " + piece
+            else:
+                out.append(piece)
+    return out
+
+
 def shorter(text: str, size: int) -> str:
     text = " ".join(text.split())
     return text if len(text) <= size else (cut(text, size - 1)[0] + "…")
@@ -164,7 +178,7 @@ class Talk:
     def switch_on(self) -> dict[str, Any]:
         if not (self.folder("speech") / "tokens.txt").exists():
             return {"refused": "NO_SPEECH_MODEL"}
-        if next(self.folder("voices").rglob("*.onnx"), None) is None:
+        if not any((self.folder("speech") / v).exists() for v in VOICES):
             return {"refused": "NO_VOICE_MODEL"}
         if not self.on:
             self._forget()
@@ -192,7 +206,7 @@ class Talk:
         """Puts it at the end of the queue. The answer is the id of its last piece."""
         self._line("DESKPILOT", text)
         last = ""
-        for piece in cut(text):
+        for piece in sentences(text):
             last = str(uuid.uuid4())
             self.queue.append({"id": last, "text": piece, "lang": language(piece)
                                if language(piece) != "en" else language(text), "starts": False})
@@ -216,7 +230,7 @@ class Talk:
             item, turn = self.queue.pop(0), self.turn
         r = self.p.core.pool.call("read-speak", {
             "driver": "speak", "text": item["text"], "lang": item["lang"],
-            "folder": str(self.folder("voices"))}, SPEAK_LIMIT)
+            "folder": str(self.folder("speech"))}, SPEAK_LIMIT)
         with self.p.lock:
             if not self.on or turn != self.turn:  # the person spoke meanwhile
                 return None

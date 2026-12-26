@@ -142,9 +142,10 @@ class Whole:
     def ended(self, limit: float, yes: bool = False) -> str:
         """Wait for the end of the task. With `yes`, allow what is asked, as a person might."""
         def look():
-            if yes and self.button("DeskPilot needs your answer").count():
-                self.button("DeskPilot needs your answer").click()
-                card = self.page.get_by_label("Needs your answer", exact=True)
+            card = self.page.get_by_label("Needs your answer", exact=True)
+            if yes and (self.button("DeskPilot needs your answer").count() or card.count()):
+                if not card.count():               # after planning a task the panel is still open
+                    self.button("DeskPilot needs your answer").click()
                 card.wait_for()
                 while card.count():                    # the next question can follow at once
                     asked = card.inner_text()

@@ -333,6 +333,7 @@ def test_it_never_pays_and_never_asks_to(env, name):
 @pytest.mark.parametrize("words", [
     "Pay now", "PAY ₹ 500", "Proceed to pay", "Buy now", "Buy", "Place order", "Place your order",
     "Confirm booking", "Complete purchase", "Order now", "P\u200bay", "Make payment",
+    "Purchase Flight", "Buy tickets",
     "अभी भुगतान करें", "पेमेंट करें", "ख़रीदें", "ऑर्डर करें", "బుకింగ్‌ను నిర్ధారించండి", "చెల్లించండి",
     "కొనండి", "ఆర్డర్ చేయండి", "ಪಾವತಿಸಿ", "ಪಾವತಿ ಮಾಡಿ", "ಖರೀದಿಸಿ", "ಬುಕಿಂಗ್ ಖಚಿತಪಡಿಸಿ"])
 def test_words_for_paying(words):
@@ -341,6 +342,7 @@ def test_words_for_paying(words):
 
 @pytest.mark.parametrize("words", [
     "Search buses", "Select seats", "Continue", "Payment options", "Book", "Papaya", "Repay plan",
+    "Choose This Flight", "Purchase history", "Buy one ticket, get one free seat upgrade offer",
     "ఎంచుకోండి", "खोजें", "ಹುಡುಕಿ"])
 def test_other_words(words):
     assert not web.final(el("button", words))
@@ -616,3 +618,19 @@ def test_unknown_settings_are_refused(env):
             web.register(core.registry, {"steal": True})
         return True
     assert env().run(body)
+
+
+def test_a_page_is_not_read_a_third_time_after_a_look_or_a_check(env):
+    fake = FakeWeb()
+
+    def body(t, core):
+        def reads(tool, **kw):
+            fake.calls.clear()
+            r = t(tool, **kw)
+            assert r["state"] == "VERIFIED" and r["observation"]["elements"], r
+            return [k for k, q in fake.calls if q["driver"] == "web_screen"]
+        return [reads("type", element=t.n("From"), text="Pune"), reads("look"),
+                reads("check", shows=["Pune"])]
+    r, _ = on(env, fake, body)
+    # Typing: just before it, the proof after it, and once more, because lists can appear late.
+    assert r == [["read-web"] * 3, *[["act-web", "read-web"]] * 2]

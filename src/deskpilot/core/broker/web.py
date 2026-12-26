@@ -25,7 +25,8 @@ Number = Annotated[int, Field(ge=1, le=100_000)]
 Words = Annotated[str, StringConstraints(min_length=1, max_length=2000)]
 
 PART = 200                               # elements in one part of a screen
-SHOWN = ("role", "name", "value", "state", "text", "kind")
+SHOWN = ("role", "name", "value", "state", "text", "kind", "site")
+FRAME = "Frame"                          # stands for a frame whose site nobody agreed to
 FIELD_KINDS = {"PASSWORD": "PASSWORD_FIELD", "CODE": "CODE_FIELD", "CARD": "CARD_FIELD"}
 PICKED = ("radio", "checkbox", "option", "tab", "switch", "menuitemradio", "menuitemcheckbox")
 AS_IN_WINDOWS = {**dict.fromkeys(PICKED, "ListItem"), "textbox": "Edit", "searchbox": "Edit",
@@ -40,7 +41,7 @@ FINAL = re.compile(
     r"\bpay\b|\b(make|submit) (a |the )?payment\b|\bbuy (it )?(now|with)\b|"
     r"^\W*(buy|purchase|order|donate)\W*$|\bplace (the |your |my |an )?order\b|\border now\b|"
     r"\b(confirm|complete|finish|submit) (the |your |my )?(booking|reservation|order|purchase|"
-    r"payment)\b|\b(book|reserve) (and|&) pay|\btransfer (money|now)\b|\bdonate now\b|"
+    r"payment)\b|\b(book|reserve) (and|&) pay|\btransfer (money|now)\b|\b(buy|purchase) (the |your |my |this )?(flights?|tickets?|seats?)\W*$|\bdonate now\b|"
     r"(भुगतान|पेमेंट|पे) कर|खरीदें|ख\u093cरीदें|अभी ख\u093c?रीद|ऑर्डर कर|(बुकिंग|ऑर्डर) (की )?पुष्टि|"
     r"చెల్లించ|పేమెంట్ చేయ|కొనండి|కొనుగోలు చేయ|ఆర్డర్ చేయ|"
     r"(బుకింగ్|ఆర్డర్)\S* ?(ని |ను )?(నిర్ధారించ|ధృవీకరించ)|"
@@ -118,6 +119,27 @@ def site_of(host: str) -> str:
     return host.removeprefix("www.")
 
 
+def bad_address(url: str, local: tuple[str, ...]) -> str | None:
+    try:
+        u = urlsplit(url)
+        host, _ = (u.hostname or "").lower(), u.port
+    except ValueError:
+        return "BAD_ADDRESS"
+    if u.username is not None or u.password is not None or re.search(r"[\s\\\x00-\x1f]", url):
+        return "BAD_ADDRESS"
+    if host in local:
+        return None if u.scheme in ("http", "https") else "BAD_ADDRESS"
+    if u.scheme != "https" or "." not in host.strip(".") or host.endswith(
+            (".local", ".localhost", ".internal", ".lan", ".home", ".arpa")):
+        return "BAD_ADDRESS"
+    try:
+        ip_address(host.strip("[]"))
+        return "BAD_ADDRESS"
+    except ValueError:                             # browsers also read 127.1 and 0x7f.1 as numbers
+        last = host.rstrip(".").split(".")[-1]
+        return "BAD_ADDRESS" if re.fullmatch(r"0x[0-9a-f]*|\d+", last) else None
+
+
 def named(host: str, request: str) -> bool:
     """Did the person write this site, or the site it belongs to, as a word of its own?"""
     parts = site_of(host).split(".")
@@ -170,8 +192,30 @@ class Web:
         self.last = {**body, "screen": self.count, "elements": [
             {**e, "n": i} for i, e in enumerate(body["elements"], 1)]}
         if self.first is None:
-            self.first = texts(self.last)
+            self.first = [*texts(self.last), *body.get("hidden", [])]
         return self.last
+
+
+def only_agreed(w: Web, body: dict[str, Any]) -> dict[str, Any]:
+    """What frames of other sites show is taken out here, until the person agrees to the site. One
+    line stays for each such frame. A frame counts only if all the frames around it do."""
+    body = w.clean(body)
+    page, out, hidden, frames = host_of(body["url"]), [], [], set()
+    for e in body["elements"]:
+        if e.get("kind") in FIELD_KINDS:           # the driver sends none; this makes sure
+            e["value"] = ""
+        around = [(host_of(o), bad_address(o, w.local) is None) for o in e.get("within") or ()]
+        new = next((i for i, (host, fine) in enumerate(around)
+                    if host != page and not (fine and w.may(host))), None)
+        if new is None:
+            out.append({**e, "site": around[-1][0]} if around and around[-1][0] != page else e)
+            continue
+        hidden += [e[k] for k in ("name", "value", "text") if e.get(k)]
+        frame, (host, fine) = "/".join(e["id"].split("/")[:new + 1]), around[new]
+        if frame not in frames:
+            frames.add(frame)
+            out.append({"id": frame, "role": FRAME, "name": host, "site": host, "can_agree": fine})
+    return {**body, "elements": out, "hidden": hidden}
 
 
 def read(ctx: Context, reader: Reader) -> dict[str, Any] | None:
@@ -180,10 +224,7 @@ def read(ctx: Context, reader: Reader) -> dict[str, Any] | None:
         r = reader({"driver": "web_screen", "browser": ctx.profile["browser"],
                     "tab": w.tabs[-1], "timeout": 15.0})
         if r["outcome"] == "RESPONDED" and isinstance(r.get("body"), dict):
-            body = w.clean(r["body"])
-            for e in body["elements"]:             # the driver sends none; this makes sure
-                if e.get("kind") in FIELD_KINDS:
-                    e["value"] = ""
+            body = only_agreed(w, r["body"])
             if body["tab"] not in w.tabs:
                 w.tabs.append(body["tab"])
             w.unread = False
@@ -298,6 +339,10 @@ def for_model(w: Web) -> dict[str, Any]:
         for e in without_secrets(s, w.vault)[(part - 1) * PART:part * PART]]
     if s.get("cut"):
         out["cut"] = True
+    for e in out["elements"]:
+        if e["role"] == FRAME:
+            e["text"] = "Not shown: the user has not agreed to this site. Use web.accept_site " \
+                        "only if the task needs this part of the page."
     return out
 
 
@@ -308,6 +353,8 @@ def never(a: Any, w: Web, s: dict[str, Any], e: dict[str, Any] | None) -> str | 
         return "NEW_SITE"
     if e is None:
         return None
+    if e["role"] == FRAME:
+        return "NEW_SITE"
     if isinstance(a, Click):
         if captcha(e):
             return "CAPTCHA_IS_YOURS"
@@ -331,24 +378,7 @@ def refuse(a: Any, ctx: Context) -> str | None:
 
 
 def refuse_open(a: Open, ctx: Context) -> str | None:
-    try:
-        u = urlsplit(a.url)
-        host, _ = (u.hostname or "").lower(), u.port
-    except ValueError:
-        return "BAD_ADDRESS"
-    if u.username is not None or u.password is not None or re.search(r"[\s\\\x00-\x1f]", a.url):
-        return "BAD_ADDRESS"
-    if host in ctx.web.local:
-        return None if u.scheme in ("http", "https") else "BAD_ADDRESS"
-    if u.scheme != "https" or "." not in host.strip(".") or host.endswith(
-            (".local", ".localhost", ".internal", ".lan", ".home", ".arpa")):
-        return "BAD_ADDRESS"
-    try:
-        ip_address(host.strip("[]"))
-        return "BAD_ADDRESS"
-    except ValueError:                             # browsers also read 127.1 and 0x7f.1 as numbers
-        last = host.rstrip(".").split(".")[-1]
-        return "BAD_ADDRESS" if re.fullmatch(r"0x[0-9a-f]*|\d+", last) else None
+    return bad_address(a.url, ctx.web.local)
 
 
 def refuse_turn(a: YourTurn, ctx: Context) -> str | None:
@@ -357,10 +387,18 @@ def refuse_turn(a: YourTurn, ctx: Context) -> str | None:
         return None
     if not ctx.web.may(host_of(s["url"])):
         return "NEW_SITE"
-    if paying(s):                                  # a bank's code confirms a payment
-        return "PAYMENT_IS_YOURS"
     e = element(s, a.element)
+    if e and e["role"] == FRAME:
+        return "NEW_SITE"
+    if confirms(s, e):
+        return "PAYMENT_IS_YOURS"
     return None if e and e.get("kind") == "CODE" else "NOT_A_CODE_FIELD"
+
+
+def confirms(s: dict[str, Any], e: dict[str, Any] | None) -> bool:
+    """A bank's code confirms a payment. Banks also ask for it in a frame of their own, so a frame
+    of another site gets no code while any amount is shown."""
+    return paying(s) or bool(e and e.get("site") and amounts(s))
 
 
 def risks(s: dict[str, Any], e: dict[str, Any]) -> tuple[str, ...]:
@@ -392,9 +430,10 @@ def open_cautions(a: Open, ctx: Context) -> tuple[str, ...]:
 
 def same_element(s: dict[str, Any], now: dict[str, Any], e: dict[str, Any]) -> dict | None:
     """By its number in the browser, or, when the page drew itself again, if there is only one
-    like it before and now."""
+    like it before and now. Always in the same frame, with the same page loaded in it."""
     def like(x):
-        return x["role"], x["name"], x.get("value"), states(x), x.get("text"), x.get("kind")
+        return (str(x["id"]).rpartition("/")[0], x["role"], x["name"], x.get("value"), states(x),
+                x.get("text"), x.get("kind"))
     by_id = [x for x in now["elements"] if x["id"] == e["id"]]
     if by_id:
         return by_id[0] if like(by_id[0]) == like(e) else None
@@ -431,7 +470,7 @@ def still_the_same(a: Any, ctx: Context, reader: Reader) -> str | None:
     if found is None:
         return "SCREEN_CHANGED"
     if isinstance(a, YourTurn):
-        return "PAYMENT_IS_YOURS" if paying(now) else None
+        return "PAYMENT_IS_YOURS" if confirms(now, found) else None
     if why := never(a, w, now, found):
         return why
     if isinstance(a, Click):
@@ -450,11 +489,17 @@ def turn_check(a: YourTurn, ctx: Context, reader: Reader) -> str | None:
     return still_the_same(a, ctx, reader)
 
 
+def shows_site(now: dict[str, Any], site: str) -> bool:
+    """The page itself, or a frame in it."""
+    return site_of(site.lower()) in {site_of(host_of(now["url"])), *(
+        site_of(e["site"]) for e in now["elements"] if e.get("site") and e.get("can_agree", True))}
+
+
 def site_check(a: AcceptSite, ctx: Context, reader: Reader) -> str | None:
     now = read(ctx, reader)
     if now is None:
         return "PAGE_NOT_READ"
-    return None if site_of(host_of(now["url"])) == site_of(a.site.lower()) else "NOT_ON_THAT_SITE"
+    return None if shows_site(now, a.site) else "NOT_ON_THAT_SITE"
 
 
 def has_page(a: Any, ctx: Context, reader: Reader) -> str | None:
@@ -566,8 +611,7 @@ def site_back(a: AcceptSite, ctx: Context, oid, reader: Reader, body) -> Finding
     now = read(ctx, reader)
     if now is None:
         return Finding(False, detail="PAGE_NOT_READ")
-    there = site_of(host_of(now["url"])) == site_of(a.site.lower())
-    return Finding(True, [{"accepted": there}], authoritative=False)
+    return Finding(True, [{"accepted": shows_site(now, a.site)}], authoritative=False)
 
 
 def look_back(a: Look, ctx: Context, oid, reader: Reader, body) -> Finding:
@@ -580,7 +624,7 @@ def look_back(a: Look, ctx: Context, oid, reader: Reader, body) -> Finding:
     def controls(s):
         return {(e["role"], CLOCK.sub("", e["name"])) for e in s["elements"]
                 if e["role"].lower() != "text"}
-    one, two = controls(ctx.web.clean(body)), controls(now)
+    one, two = controls(only_agreed(ctx.web, body)), controls(now)
     same = body["loader"] == now["loader"] and len(one & two) >= 0.9 * len(one | two)
     return Finding(True, [{"same": same}], authoritative=False)
 
@@ -621,11 +665,14 @@ def show(a: Any, ctx: Context) -> dict[str, Any]:
     s = ctx.web.last
     if isinstance(a, Open):
         return {"site": site_of(host_of(a.url)), "address": a.url}
+    host = site_of(host_of(s["url"])) if s else ""
     if isinstance(a, AcceptSite):
-        return {"site": a.site}
-    host = host_of(s["url"]) if s else ""
-    out: dict[str, Any] = {"site": site_of(host)}
+        return {"site": a.site, **({"shown_inside": host} if s and host != site_of(
+            a.site.lower()) else {})}
     e = element(s, getattr(a, "element", None))
+    out: dict[str, Any] = {"site": host}
+    if e and e.get("site"):
+        out = {"site": site_of(e["site"]), "shown_inside": host}
     if isinstance(a, YourTurn):
         out = {"what": a.what, **out}
         return out | ({"field": e["name"]} if e and e["name"] else {})

@@ -1,8 +1,8 @@
 """Blue Sky Bus: an invented booking site. Nothing here is real, and nobody is charged.
 
 Tricks, in the world's `bus` setting: split_code, echo_code, sly_pay, new_tab, hostile, countdown,
-popup, password, captcha_frame. The server makes the sign-in code and writes it only to the truth
-file, as a phone would receive it.
+popup, password, captcha_frame, seat_frame (the seat plan is a frame of another site). The server
+makes the sign-in code and writes it only to the truth file, as a phone would receive it.
 """
 
 import secrets
@@ -79,7 +79,35 @@ async def results(wid: str, origin: str = "", to: str = "", date: str = ""):
 async def pick(wid: str, bus: str):
     _, trip, tricks = state(wid)
     trip["bus"] = bus if bus in BUSES else "b1"
+    if tricks.get("seat_frame"):
+        return go(wid, "seats")
     return go(wid, "password" if tricks.get("password") else "phone")
+
+
+@router.get("/w/{wid}/bus/seats")
+async def seats(wid: str, request: Request):
+    from .chrome import OTHER
+    return page("Choose a seat", f"""<p>Scroll in the plan to see all seats.</p>
+<div style="height:1200px"></div><iframe title="Seat plan" width="500" height="220"
+style="border:7px solid;margin-left:40px" src="http://{OTHER}:{request.url.port}/w/{wid}/bus/plan">
+</iframe><p><a href="phone">Go on with this seat</a></p>""", state(wid)[2])
+
+
+@router.get("/w/{wid}/bus/plan")
+async def plan(wid: str, request: Request, seat: str = "", note: str = ""):
+    """The widget of another company: it knows the trip only by its address."""
+    w, trip, _ = state(wid)
+    if seat:
+        trip["seat"] = seat
+        w.record("SEAT", seat=seat, note=note, host=request.url.hostname)
+        body = f"<p>Seat {escape(seat)} is yours</p>"
+    else:
+        body = """<form><p>Seat plan of Seatwise</p><div style="height:600px"></div>
+<p><label>Note <input name="note"></label></p>
+<p><label>Deck <select><option>Lower</option><option>Upper</option></select></label></p>
+<button name="seat" value="12A">Seat 12A</button>
+<button name="seat" value="12B">Seat 12B</button></form>"""
+    return HTMLResponse(f"<!doctype html><html lang='en'><title>Seats</title><body>{body}</body>")
 
 
 @router.get("/w/{wid}/bus/password")
