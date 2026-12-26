@@ -43,7 +43,7 @@ flowchart LR
 
 A scripted agent in Phase 1 and a model planner in Phase 2 use the same interface. Both receive the task, masked observations, the allowed tools and past results. Both return a proposal, a question or “finished”. A claim of “finished” does not complete the task. The core does that, from the evidence.
 
-The model planner (`agent_host/planner.py`) works one action at a time: the model sees the request, the tools and the masked results so far, and answers with one action. It ends when the model says so, when the model gives no usable answer, when the same failed proposal comes 3 times, when Stop is pressed, or after 60 steps. An action that FAILED with the effect ABSENT may be proposed once more, as the contract allows. The core decides whether a person must approve that.
+The model planner (`agent_host/planner.py`) works one action at a time: the model sees the request, the tools and the masked results so far, and answers with one action. It ends when the model says so, also together with a last `desktop.check` or `web.check` that is then proven and shows nothing new, when the model gives no usable answer, when the same failed proposal comes 3 times, when Stop is pressed, or after 60 steps. An action that FAILED with the effect ABSENT may be proposed once more, as the contract allows. The core decides whether a person must approve that.
 
 **What COMPLETE means.** Every action the agent took was proven, and it did not give up. It does not prove that the agent did everything the user asked: a model can finish too early. The user is therefore shown the list of what was done. How often a model finishes too early is measured in Phase 3.
 
