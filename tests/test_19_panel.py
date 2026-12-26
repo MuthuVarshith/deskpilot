@@ -329,7 +329,7 @@ def test_the_same_task_typed_again_forgotten_and_switched_off(desk, monkeypatch)
         def begin():
             with self.lock:
                 real(self, *a)
-        threading.Timer(1.0, begin).start()
+        threading.Timer(2.5, begin).start()
     monkeypatch.setattr(Program, "start_agent", later)
     ask = 'Add the customer "{}" with {} from "Blue Sky"'
     d = desk(agent="model", script=[
