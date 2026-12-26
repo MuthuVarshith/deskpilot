@@ -217,7 +217,8 @@ def still_the_same(a: Any, ctx: Context, reader: Reader) -> str | None:
 
 def target(a: Any, ctx: Context) -> dict[str, Any]:
     e = element(ctx.screens.last[a.app], a.element)
-    return {**ctx.screens.windows[a.app], "id": e["id"], "role": e["role"], "name": e["name"]}
+    return {**ctx.screens.windows[a.app], "role": e["role"], "name": e["name"],
+            "auto": e["auto"], "rect": e["rect"]}
 
 
 def open_request(a: Open, ctx: Context) -> dict[str, Any]:

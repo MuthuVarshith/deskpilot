@@ -283,16 +283,22 @@ class Desktop:
             win32gui.SetWindowPos(hwnd, where, 0, 0, 0, 0, flags)
 
     def _find(self, req: dict[str, Any]):
+        """The element that the reading process described. Internal numbers differ between
+        processes, so role, name and place must match, and only one element may fit."""
+        found = []
         for h in self.group(req):
             all_ = self._elements(h)
             for i in range(all_.Length):
                 el = all_.GetElement(i)
-                if list(el.GetCachedPropertyValue(self.ids["RuntimeId"])) == req["id"]:
-                    if ROLES.get(el.CachedControlType) != req["role"] \
-                            or (el.CachedName or "")[:MAX_NAME] != req["name"]:
-                        raise NotSent("ELEMENT_CHANGED")
-                    return el, h
-        raise NotSent("ELEMENT_IS_GONE")
+                rect = el.GetCachedPropertyValue(self.ids["BoundingRectangle"])
+                if ROLES.get(el.CachedControlType) == req["role"] \
+                        and (el.CachedName or "")[:MAX_NAME] == req["name"] \
+                        and (el.CachedAutomationId or "") == req["auto"] \
+                        and [int(x) for x in rect] == req["rect"]:
+                    found.append((el, h))
+        if len(found) != 1:
+            raise NotSent("ELEMENT_IS_GONE" if not found else "ELEMENT_NOT_UNIQUE")
+        return found[0]
 
     def _is(self, el, wanted: list[int]) -> bool:
         """Is this the wanted element, or a part of it?"""
@@ -329,14 +335,16 @@ class Desktop:
             last = pointer()
             time.sleep(0.012)
 
-    def _click(self, req: dict[str, Any], may_send, double: bool = False) -> None:
+    def _click(self, req: dict[str, Any], may_send, double: bool = False) -> list[int]:
+        """Returns this process's own number for the element."""
         el, window = self._find(req)
+        own = list(el.GetRuntimeId())
         self.raise_(window)
         x, y = self._point(el)
         self._move(x, y, may_send)
         time.sleep(0.08)
         under = self.uia.ElementFromPoint(wt.POINT(x, y))
-        if not self._is(under, req["id"]):
+        if not self._is(under, own):
             raise NotSent("SOMETHING_COVERS_IT")
         if pointer() != (x, y):
             raise NotSent("USER_MOVED_THE_MOUSE")
@@ -345,6 +353,7 @@ class Desktop:
         for _ in range(2 if double else 1):
             send(mouse(win32con.MOUSEEVENTF_LEFTDOWN), mouse(win32con.MOUSEEVENTF_LEFTUP))
             time.sleep(0.05)
+        return own
 
     def _in_front(self, req: dict[str, Any]) -> bool:
         return win32gui.GetForegroundWindow() in self.group(req)
@@ -379,10 +388,10 @@ class Desktop:
 
     def type(self, req: dict[str, Any], may_send) -> dict[str, Any]:
         def what():
-            self._click(req, may_send)            # the field gets the keyboard as with a person
+            own = self._click(req, may_send)      # the field gets the keyboard as with a person
             time.sleep(0.1)
             focused = self.uia.GetFocusedElement()
-            if not self._is(focused, req["id"]):
+            if not self._is(focused, own):
                 raise NotSent("FIELD_HAS_NO_FOCUS")
             if focused.CurrentIsPassword:
                 raise NotSent("PASSWORD_FIELD")

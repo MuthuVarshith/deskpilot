@@ -46,7 +46,7 @@ def test_calculator_by_mouse(lab, tmp_path):
             begun = time.monotonic()
             r = do("click", app="calculator", element=find(r, name, "Button"))
             times.append(round(time.monotonic() - begun, 2))
-            print(name, r.state, r.detail, r.grade)
+            assert r.state == "VERIFIED", (name, r.state, r.detail)
         c = do("check", app="calculator", shows=["408"])
         return [c.state, do.finish(), times]
     state, outcome, times = run(lab, tmp_path, body)
