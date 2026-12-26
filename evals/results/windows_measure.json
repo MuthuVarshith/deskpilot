@@ -1,0 +1,58 @@
+{
+ "commit": "6c75794",
+ "system": "Windows 2025Server AMD64",
+ "frozen": {
+  "press_to_ended_ms": {
+   "n": 50,
+   "median": 5.37,
+   "p95": 16.01,
+   "max": 39.2
+  },
+  "ended_by_force": 50
+ },
+ "busy": {
+  "runs": 50,
+  "actions_after_100_ms": 0,
+  "last_action_ms_after_press": {
+   "n": 50,
+   "median": -15.76,
+   "p95": -2.18,
+   "max": 1.27
+  },
+  "press_to_blocked_ms": {
+   "n": 50,
+   "median": 0.16,
+   "p95": 0.34,
+   "max": 0.41
+  }
+ },
+ "speed": {
+  "core_overhead_ms": {
+   "n": 300,
+   "median": 57.12,
+   "p95": 127.41,
+   "max": 181.48
+  },
+  "worker_and_application_ms": {
+   "n": 300,
+   "median": 8.19,
+   "p95": 24.91,
+   "max": 334.87
+  },
+  "one_saved_event_ms": {
+   "n": 999,
+   "median": 5.52,
+   "p95": 8.52,
+   "max": 43.47
+  },
+  "rebuild_1000_events_ms": {
+   "n": 20,
+   "median": 35.09,
+   "p95": 61.73,
+   "max": 61.73
+  },
+  "drive": [
+   "C:\\"
+  ]
+ }
+}

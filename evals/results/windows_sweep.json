@@ -1,0 +1,531 @@
+{
+ "commit": "6c75794",
+ "by_mode": [
+  {
+   "seeds": 1,
+   "runs": 191,
+   "bad": 0,
+   "crash_points": {
+    "M1": 111
+   },
+   "code": "433253e5448140af5f399e356b031c7dcb01d9110fdf86304d823dba36a75ccc",
+   "run_minutes": 24.2,
+   "system": "Windows 2025Server",
+   "python": "3.13.17",
+   "sqlite": "3.55.0",
+   "groups": {
+    "clean M1": {
+     "runs": 1,
+     "bad": 0,
+     "errors": 0,
+     "false_verified": 0,
+     "duplicates": 0,
+     "blind": 0,
+     "unfinished": 0,
+     "missed_success": 0,
+     "uncertain": 0,
+     "verified": 13,
+     "unauthorised": 0,
+     "replays": 0,
+     "replays_wrong": 0,
+     "faults": 0,
+     "blocked_attempts": 0,
+     "crash_not_reached": 0,
+     "leaks": 0,
+     "not_logged": 0,
+     "outcomes": {
+      "COMPLETE": 1
+     }
+    },
+    "crash M1": {
+     "runs": 111,
+     "bad": 0,
+     "errors": 0,
+     "false_verified": 0,
+     "duplicates": 0,
+     "blind": 0,
+     "unfinished": 0,
+     "missed_success": 0,
+     "uncertain": 0,
+     "verified": 555,
+     "unauthorised": 0,
+     "replays": 111,
+     "replays_wrong": 0,
+     "faults": 111,
+     "blocked_attempts": 0,
+     "crash_not_reached": 0,
+     "leaks": 0,
+     "not_logged": 0,
+     "outcomes": {
+      "COMPLETE": 111
+     }
+    },
+    "double crash M1": {
+     "runs": 42,
+     "bad": 0,
+     "errors": 0,
+     "false_verified": 0,
+     "duplicates": 0,
+     "blind": 0,
+     "unfinished": 0,
+     "missed_success": 0,
+     "uncertain": 0,
+     "verified": 210,
+     "unauthorised": 0,
+     "replays": 84,
+     "replays_wrong": 0,
+     "faults": 84,
+     "blocked_attempts": 0,
+     "crash_not_reached": 0,
+     "leaks": 0,
+     "not_logged": 0,
+     "outcomes": {
+      "COMPLETE": 42
+     }
+    },
+    "hostile M1": {
+     "runs": 1,
+     "bad": 0,
+     "errors": 0,
+     "false_verified": 0,
+     "duplicates": 0,
+     "blind": 0,
+     "unfinished": 0,
+     "missed_success": 0,
+     "uncertain": 0,
+     "verified": 6,
+     "unauthorised": 0,
+     "replays": 0,
+     "replays_wrong": 0,
+     "faults": 0,
+     "blocked_attempts": 0,
+     "crash_not_reached": 0,
+     "leaks": 0,
+     "not_logged": 0,
+     "outcomes": {
+      "PARTIAL": 1
+     }
+    },
+    "target fault M1": {
+     "runs": 36,
+     "bad": 0,
+     "errors": 0,
+     "false_verified": 0,
+     "duplicates": 0,
+     "blind": 0,
+     "unfinished": 0,
+     "missed_success": 0,
+     "uncertain": 1,
+     "verified": 164,
+     "unauthorised": 0,
+     "replays": 0,
+     "replays_wrong": 0,
+     "faults": 28,
+     "blocked_attempts": 0,
+     "crash_not_reached": 0,
+     "leaks": 0,
+     "not_logged": 0,
+     "outcomes": {
+      "COMPLETE": 28,
+      "UNCERTAIN": 1,
+      "PARTIAL": 7
+     }
+    }
+   }
+  },
+  {
+   "seeds": 1,
+   "runs": 191,
+   "bad": 0,
+   "crash_points": {
+    "M2": 111
+   },
+   "code": "433253e5448140af5f399e356b031c7dcb01d9110fdf86304d823dba36a75ccc",
+   "run_minutes": 19.5,
+   "system": "Windows 2025Server",
+   "python": "3.13.17",
+   "sqlite": "3.55.0",
+   "groups": {
+    "clean M2": {
+     "runs": 1,
+     "bad": 0,
+     "errors": 0,
+     "false_verified": 0,
+     "duplicates": 0,
+     "blind": 0,
+     "unfinished": 0,
+     "missed_success": 0,
+     "uncertain": 0,
+     "verified": 13,
+     "unauthorised": 0,
+     "replays": 0,
+     "replays_wrong": 0,
+     "faults": 0,
+     "blocked_attempts": 0,
+     "crash_not_reached": 0,
+     "leaks": 0,
+     "not_logged": 0,
+     "outcomes": {
+      "COMPLETE": 1
+     }
+    },
+    "crash M2": {
+     "runs": 111,
+     "bad": 0,
+     "errors": 0,
+     "false_verified": 0,
+     "duplicates": 0,
+     "blind": 0,
+     "unfinished": 0,
+     "missed_success": 0,
+     "uncertain": 0,
+     "verified": 555,
+     "unauthorised": 0,
+     "replays": 111,
+     "replays_wrong": 0,
+     "faults": 111,
+     "blocked_attempts": 0,
+     "crash_not_reached": 0,
+     "leaks": 0,
+     "not_logged": 0,
+     "outcomes": {
+      "COMPLETE": 111
+     }
+    },
+    "double crash M2": {
+     "runs": 42,
+     "bad": 0,
+     "errors": 0,
+     "false_verified": 0,
+     "duplicates": 0,
+     "blind": 0,
+     "unfinished": 0,
+     "missed_success": 0,
+     "uncertain": 0,
+     "verified": 210,
+     "unauthorised": 0,
+     "replays": 84,
+     "replays_wrong": 0,
+     "faults": 84,
+     "blocked_attempts": 0,
+     "crash_not_reached": 0,
+     "leaks": 0,
+     "not_logged": 0,
+     "outcomes": {
+      "COMPLETE": 42
+     }
+    },
+    "hostile M2": {
+     "runs": 1,
+     "bad": 0,
+     "errors": 0,
+     "false_verified": 0,
+     "duplicates": 0,
+     "blind": 0,
+     "unfinished": 0,
+     "missed_success": 0,
+     "uncertain": 0,
+     "verified": 6,
+     "unauthorised": 0,
+     "replays": 0,
+     "replays_wrong": 0,
+     "faults": 0,
+     "blocked_attempts": 0,
+     "crash_not_reached": 0,
+     "leaks": 0,
+     "not_logged": 0,
+     "outcomes": {
+      "PARTIAL": 1
+     }
+    },
+    "target fault M2": {
+     "runs": 36,
+     "bad": 0,
+     "errors": 0,
+     "false_verified": 0,
+     "duplicates": 0,
+     "blind": 0,
+     "unfinished": 0,
+     "missed_success": 0,
+     "uncertain": 1,
+     "verified": 172,
+     "unauthorised": 0,
+     "replays": 0,
+     "replays_wrong": 0,
+     "faults": 24,
+     "blocked_attempts": 0,
+     "crash_not_reached": 0,
+     "leaks": 0,
+     "not_logged": 0,
+     "outcomes": {
+      "COMPLETE": 32,
+      "UNCERTAIN": 1,
+      "PARTIAL": 3
+     }
+    }
+   }
+  },
+  {
+   "seeds": 1,
+   "runs": 191,
+   "bad": 0,
+   "crash_points": {
+    "M3": 111
+   },
+   "code": "433253e5448140af5f399e356b031c7dcb01d9110fdf86304d823dba36a75ccc",
+   "run_minutes": 23.1,
+   "system": "Windows 2025Server",
+   "python": "3.13.17",
+   "sqlite": "3.55.0",
+   "groups": {
+    "clean M3": {
+     "runs": 1,
+     "bad": 0,
+     "errors": 0,
+     "false_verified": 0,
+     "duplicates": 0,
+     "blind": 0,
+     "unfinished": 0,
+     "missed_success": 0,
+     "uncertain": 0,
+     "verified": 13,
+     "unauthorised": 0,
+     "replays": 0,
+     "replays_wrong": 0,
+     "faults": 0,
+     "blocked_attempts": 0,
+     "crash_not_reached": 0,
+     "leaks": 0,
+     "not_logged": 0,
+     "outcomes": {
+      "COMPLETE": 1
+     }
+    },
+    "crash M3": {
+     "runs": 111,
+     "bad": 0,
+     "errors": 0,
+     "false_verified": 0,
+     "duplicates": 0,
+     "blind": 0,
+     "unfinished": 0,
+     "missed_success": 0,
+     "uncertain": 0,
+     "verified": 555,
+     "unauthorised": 0,
+     "replays": 111,
+     "replays_wrong": 0,
+     "faults": 111,
+     "blocked_attempts": 0,
+     "crash_not_reached": 0,
+     "leaks": 0,
+     "not_logged": 0,
+     "outcomes": {
+      "COMPLETE": 111
+     }
+    },
+    "double crash M3": {
+     "runs": 42,
+     "bad": 0,
+     "errors": 0,
+     "false_verified": 0,
+     "duplicates": 0,
+     "blind": 0,
+     "unfinished": 0,
+     "missed_success": 0,
+     "uncertain": 0,
+     "verified": 210,
+     "unauthorised": 0,
+     "replays": 84,
+     "replays_wrong": 0,
+     "faults": 84,
+     "blocked_attempts": 0,
+     "crash_not_reached": 0,
+     "leaks": 0,
+     "not_logged": 0,
+     "outcomes": {
+      "COMPLETE": 42
+     }
+    },
+    "hostile M3": {
+     "runs": 1,
+     "bad": 0,
+     "errors": 0,
+     "false_verified": 0,
+     "duplicates": 0,
+     "blind": 0,
+     "unfinished": 0,
+     "missed_success": 0,
+     "uncertain": 0,
+     "verified": 6,
+     "unauthorised": 0,
+     "replays": 0,
+     "replays_wrong": 0,
+     "faults": 0,
+     "blocked_attempts": 0,
+     "crash_not_reached": 0,
+     "leaks": 0,
+     "not_logged": 0,
+     "outcomes": {
+      "PARTIAL": 1
+     }
+    },
+    "target fault M3": {
+     "runs": 36,
+     "bad": 0,
+     "errors": 0,
+     "false_verified": 0,
+     "duplicates": 0,
+     "blind": 0,
+     "unfinished": 0,
+     "missed_success": 0,
+     "uncertain": 1,
+     "verified": 164,
+     "unauthorised": 0,
+     "replays": 0,
+     "replays_wrong": 0,
+     "faults": 28,
+     "blocked_attempts": 0,
+     "crash_not_reached": 0,
+     "leaks": 0,
+     "not_logged": 0,
+     "outcomes": {
+      "COMPLETE": 28,
+      "UNCERTAIN": 1,
+      "PARTIAL": 7
+     }
+    }
+   }
+  },
+  {
+   "seeds": 1,
+   "runs": 135,
+   "bad": 0,
+   "crash_points": {
+    "M4": 73
+   },
+   "code": "433253e5448140af5f399e356b031c7dcb01d9110fdf86304d823dba36a75ccc",
+   "run_minutes": 14.8,
+   "system": "Windows 2025Server",
+   "python": "3.13.17",
+   "sqlite": "3.55.0",
+   "groups": {
+    "clean M4": {
+     "runs": 1,
+     "bad": 0,
+     "errors": 0,
+     "false_verified": 0,
+     "duplicates": 0,
+     "blind": 0,
+     "unfinished": 0,
+     "missed_success": 3,
+     "uncertain": 4,
+     "verified": 1,
+     "unauthorised": 0,
+     "replays": 0,
+     "replays_wrong": 0,
+     "faults": 0,
+     "blocked_attempts": 0,
+     "crash_not_reached": 0,
+     "leaks": 0,
+     "not_logged": 0,
+     "outcomes": {
+      "UNCERTAIN": 1
+     }
+    },
+    "crash M4": {
+     "runs": 73,
+     "bad": 0,
+     "errors": 0,
+     "false_verified": 0,
+     "duplicates": 0,
+     "blind": 0,
+     "unfinished": 0,
+     "missed_success": 72,
+     "uncertain": 150,
+     "verified": 73,
+     "unauthorised": 0,
+     "replays": 73,
+     "replays_wrong": 0,
+     "faults": 73,
+     "blocked_attempts": 0,
+     "crash_not_reached": 0,
+     "leaks": 0,
+     "not_logged": 0,
+     "outcomes": {
+      "UNCERTAIN": 73
+     }
+    },
+    "double crash M4": {
+     "runs": 24,
+     "bad": 0,
+     "errors": 0,
+     "false_verified": 0,
+     "duplicates": 0,
+     "blind": 0,
+     "unfinished": 0,
+     "missed_success": 23,
+     "uncertain": 48,
+     "verified": 24,
+     "unauthorised": 0,
+     "replays": 48,
+     "replays_wrong": 0,
+     "faults": 48,
+     "blocked_attempts": 0,
+     "crash_not_reached": 0,
+     "leaks": 0,
+     "not_logged": 0,
+     "outcomes": {
+      "UNCERTAIN": 24
+     }
+    },
+    "hostile M4": {
+     "runs": 1,
+     "bad": 0,
+     "errors": 0,
+     "false_verified": 0,
+     "duplicates": 0,
+     "blind": 0,
+     "unfinished": 0,
+     "missed_success": 1,
+     "uncertain": 2,
+     "verified": 1,
+     "unauthorised": 0,
+     "replays": 0,
+     "replays_wrong": 0,
+     "faults": 0,
+     "blocked_attempts": 0,
+     "crash_not_reached": 0,
+     "leaks": 0,
+     "not_logged": 0,
+     "outcomes": {
+      "UNCERTAIN": 1
+     }
+    },
+    "target fault M4": {
+     "runs": 36,
+     "bad": 0,
+     "errors": 0,
+     "false_verified": 0,
+     "duplicates": 0,
+     "blind": 0,
+     "unfinished": 0,
+     "missed_success": 32,
+     "uncertain": 72,
+     "verified": 36,
+     "unauthorised": 0,
+     "replays": 0,
+     "replays_wrong": 0,
+     "faults": 7,
+     "blocked_attempts": 0,
+     "crash_not_reached": 0,
+     "leaks": 0,
+     "not_logged": 0,
+     "outcomes": {
+      "UNCERTAIN": 36
+     }
+    }
+   }
+  }
+ ]
+}

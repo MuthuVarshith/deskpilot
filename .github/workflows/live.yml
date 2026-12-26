@@ -1,0 +1,33 @@
+name: Live model check
+# Runs only when the commit message asks for it, for example "[live nvidia]".
+# The key is a repository secret that Yuvaraj adds. Only invented data is sent.
+on:
+  push:
+    branches: [main]
+permissions:
+  contents: read
+jobs:
+  live:
+    if: contains(github.event.head_commit.message, '[live')
+    runs-on: windows-latest
+    timeout-minutes: 30
+    env:
+      PYTHONPATH: src;.
+    steps:
+      - uses: actions/checkout@v5
+      - uses: actions/setup-python@v6
+        with:
+          python-version: "3.13"
+      - run: pip install --require-hashes -r requirements.lock
+      - run: python tools/get_sqlite.py
+      - name: Put the keys into this machine's Credential Manager
+        env:
+          NVIDIA_API_KEY: ${{ secrets.NVIDIA_API_KEY }}
+          GEMINI_API_KEY: ${{ secrets.GEMINI_API_KEY }}
+        run: python -c "import os;from deskpilot.model_gateway import keys;[keys.store().set_password(keys.SERVICE,p,os.environ[v]) or print(p,'saved') for p,v in (('nvidia','NVIDIA_API_KEY'),('gemini','GEMINI_API_KEY')) if os.environ.get(v)]"
+      - name: Check
+        shell: bash
+        run: |
+          while read -r provider models; do
+            echo "== $provider"; python -X utf8 -m evals.live $provider $models || true
+          done < evals/live_models.txt

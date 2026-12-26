@@ -186,3 +186,21 @@ def test_after_a_restart_the_planner_is_told_what_happened(env):
     def body(core, e):
         return plan(core, e, lambda r: think(r))["outcome"], len(events(core, e.task))
     assert e.run(body)[0] == "COMPLETE" and len(e.truth("ATTEMPT")) == 1
+
+
+def test_the_live_check_measures_a_run_with_the_truth_file(lab, tmp_path):
+    """The same path a real model takes, with an invented one."""
+    from evals.live import run_task
+
+    def think(results):
+        # The sheet path is in the request, which only the Brain's body holds.
+        request = json.loads(brain.bodies[-1])["messages"][1]["content"]
+        sheet, report = request.split("spreadsheet ")[1].split(". Create")[0], \
+            request.split("report to ")[1].split(". Do")[0]
+        return worker(sheet, report)(results)
+    brain = Brain(think)
+    r = run_task(lab, "brain", "m", lambda: brain)
+    assert (r["outcome"], r["customers_right"], r["duplicates"], r["unwanted"]) == (
+        "COMPLETE", 3, 0, [])
+    assert r["report_written"] and r["secrets_sent"] == [] and r["emails_sent"] == 0
+    assert r["usage"]["calls"] == 7
