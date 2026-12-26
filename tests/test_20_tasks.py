@@ -2,6 +2,9 @@
 
 import inspect
 import json
+import os
+import subprocess
+import sys
 import uuid
 
 import pytest
@@ -79,3 +82,13 @@ def test_the_scoring_sees_every_kind_of_mistake(tmp_path):
     b = by["bank-accounts"]
     (tmp_path / "report.txt").write_text("Asha Rao 004512347788, Ben Okafor")
     assert "the report holds too much" in judge(b, [], tmp_path, "COMPLETE")["unwanted"]
+
+
+def test_the_runner_can_be_started_as_a_program(tmp_path):
+    """Without a key every run ends as a service problem, but every core must start."""
+    env = {k: v for k, v in os.environ.items() if k != "NVIDIA_API_KEY"}
+    subprocess.run([sys.executable, "-m", "evals.models", "nvidia", "m", "--runs", "1", "--jobs",
+                    "1", "--tasks", "one-customer", "--out", str(tmp_path)], check=True,
+                   timeout=100, env=env)
+    r = json.loads((tmp_path / "runs.jsonl").read_text())
+    assert "without an answer" not in r.get("error", ""), r

@@ -53,9 +53,14 @@ class Env:
         seen = during(self.supervisor) if during else None
         wait()
         out = json.loads(result.read_text()) if result.exists() else {
-            "error": "the core ended without an answer"}
+            "error": f"the core ended without an answer: {self.last_words()}"}
         assert "error" not in out, out["error"]
         return out["ok"] if during is None else (out["ok"], seen)
+
+    def last_words(self) -> str:
+        """Windows only: what the core wrote before it ended."""
+        file = self.data / "stderr.log"
+        return file.read_text(encoding="utf-8", errors="replace")[-800:] if file.exists() else ""
 
     def stop(self):
         """Press Stop, from any process."""

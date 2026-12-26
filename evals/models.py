@@ -188,4 +188,6 @@ def main() -> None:
 
 
 if __name__ == "__main__":
-    main()
+    # On Windows the core is a new program that must be able to import this code by its name.
+    from evals import models
+    models.main()
