@@ -144,6 +144,16 @@ def test_a_whole_booking_up_to_the_review_page(site):
     assert not any(code in b for b in s.bodies)
 
 
+def test_the_cursor_is_seen_also_inside_a_date_field(site):
+    s = site()
+    s.open("home")
+    for name in ("Travel date", "Offer code"):
+        assert "focused" not in s.find(name)["state"]
+        s.well("click", name)
+        assert "focused" in s.find(name)["state"]
+    assert "focused" not in s.find("Travel date")["state"]
+
+
 def test_both_connections_see_the_same_elements(site):
     s = site()
     s.open("home")

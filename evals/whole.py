@@ -221,8 +221,13 @@ class Whole:
         def look():
             if yes and (self.button("DeskPilot needs your answer").count() or self.card.count()):
                 if not self.card.count():          # a planned task can find the panel still open
-                    self.button("DeskPilot needs your answer").click()
-                self.card.wait_for()
+                    try:
+                        self.button("DeskPilot needs your answer").click(timeout=2000)
+                        self.card.wait_for(timeout=5000)
+                    except Exception:              # it was already answered: look again
+                        if self.button("Close").count() and not self.card.count():
+                            self.close()
+                        return None
                 stays = True
                 while asked := self.asked():           # the next question can follow at once
                     print("ASKED", asked.replace("\n", " | "), flush=True)

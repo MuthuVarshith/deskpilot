@@ -24,7 +24,7 @@ A server exists only after the user adds it. The record holds its identity, tran
 
 | Transport | Identity | Limit |
 | --- | --- | --- |
-| Local program | Full path, arguments and file hash | An update changes the hash and needs review. A script's dependencies can change without changing its hash |
+| Local program | Full path, arguments and file hash | An update changes the hash and needs review. A script's dependencies can change without changing its hash. Data files among the arguments (`.txt`, `.md`, `.csv`, `.log`, `.db`, `.sqlite`, `.sqlite3`) are not hashed, because the program changes them itself; the path stays part of what was approved. The file that a language such as Python runs is always hashed |
 | Remote | Exact HTTPS address and authorisation server | The operator can change behaviour at any time |
 
 Local servers run as workers inside the supervisor's job, with a clean environment and no DeskPilot keys.
