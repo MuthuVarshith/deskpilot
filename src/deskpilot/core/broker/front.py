@@ -47,7 +47,7 @@ def only_the_persons_command(name: str):
 
 def look(reader: Reader, **req: Any) -> dict[str, Any] | None:
     r = reader({"driver": "desktop_front", "programs": None, "hwnd": None, "marks": False,
-                "word": "", "timeout": 10.0, **req})
+                "tabs": False, "word": "", "timeout": 10.0, **req})
     return r["body"] if r["outcome"] == "RESPONDED" else None
 
 
@@ -82,10 +82,14 @@ def proof(key: str, right: bool | None, detail: str = "NOTHING_CHANGED") -> Find
 
 
 def scrolled(old: dict[str, Any], now: dict[str, Any], down: bool) -> bool:
-    """The scroll bar moved that way, or most of the texts that are still there did."""
+    """The scroll bar moved that way, or most of the texts that are still there did. The window must
+    stand where it stood. A bar counts only if its page did not grow or shrink meanwhile."""
     way = 1 if down else -1
-    bars = [(b - a) * way for a, b in zip(old["bars"], now["bars"], strict=False)]
-    if len(old["bars"]) == len(now["bars"]) and any(x > 0 for x in bars):
+    if old["rect"] != now["rect"]:
+        return False
+    if len(old["bars"]) == len(now["bars"]) and any(
+            size == size2 and (b - a) * way > 0
+            for (a, size), (b, size2) in zip(old["bars"], now["bars"], strict=True)):
         return True
     there = dict(map(tuple, now["marks"]))
     moves = [(top - there[name]) * way for name, top in old["marks"] if name in there]
@@ -110,14 +114,21 @@ def window_back(a: Window, ctx: Context, oid, reader: Reader, body) -> Finding:
         return proof("done", None)
     if a.do in ("left", "right"):
         return proof("done", now["state"] == "normal" and is_half(now["rect"], now["area"], a.do))
+    if a.do == "restore" and ctx.screens.front["state"] == "minimized":
+        return proof("done", now["state"] != "minimized")    # as large as it was before
     return proof("done", now["state"] == {"minimize": "minimized", "maximize": "maximized",
                                           "restore": "normal"}[a.do])
 
 
 def tab_back(a: Tab, ctx: Context, oid, reader: Reader, body) -> Finding:
-    old = ctx.screens.front
-    now = again(ctx, reader)
-    return proof("changed", None if now is None else now["title"] != old["title"])
+    """The tabs themselves are compared. A title also changes by itself, such as "(1) Inbox"."""
+    old = ctx.screens.front["tabs"]
+    now = again(ctx, reader, tabs=True)
+    if now is None or not old or not now["tabs"]:
+        return proof("changed", None)
+    here, before_ = [[t for t, on_ in x if on_] for x in (now["tabs"], old)]
+    more = len(now["tabs"]) - len(old)
+    return proof("changed", bool(here) and here != before_ and more == (a.do == "new"))
 
 
 def start_back(a: Start, ctx: Context, oid, reader: Reader, body) -> Finding:
@@ -128,16 +139,16 @@ def start_back(a: Start, ctx: Context, oid, reader: Reader, body) -> Finding:
 
 
 def site_back(a: Site, ctx: Context, oid, reader: Reader, body) -> Finding:
-    """The browser in front names the site now, and it is not the same page as before."""
+    """The browser in front names the site now, in a window or a tab that was not there before."""
     old = ctx.screens.front
-    now = look(reader, programs=BROWSERS, word=quick.SITES[a.site][1])
+    now = look(reader, programs=BROWSERS, word=quick.SITES[a.site][1], tabs=True)
     new = now is not None and (old is None or old["reader"] == now["reader"] and (
-        old["hwnd"], old["title"]) != (now["hwnd"], now["title"]))
+        old["hwnd"] != now["hwnd"] or len(now["tabs"]) > len(old["tabs"]) > 0))
     return proof("shown", None if now is None else now["has_word"] and new)
 
 
 def site_before(a: Site, ctx: Context, reader: Reader) -> None:
-    ctx.screens.front = look(reader, programs=BROWSERS)       # there may be no browser yet
+    ctx.screens.front = look(reader, programs=BROWSERS, tabs=True)       # there may be no browser yet
 
 
 def front_tools() -> list[Tool]:
@@ -154,13 +165,13 @@ def front_tools() -> list[Tool]:
              "It can be scrolled back"),
         tool("window", Window, lambda a, c: on(c, "place", do=a.do), "done", window_back, before(),
              "The window can be put back"),
-        tool("tab", Tab, lambda a, c: on(c, "tab", do=a.do), "changed", tab_back, before(),
+        tool("tab", Tab, lambda a, c: on(c, "tab", do=a.do), "changed", tab_back, before(tabs=True),
              "A tab can be closed"),
         tool("start", Start, lambda a, c: {
             "driver": "desktop_open", "start": quick.PROGRAMS[a.app][0],
             "programs": quick.PROGRAMS[a.app], "class": "", "path": "", "timeout": 28.0},
              "open", start_back, lambda *a: None, "The window can be closed"),
         tool("site", Site, lambda a, c: {
-            "driver": "desktop_site", "url": quick.SITES[a.site][0], "timeout": 10.0},
+            "driver": "desktop_site", "url": quick.SITES[a.site][0], "timeout": 20.0},
              "shown", site_back, site_before, "The tab can be closed"),
     ]

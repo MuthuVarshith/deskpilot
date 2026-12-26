@@ -55,6 +55,7 @@ def done(outcome: str, code: str, **kw: Any) -> dict[str, Any]:
 
 
 NOT_WINDOWS = {"Progman", "WorkerW", "Shell_TrayWnd", "Shell_SecondaryTrayWnd"}
+BROWSERS = ("chrome.exe", "msedge.exe", "firefox.exe", "brave.exe")
 BROWSER_NAME = re.compile(r" [-—–] (Google Chrome|Microsoft\W+Edge|Mozilla Firefox|Brave)$")
 SALT = os.urandom(16)
 
@@ -299,7 +300,40 @@ class Desktop:
 
     @staticmethod
     def _program(h: int) -> str:
-        return Path(program_of(win32process.GetWindowThreadProcessId(h)[1])).name.lower()
+        """Newer Windows applications stand in a frame that belongs to one program for all."""
+        name = Path(program_of(win32process.GetWindowThreadProcessId(h)[1])).name.lower()
+        if name == "applicationframehost.exe" \
+                and (inside := win32gui.FindWindowEx(h, 0, "Windows.UI.Core.CoreWindow", None)):
+            pid = win32process.GetWindowThreadProcessId(inside)[1]
+            return Path(program_of(pid)).name.lower()
+        return name
+
+    def _tabs(self, h: int) -> list[list[Any]]:
+        """The tabs of a browser, and which one is in front. A page can draw tabs too, so what lies
+        inside the page does not count. Without their names."""
+        cache = self.uia.CreateCacheRequest()
+        selected = U.UIA_SelectionItemIsSelectedPropertyId
+        for i in (*self.ids.values(), selected):
+            cache.AddProperty(i)
+        root = self.uia.ElementFromHandle(h)
+
+        def all_of(kind: int) -> list[Any]:
+            found = root.FindAllBuildCache(U.TreeScope_Subtree, self.uia.CreatePropertyCondition(
+                U.UIA_ControlTypePropertyId, kind), cache)
+            return [found.GetElement(i) for i in range(min(found.Length, 1000))]
+        end = time.monotonic() + 3                 # a new window has none for a moment
+        while True:
+            pages = [e.CachedBoundingRectangle for e in all_of(U.UIA_DocumentControlTypeId)]
+            out = []
+            for e in all_of(U.UIA_TabItemControlTypeId):
+                r = e.CachedBoundingRectangle
+                x, y = (r.left + r.right) // 2, (r.top + r.bottom) // 2
+                if not any(p.left <= x < p.right and p.top <= y < p.bottom for p in pages):
+                    out.append([str(tuple(e.GetRuntimeId())),
+                                bool(e.GetCachedPropertyValue(selected))])
+            if out or time.monotonic() > end:
+                return out
+            time.sleep(0.2)
 
     def _about(self, h: int, req: dict[str, Any]) -> dict[str, Any]:
         title = BROWSER_NAME.sub("", win32gui.GetWindowText(h))
@@ -307,18 +341,25 @@ class Desktop:
         ctypes.windll.dwmapi.DwmGetWindowAttribute(h, 9, ctypes.byref(r), ctypes.sizeof(r))
         x, y, x2, y2 = win32api.GetMonitorInfo(win32api.MonitorFromWindow(h, 2))["Work"]
         bars, marks = self._marks(h) if req["marks"] else ([], [])
+        end = time.monotonic() + 3                 # a browser lists its page only once it is asked
+        while req["marks"] and self._program(h) in BROWSERS and len(marks) < 5 \
+                and time.monotonic() < end:
+            time.sleep(0.3)
+            bars, marks = self._marks(h)
         return {"hwnd": h, "pid": win32process.GetWindowThreadProcessId(h)[1],
                 "program": self._program(h), "title": digest(title), "reader": digest(""),
                 "has_word": bool(req["word"]) and req["word"].lower() in title.lower(),
                 "state": "minimized" if win32gui.IsIconic(h) else "maximized"
                 if user32.IsZoomed(h) else "normal",
                 "rect": [r.left, r.top, r.right - r.left, r.bottom - r.top],
-                "area": [x, y, x2 - x, y2 - y], "bars": bars, "marks": marks}
+                "area": [x, y, x2 - x, y2 - y], "bars": bars, "marks": marks,
+                "tabs": self._tabs(h) if req.get("tabs") else []}
 
-    def _marks(self, h: int) -> tuple[list[float], list[list[Any]]]:
-        """Where each scroll bar stands, and how high each text that is there only once."""
+    def _marks(self, h: int) -> tuple[list[list[float]], list[list[Any]]]:
+        """Where each scroll bar stands and how long it is, and how high each text that is there only once."""
         cache = self.uia.CreateCacheRequest()
         for i in (*self.ids.values(), U.UIA_ScrollVerticalScrollPercentPropertyId,
+                  U.UIA_ScrollVerticalViewSizePropertyId, U.UIA_RangeValueMaximumPropertyId,
                   U.UIA_RangeValueValuePropertyId, U.UIA_OrientationPropertyId):
             cache.AddProperty(i)
         all_ = self.uia.ElementFromHandle(h).FindAllBuildCache(
@@ -328,11 +369,13 @@ class Desktop:
             el = all_.GetElement(i)
             role = ROLES.get(el.CachedControlType)
             at = el.GetCachedPropertyValue(U.UIA_ScrollVerticalScrollPercentPropertyId)
+            size = el.GetCachedPropertyValue(U.UIA_ScrollVerticalViewSizePropertyId)
             if role == "ScrollBar" and el.GetCachedPropertyValue(U.UIA_OrientationPropertyId) == 2:
                 at = el.GetCachedPropertyValue(U.UIA_RangeValueValuePropertyId)
+                size = el.GetCachedPropertyValue(U.UIA_RangeValueMaximumPropertyId)
             if isinstance(at, (int, float)) and (at > 0 or role == "ScrollBar"
                                                  or role in ("Document", "List", "Pane") and at == 0):
-                bars.append(round(float(at), 3))
+                bars.append([round(float(x or 0), 3) for x in (at, size)])
             name = el.CachedName or ""
             if name and role in ("Text", "Hyperlink", "ListItem", "Button", "DataItem"):
                 tops.setdefault(digest(name), []).append(int(el.CachedBoundingRectangle.top))
@@ -395,7 +438,12 @@ class Desktop:
             self._shell().ShellExecute(req["url"], "", "", "open", 1)
         except (pythoncom.com_error, AttributeError):
             return done("UNKNOWN", "START_FAILED")
-        time.sleep(1.5)
+        word = next(w for url, w in SITES.values() if url == req["url"])
+        end = time.monotonic() + 12                # until the page has its name
+        while time.monotonic() < end and not self.front({
+                "programs": BROWSERS, "hwnd": None, "marks": False, "word": word}).get(
+                "body", {}).get("has_word"):
+            time.sleep(0.2)
         return done("RESPONDED", "OK", body={"sent": True})
 
     # -- opening ---------------------------------------------------------------------------

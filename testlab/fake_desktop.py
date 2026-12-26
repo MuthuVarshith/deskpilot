@@ -52,6 +52,7 @@ class FakeDesktop:
                 return {"outcome": "UNKNOWN", "detail_code": "NO_WINDOW"}
             return {**ok, "body": {
                 "hwnd": 9, "pid": 8, "reader": "r", "area": [0, 0, 1000, 800], "bars": [],
+                "tabs": [[str(i), i == f.get("on", 0)] for i in range(f.get("tabs", 1))],
                 "marks": [[str(i), 100 * i - f["at"]] for i in range(5)] if req["marks"] else [],
                 **{k: f[k] for k in ("program", "title", "state", "rect")},
                 "has_word": bool(req["word"]) and req["word"] in f["title"]}}
@@ -62,9 +63,9 @@ class FakeDesktop:
         if what == "scroll":
             f["at"] -= 50 * req["notches"]
         if what == "tab":
-            f["title"] = "New Tab"
+            f["title"], f["tabs"], f["on"] = "New Tab", f.get("tabs", 1) + 1, f.get("tabs", 1)
         if what == "site":
-            f["title"] = "YouTube"
+            f["title"], f["tabs"], f["on"] = "YouTube", f.get("tabs", 1) + 1, f.get("tabs", 1)
         if what == "open":
             f["program"] = req["programs"][0]
             return {**ok, "body": {"hwnd": 9, "pid": 8}}

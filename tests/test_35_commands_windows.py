@@ -55,6 +55,8 @@ def run(lab, tmp_path, *lines):
             out.append((r["outcome"], [(o.tool, o.state.value, o.detail) for o in ops],
                         round(time.monotonic() - begun, 2), len(r["bodies"])))
             print(line, "|", *out[-1], "|", front())
+            if r["outcome"] != "COMPLETE":
+                print("WINDOWS", titles())
         return out
     return Env(lab, tmp_path.resolve()).run(inside)
 
@@ -62,6 +64,13 @@ def run(lab, tmp_path, *lines):
 def front():
     h = win32gui.GetForegroundWindow()
     return ascii(win32gui.GetWindowText(h)), win32gui.GetWindowRect(h)
+
+
+def titles():
+    found = []
+    win32gui.EnumWindows(lambda h, _: found.append((ascii(win32gui.GetWindowText(h)), win32gui.GetClassName(
+        h))) if win32gui.IsWindowVisible(h) and win32gui.GetWindowText(h) else None, None)
+    return found
 
 
 def shown(part, seconds=20.0):
@@ -127,8 +136,9 @@ def test_chrome_opens_although_it_runs_already(lab, tmp_path):
 
 
 def test_a_known_website_opens(lab, tmp_path):
-    all_done(run(lab, tmp_path, "Open Wikipedia"))
+    all_done(run(lab, tmp_path, "Open Wikipedia", "Open GitHub"))
 
 
 def test_notepad_is_written_in_without_a_model(lab, tmp_path):
-    all_done(run(lab, tmp_path, "Open Notepad", "What is 12 * 34?"))
+    all_done(run(lab, tmp_path, "Open Notepad", "What is 12 * 34?",
+                 "Minimize Calculator", "Restore Calculator"))

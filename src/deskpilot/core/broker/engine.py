@@ -960,7 +960,8 @@ class Core:
 
     def _open_only(self, t: TaskState) -> str | None:
         """The application, if the person asked for nothing but opening it."""
-        return quick.opens(json.loads(self.log.value(t.request_ref) or '""'), self.desktop_apps())
+        return None if t.words else quick.opens(
+            json.loads(self.log.value(t.request_ref) or '""'), self.desktop_apps())
 
     def _opened(self, t: TaskState) -> bool:
         """Then the proven window is the whole result, and there is no text to check. The person's
