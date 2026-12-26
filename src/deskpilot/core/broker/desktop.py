@@ -10,7 +10,11 @@ from typing import Annotated, Any, Literal
 
 from pydantic import BeforeValidator, Field, StringConstraints
 
-from ..contract.models import Risk, Strict
+from ..contract.models import Risk, Sensitivity, Strict
+from ..learning.place import FIELDS
+from ..privacy import on_screen
+from ..privacy.detectors import Unclassifiable, has_secret
+from ..privacy.on_screen import PRESSABLE
 from ..verify.grade import Finding
 from .tools import Context, Reader, Tool
 
@@ -28,8 +32,6 @@ RISKY = re.compile(
     r"uninstall|install|replace|overwrite|discard|don.t save|reset|sign out|log ?out|shut ?down|"
     r"restart|transfer|permanently|empty|run|accept|agree|allow)\b", re.I)
 AGREES = re.compile(r"^&?(ok|yes|yes to all|continue|confirm|next|finish)$", re.I)
-PRESSABLE = ("Button", "SplitButton", "MenuItem", "Hyperlink")
-FIELDS = ("Edit", "Document", "ComboBox")
 SHOWN = ("n", "role", "name", "value", "state")
 
 APPS: dict[str, dict[str, Any]] = {       # what DeskPilot may open, until the user adds more
@@ -115,6 +117,7 @@ class Screens:
         self.count = 0
         self.windows: dict[str, dict[str, Any]] = {}      # app: hwnd and pid
         self.last: dict[str, dict[str, Any]] = {}         # app: the newest screen, unmasked
+        self.shown: dict[str, dict[str, Any]] = {}        # app: the same as the agent saw it
         self.first: dict[str, list[str]] = {}             # app: every text on its first screen
 
     def add(self, app: str, body: dict[str, Any]) -> dict[str, Any]:
@@ -126,8 +129,10 @@ class Screens:
         return s
 
 
-def for_model(s: dict[str, Any]) -> dict[str, Any]:
-    """Without what is empty, and without positions and internal numbers."""
+def for_model(s: dict[str, Any], vault: Any) -> dict[str, Any]:
+    """Without what is empty, and without positions and internal numbers. Values that only their
+    place gives away, such as a PIN, are hidden here; the rest is masked with all other text."""
+    s = on_screen.for_model(s, vault.known, lambda text: vault.placeholder("FIELD", text))
     return {**s, "elements": [{k: e[k] for k in SHOWN if e.get(k)} for e in s["elements"]]}
 
 
@@ -147,25 +152,24 @@ def element(s: dict[str, Any], n: int) -> dict[str, Any] | None:
     return next((e for e in s["elements"] if e["n"] == n), None)
 
 
-def described(s: dict[str, Any], n: int, mask: Any) -> dict[str, Any]:
-    """How to find the same element another time: by what it is called, not by its number."""
-    alike = [(e["n"], e["role"], mask(e["name"]) if e["name"] else "") for e in s["elements"]]
-    role, name = next(x[1:] for x in alike if x[0] == n)
-    same = [x[0] for x in alike if x[1:] == (role, name)]
-    return {"role": role, "name": name, "nth": same.index(n), "of": len(same)}
-
-
 CUT_NAME, CUT_VALUE, CUT_LIST = 300, 4000, 250    # where the driver cuts what it reads
 
 
-def to_cover(s: dict[str, Any], mask: Any) -> list[list[int]] | None:
+def to_cover(s: dict[str, Any], known: frozenset[str]) -> list[list[int]] | None:
     """Places a film must not show: password fields and everything with a secret in it. None: no
     picture at all, because something on the screen could not be checked."""
-    if len(s["elements"]) >= CUT_LIST or mask(s["title"]) != s["title"]:
+    unlisted = s.get("unlisted", [])               # names that are drawn but not worth listing
+    if max(len(s["elements"]), len(unlisted)) >= CUT_LIST or has_secret(s["title"], known):
         return None
-    return [e["rect"] for e in s["elements"] if "password" in e["state"]
+    all_ = [*s["elements"], *unlisted]
+    try:
+        placed = on_screen.by_place(s, known)
+    except Unclassifiable:
+        return None
+    hide = [e["rect"] for e in all_ if "password" in e["state"]
             or len(e["name"]) >= CUT_NAME or len(e["value"]) >= CUT_VALUE
-            or any(mask(plain(t)) != plain(t) for t in (e["name"], e["value"]) if t)]
+            or e in placed or on_screen.alone(e, known)]
+    return [list(r) for r in dict.fromkeys(tuple(r) for r in hide)]
 
 
 # -- when a person must be asked ----------------------------------------------------------
@@ -339,7 +343,7 @@ def check_back(a: Check, ctx: Context, oid, reader: Reader, body) -> Finding:
     if now is None:
         return Finding(False, detail="SCREEN_NOT_READ")
     def count(t: str, where: list[str]) -> int:
-        return sum(plain(t).strip() in h for h in where)
+        return sum(h.count(plain(t).strip()) for h in where)
     if now["title"].startswith("*") and not a.unsaved_is_fine:      # how Notepad marks it
         return Finding(True, [{"shows": False}], detail="CHANGES_ARE_NOT_SAVED")
     here, first = texts(now), ctx.screens.first.get(a.app, [])

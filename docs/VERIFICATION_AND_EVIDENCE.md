@@ -60,7 +60,7 @@ Reading is treated in the same way. A read is VERIFIED when the answer is well f
 | `desktop.look` | Reads the window through UI Automation | A second process reads it again; both must agree | B | UNCERTAIN |
 | `desktop.click`, `desktop.press` | Real mouse or keyboard input | Another process reads the window again; it must look different. This proves only that the application reacted | B | UNCERTAIN |
 | `desktop.type` | Real keyboard input | Another process reads the field; it must hold the old text plus exactly the typed text. With `new_line`, DeskPilot itself adds a line break if the field needs one | B | UNCERTAIN |
-| `desktop.check` | Reads the window | Named texts must be on the screen now, and at least one must be new since the window was opened | B | UNCERTAIN |
+| `desktop.check` | Reads the window | Named texts must be on the screen now, and at least one must be new since the window was opened, or be there more often than then | B | UNCERTAIN |
 | `web.open` | Opens or changes DeskPilot's own tab | Another worker reads the tab; it must be a newly loaded page. If it ended on another site, the detail says OTHER_SITE | B | UNCERTAIN |
 | `web.look` | Reads the tab | A second worker reads it again: the same loaded page, and at least nine in ten of its buttons, links and fields the same. Running clocks are ignored | B | UNCERTAIN |
 | `web.click`, `web.back` | Real mouse input in the tab | Another worker reads the page again; it must look different from just before. This proves only that the page reacted. An advertisement that changes by itself can look like that too | B | UNCERTAIN |

@@ -1,15 +1,17 @@
 """V-1: which free speech program understands English, Telugu, Kannada and Hindi best on a normal
 processor? Uses the public FLEURS test recordings (Google, CC BY 4.0), read by many people.
 
-    python -m evals.voice MODELS_FOLDER --count 30
+    python -m evals.voice MODELS_FOLDER --count 30 [--made FOLDER]
 
-Prints one VOICE line for each program and language: word errors, letter errors, and seconds of work
-for each second of speech. Read sentences are easier than daily speech, so this only compares.
+Prints one VOICE line for each program and language: word errors, letter errors, seconds of work for
+each second of speech, and memory. Read sentences are easier than daily speech, so this only
+compares. FOLDER holds made sentences (n.wav by a speaking program, and n.txt): one MADE line each.
 """
 
 import argparse
 import io
 import json
+import multiprocessing
 import tarfile
 import time
 import unicodedata
@@ -62,60 +64,92 @@ def samples(code: str, count: int):
                 return
 
 
-def programs(folder: Path):
+def made(folder: Path):
+    import numpy as np
+    for f in sorted(folder.glob("*.wav")):
+        with wave.open(str(f)) as w:
+            pcm = np.frombuffer(w.readframes(w.getnframes()), np.int16).astype(np.float32) / 32768
+            yield f.stem, w.getframerate(), f.with_suffix(".txt").read_text("utf-8").strip(), pcm
+
+
+def memory(line: str) -> int:
+    """Megabytes, from Linux itself: VmRSS is now, VmHWM the highest so far."""
+    status = Path("/proc/self/status").read_text()
+    return int(status.split(line + ":")[1].split()[0]) // 1024
+
+
+def program(d: Path):
+    """Its size, its languages, and how to make it for a language."""
     import sherpa_onnx
-    R, threads = sherpa_onnx.OfflineRecognizer, 2
-    for d in sorted(folder.iterdir()):
-        tokens = next(iter(d.glob("*tokens.txt")), None)
-        if tokens is None:
-            continue
-        models = {p.name: str(p) for p in d.glob("*.onnx")}
-        size = sum(p.stat().st_size for p in d.glob("*.onnx"))
-        if "whisper" in d.name:
-            enc, dec = (next(v for k, v in models.items() if x in k and "int8" in k)
-                        for x in ("encoder", "decoder"))
-            make = lambda lang, enc=enc, dec=dec, tokens=tokens: R.from_whisper(
-                encoder=enc, decoder=dec, tokens=str(tokens), language=lang, num_threads=threads)
-            yield d.name, size, LANGUAGES, make
-        elif "omnilingual" in d.name:
-            made = R.from_omnilingual_asr_ctc(model=next(iter(models.values())),
-                                              tokens=str(tokens), num_threads=threads)
-            yield d.name, size, LANGUAGES, lambda lang, made=made: made
-        elif "indicconformer" in d.name:
-            made = R.from_nemo_ctc(model=next(iter(models.values())), tokens=str(tokens),
-                                   num_threads=threads)
-            yield d.name, size, [d.name.rsplit("-", 1)[1]], lambda lang, made=made: made
+    R = sherpa_onnx.OfflineRecognizer
+    models = {p.name: str(p) for p in d.glob("*.onnx")}
+    size = sum(p.stat().st_size for p in d.glob("*.onnx"))
+    also = {"tokens": str(next(d.glob("*tokens.txt"))), "num_threads": 2}
+    if "whisper" in d.name:
+        enc, dec = (next(v for k, v in models.items() if x in k and "int8" in k)
+                    for x in ("encoder", "decoder"))
+        return size, LANGUAGES, lambda lang: R.from_whisper(
+            encoder=enc, decoder=dec, language=lang, **also)
+    if "sravaani" in d.name:
+        one = R.from_transducer(
+            **{p: str(d / f"{p}.int8.onnx") for p in ("encoder", "decoder", "joiner")},
+            model_type="nemo_transducer", feature_dim=128, **also)
+    elif "omnilingual" in d.name:
+        one = R.from_omnilingual_asr_ctc(model=next(iter(models.values())), **also)
+    else:                                         # indicconformer-te: one model, one language
+        one = R.from_nemo_ctc(model=next(iter(models.values())), **also)
+    return size, [d.name.rsplit("-", 1)[1]] if "indic" in d.name else LANGUAGES, lambda lang: one
+
+
+def try_one(folder: Path, heard, sentences) -> None:
+    """In a process of its own, so that the memory is this program's alone."""
+    before, name = memory("VmRSS"), folder.name
+    size, languages, make = program(folder)
+    for lang in languages:
+        r, words, letters, all_words, all_letters, spent, show = make(lang), 0, 0, 0, 0, 0.0, []
+        for text, pcm in heard[lang]:
+            s = r.create_stream()
+            s.accept_waveform(16000, pcm)
+            t = time.perf_counter()
+            r.decode_stream(s)
+            spent += time.perf_counter() - t
+            want, got = plain(text), plain(s.result.text)
+            words += distance(want.split(), got.split())
+            letters += distance(want, got)
+            all_words += len(want.split())
+            all_letters += len(want)
+            show.append([want, s.result.text])
+        sound = sum(len(p) for _, p in heard[lang]) / 16000
+        print("VOICE", json.dumps({
+            "program": name, "mb": round(size / 1e6), "language": lang,
+            "word_errors": round(100 * words / all_words, 1),
+            "letter_errors": round(100 * letters / all_letters, 1),
+            "work_per_second": round(spent / sound, 2), "memory_mb": memory("VmHWM") - before,
+            "examples": show[:3]}, ensure_ascii=False), flush=True)
+    for stem, rate, text, pcm in sentences:
+        if (lang := stem[:2]) in languages:
+            r = make(lang)
+            s = r.create_stream()
+            s.accept_waveform(rate, pcm)
+            r.decode_stream(s)
+            print("MADE", json.dumps({"program": name, "sentence": stem, "said": text,
+                                      "heard": s.result.text}, ensure_ascii=False), flush=True)
 
 
 def main() -> None:
     a = argparse.ArgumentParser()
     a.add_argument("folder", type=Path)
     a.add_argument("--count", type=int, default=30)
+    a.add_argument("--made", type=Path)
     a = a.parse_args()
     heard = {lang: list(samples(code, a.count)) for lang, code in LANGUAGES.items()}
     print({k: (len(v), round(sum(len(p) for _, p in v) / 16000)) for k, v in heard.items()})
-    for name, size, languages, make in programs(a.folder):
-        for lang in languages:
-            r, words, letters, all_words, all_letters, spent, show = make(lang), 0, 0, 0, 0, 0.0, []
-            for text, pcm in heard[lang]:
-                s = r.create_stream()
-                s.accept_waveform(16000, pcm)
-                t = time.perf_counter()
-                r.decode_stream(s)
-                spent += time.perf_counter() - t
-                want, got = plain(text), plain(s.result.text)
-                words += distance(want.split(), got.split())
-                letters += distance(want, got)
-                all_words += len(want.split())
-                all_letters += len(want)
-                show.append([want, got])
-            sound = sum(len(p) for _, p in heard[lang]) / 16000
-            print("VOICE", json.dumps({
-                "program": name, "mb": round(size / 1e6), "language": lang,
-                "word_errors": round(100 * words / all_words, 1),
-                "letter_errors": round(100 * letters / all_letters, 1),
-                "work_per_second": round(spent / sound, 2), "examples": show[:2]},
-                ensure_ascii=False), flush=True)
+    sentences = list(made(a.made)) if a.made else []
+    for folder in sorted(a.folder.iterdir()):
+        p = multiprocessing.get_context("fork").Process(target=try_one,
+                                                        args=(folder, heard, sentences))
+        p.start()
+        p.join()
 
 
 if __name__ == "__main__":

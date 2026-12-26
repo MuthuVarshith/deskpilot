@@ -95,8 +95,15 @@ HIDDEN = re.compile(r"\[[A-Z_]+_G?\d{1,4}\][\"',;.)\]}\\]*")
 BANK_WORDS = ("account", "acct", "a/c", "ifsc", "sort", "routing", "bank")
 
 SENSITIVE_HEADER = re.compile(
-    r"(?i)pass(word|code|phrase)|\bpin\b|\botp\b|\bcvv\b|secret|token|api[ _-]?key|account|acct|iban|"
-    r"ifsc|sort code|routing|card|aadhaar|\bpan\b|ssn|passport")
+    r"(?i)pass(word|code|phrase)|\b[mt]?pin\b|\botp\b|\bcv[vc]2?\b|secret|token|api[ _-]?key|account|acct|"
+    r"iban|ifsc|sort code|routing|card|aadhaar|\bpan\b|ssn|passport|"
+    r"(security|verification|sign[- ]?in|log[- ]?in|one[- ]time) (code|number)|"
+    # The same words in Telugu, Kannada and Hindi. Joiners are gone after normalise().
+    r"పాస్వర్డ్|(?<!\w)పిన్(?!\w)|ఓటీపీ|ఓటిపి|ಪಾಸ್ವರ್ಡ್|(?<!\w)ಪಿನ್(?!\w)|ಒಟಿಪಿ|ಓಟಿಪಿ|"
+    r"पासवर्ड|(?<!\w)पिन(?!\w)|ओटीपी")
+# "PIN 4711", without a colon. Only digits, because "password rules" is harmless.
+SPOKEN = re.compile(r"(?i)\b(?:[mt]?pin|otp|cv[vc]2?|pass(?:code|word)|(?:security|verification|"
+                    r"sign[- ]?in|log[- ]?in|one[- ]time) code)\s+(?:is\s+)?(\d(?:[ -]?\d){2,7})(?![\w])")
 
 ENCODED = re.compile(r"[A-Za-z0-9+/_-]{12,}={0,2}|(?:[0-9a-fA-F]{2}[ :]?){8,}|"
                      r"(?:[^\s%]*%[0-9A-Fa-f]{2}[^\s%]*){2,}")
@@ -118,6 +125,8 @@ def _direct(t: str) -> list[Hit]:
         if kind == "BANK_ACCOUNT" and not re.search(r"\d{4}", m[2]):
             continue
         add(m, kind, S.SECRET, 2)
+    for m in SPOKEN.finditer(t):
+        add(m, "PASSWORD", S.SECRET, 1)
     for m in re.finditer(r"(?<![\d.])\d(?:[ .\-]{0,3}\d){10,18}(?![\d])", t):
         d = _digits(m[0])
         if 13 <= len(d) <= 19 and luhn(d):

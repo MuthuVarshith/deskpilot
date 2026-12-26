@@ -53,7 +53,7 @@ The last two have two versions because Phase 1 development runs on Linux. The Li
 
 `python -m deskpilot` runs the supervisor. It starts the core (`core/main.py`), which starts the model gateway, the shell, and one agent for each task. Only one copy can run for each user. Settings are in `config.json` in DeskPilot's folder (`%LOCALAPPDATA%\DeskPilot`): provider, model, allowed providers, folders and applications. Keys are never in it.
 
-The panel is built with `npm ci`, `npx install-electron` and `npm run build` in `desktop`. There is no installer yet.
+The panel is built with `npm ci`, `npx install-electron` and `npm run build` in `desktop`. INSTALLER.md describes the installed program and the setup program.
 
 ## 4. Dependencies and compatibility
 

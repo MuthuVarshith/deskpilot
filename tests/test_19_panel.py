@@ -98,6 +98,7 @@ class Running:
 
     def again(self, script):
         """The same installation, started once more with another pretend model."""
+        (self.e.data / "shell" / "DevToolsActivePort").unlink(missing_ok=True)     # the old port
         return Running(self.e, self.tool, {"provider": "fake", "model": "fake-1"}, script,
                        self.settings)
 

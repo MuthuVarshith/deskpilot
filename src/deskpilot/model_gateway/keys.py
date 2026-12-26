@@ -39,6 +39,19 @@ def read(provider: str) -> str:
     return key
 
 
+def ask(provider: str) -> str:
+    """The person types the key. The answer is SAVED, EMPTY or NOT_A_KEY, never the key."""
+    if not sys.stdin.isatty():
+        sys.exit("Type the key yourself in a terminal. It is not accepted another way.")
+    key = getpass.getpass(f"{provider} key (not shown): ").strip()
+    if not key:
+        return "EMPTY"
+    if not key.isascii() or not 20 <= len(key) <= 400 or any(c.isspace() for c in key):
+        return "NOT_A_KEY"
+    store().set_password(SERVICE, provider, key)
+    return "SAVED"
+
+
 def main() -> None:
     p = argparse.ArgumentParser(description="DeskPilot provider keys")
     p.add_argument("command", choices=("set", "remove", "models", "probe"))
@@ -47,12 +60,8 @@ def main() -> None:
     a = p.parse_args()
     try:
         if a.command == "set":
-            if not sys.stdin.isatty():
-                sys.exit("Type the key yourself in a terminal. It is not accepted another way.")
-            key = getpass.getpass(f"{a.provider} key (not shown): ").strip()
-            if not key.isascii() or not 20 <= len(key) <= 400 or any(c.isspace() for c in key):
+            if ask(a.provider) != "SAVED":
                 sys.exit("That does not look like a key. Nothing was saved.")
-            store().set_password(SERVICE, a.provider, key)
             print("Saved in Windows Credential Manager.")
         elif a.command == "remove":
             store().delete_password(SERVICE, a.provider)

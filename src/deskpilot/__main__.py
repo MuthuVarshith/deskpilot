@@ -1,15 +1,17 @@
 """Start DeskPilot: `python -m deskpilot`. The supervisor runs here and starts everything else.
 
 Settings are in config.json in DeskPilot's own folder. They hold no key: keys are in Windows
-Credential Manager (`python -m deskpilot.model_gateway.keys`).
+Credential Manager. `python -m deskpilot.setup` asks for both.
 """
 
 import json
 import os
 import sys
+import traceback
 from pathlib import Path
 
-DESKTOP = Path(__file__).parents[2] / "desktop"
+DESKTOP = Path(__file__).parents[2] / "desktop"       # the installer keeps the same layout
+RUNNING = "DeskPilotRunning"                          # the installer looks for this name
 KNOWN = {"provider", "model", "allowed_providers", "local_only", "folders", "apps", "desktop_apps",
          "tool_servers", "web"}
 
@@ -48,6 +50,9 @@ def only_one(data: Path):
             fcntl.flock(f, fcntl.LOCK_EX | fcntl.LOCK_NB)
     except OSError:
         raise SystemExit("DeskPilot is already running") from None
+    if sys.platform == "win32":
+        import win32event
+        return f, win32event.CreateMutex(None, False, RUNNING)
     return f
 
 
@@ -69,5 +74,27 @@ def main() -> int:
     return Supervisor(data, lambda sup: Program(sup, data, config).run(), panel=shell).run()
 
 
+def tell(text: str) -> None:
+    import win32api
+    win32api.MessageBox(0, text, "DeskPilot", 0x40)
+
+
+def start() -> int:
+    """From the Start menu there is no console, so a reason not to start is shown in a window."""
+    if sys.stderr is not None:
+        return main()
+    data = home() / "data"
+    data.mkdir(parents=True, exist_ok=True, mode=0o700)
+    with open(data / "stderr.log", "a", encoding="utf-8", buffering=1) as sys.stderr:
+        try:
+            return main()
+        except SystemExit as why:
+            tell(str(why))
+        except Exception:
+            traceback.print_exc()
+            tell(f"DeskPilot could not start. The reason is in {data / 'stderr.log'}")
+    return 1
+
+
 if __name__ == "__main__":
-    sys.exit(main())
+    sys.exit(start())

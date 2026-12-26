@@ -69,7 +69,7 @@ class Site:
 
     def do(self, what, e, *, may=yes, **kw):
         e = self.find(e) if isinstance(e, str) else e
-        r = self.ask(what, may, tab=self.tab, loader=self.s["loader"], id=e["id"], role=e["role"],
+        r = self.ask(what, may, tab=self.tab, loader=self.s["loader"], node=e["id"], role=e["role"],
                      name=e["name"], **kw)
         self.bodies.append(json.dumps(r))
         return r

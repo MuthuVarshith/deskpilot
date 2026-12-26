@@ -52,7 +52,7 @@ Ordinary text in which every detector ran and found nothing is allowed. **It is 
 
 | Method | Finds |
 | --- | --- |
-| Field markers and labels | Password boxes, “Account number” |
+| Field markers and labels | Password boxes, “Account number”, and on the screen a short value in or beside a field such as “PIN” (SECURITY_MODEL.md section 8) |
 | Known formats with checksums | Cards, IBAN, some government IDs |
 | Key patterns | Common API key and token shapes |
 | Randomness score | Unusual long strings; can be wrong |
@@ -71,7 +71,7 @@ False alarms, measured on invented values with fixed seeds: 18 of 3,000 random r
 
 One interface serves NVIDIA NIM, Gemini and later providers: `probe`, `complete`, `count_tokens`, `cancel`. The result is normalised to text or a proposed action, usage, latency, and an error class.
 
-- Capabilities are probed for each configured model and stored with their date. No model name, limit or price is written into code.
+- Capabilities are probed for each configured model and stored with their date. No model name, limit or price is written into code, except the model that the setup program (`setup.py`) puts into a new `config.json`, where it can be changed.
 - A proposed action must match ACTION_EXECUTION_CONTRACT.md. A bad answer gets one repair attempt, then fails.
 - NVIDIA is called through its OpenAI-style chat endpoint. Gemini is called through the Interactions API, because Google now calls the older one legacy. Google keeps requests by default (1 day on the free tier), so DeskPilot always sends `store: false`.
 - Text from a tool is sent as quoted data, marked untrusted, never as a system or assistant message.

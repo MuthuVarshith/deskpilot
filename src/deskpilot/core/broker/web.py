@@ -1,4 +1,4 @@
-"""Website tools for the person's own browser. Rules: docs/SECURITY_MODEL.md, section 9.
+"""Website tools for the person's own browser. Rules: docs/SECURITY_MODEL.md, section 10.
 
 The model sees a numbered list of what one tab shows. DeskPilot never pays, never solves a CAPTCHA
 and never types a password or a card number. A sign-in code goes from the person's hand to the
@@ -452,7 +452,7 @@ def ask(ctx: Context, driver: str, timeout: float = 20.0, **kw: Any) -> dict[str
 def on_element(ctx: Context, driver: str, timeout: float = 20.0, **kw: Any) -> dict[str, Any]:
     e = ctx.web.target
     ctx.web.acted = True
-    return ask(ctx, driver, timeout, loader=ctx.web.before["loader"], id=e["id"], role=e["role"],
+    return ask(ctx, driver, timeout, loader=ctx.web.before["loader"], node=e["id"], role=e["role"],
                name=e["name"], **kw)
 
 

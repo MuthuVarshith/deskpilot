@@ -40,7 +40,7 @@ const REASONS: Record<string, string> = {
 const REFUSED: Record<string, string> = {
   STOPPED: "DeskPilot is stopped. Clear Stop first.",
   BUSY: "Another task is still running.",
-  NO_MODEL: "No AI model is set up yet.",
+  NO_MODEL: "No AI model is set up yet. Open “Set up DeskPilot” in the Start menu.",
   NO_SPEECH_MODEL: "Voice is not set up on this computer yet.",
   NOTHING_HEARD: "Nothing was heard. Try again, a little closer to the microphone.",
   TOO_LONG: "That was longer than 30 seconds. Say it in a shorter way.",

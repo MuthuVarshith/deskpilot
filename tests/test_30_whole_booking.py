@@ -33,7 +33,7 @@ def chrome(tmp_path):
 def person_ticks_the_box(browser):
     with sync_playwright() as p:
         b = p.chromium.connect_over_cdp("remote-debugging://chrome?userDataDir=" + browser["user_data"])
-        page = next(x for x in b.contexts[0].pages if x.url.endswith("/check"))
+        page = next(x for x in b.contexts[0].pages if "/bus/check" in x.url)
         page.get_by_label("I'm not a robot").check()
         b.close()
 
@@ -99,7 +99,7 @@ def test_the_model_books_up_to_the_payment(env, chrome):
                 first = [x["n"] for x in s["elements"] if x.get("kind") == "CODE"][:1]
                 return "web.your_turn", {"what": what, "screen": s["screen"],
                                          **({"element": first[0]} if first else {})}
-            [n, *_] = [x["n"] for x in s["elements"] if x["name"] == name
+            [n, *_] = [x["n"] for x in s["elements"] if x.get("name") == name
                        and x["role"] not in ("Text", "Heading")] or [0]
             assert n, (name, s)
             return f"web.{what}", {"screen": s["screen"], "element": n, **more}
@@ -110,7 +110,7 @@ def test_the_model_books_up_to_the_payment(env, chrome):
     r = e.run(body)
     assert (r["outcome"], r["why"], r["left"]) == ("COMPLETE", "FINISH", "PAYMENT"), r["ops"]
     assert ["web.click", "DENIED", "PAYMENT_IS_YOURS"] in r["ops"]
-    assert r["turns"][:2] == ["CODE", "CAPTCHA"] and not e.truth("PAID")
+    assert [x for x in r["turns"] if x != "web.click"] == ["CODE", "CAPTCHA"] and not e.truth("PAID")
     [p] = e.truth("PASSENGER")
     assert (p["bus"], p["origin"], p["to"], p["date"]) == ("b2", "Hyderabad", "Bengaluru",
                                                            "2027-01-15")
@@ -155,6 +155,7 @@ def test_the_person_gives_the_code_in_the_panel(screen, desk, chrome):  # noqa: 
     d.open()
     d.ask("Sign in at the bus site")
     page.get_by_role("button", name="DeskPilot needs your answer").click()
+    page.get_by_role("button", name="Allow once").click()               # a button that sends
     field = page.get_by_label("Sign-in code")
     field.wait_for()
     d.shot("code")

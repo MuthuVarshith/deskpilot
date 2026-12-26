@@ -1,0 +1,44 @@
+name: Installer
+# Makes the installer and tries it, only when the commit message contains "[installer]".
+# Described in docs/INSTALLER.md. No key and no secret is used.
+on:
+  push:
+    branches: [main]
+permissions:
+  contents: read
+jobs:
+  installer:
+    if: contains(github.event.head_commit.message, '[installer]')
+    runs-on: windows-latest
+    timeout-minutes: 45
+    env:
+      PYTHONPATH: src;.
+    steps:
+      - uses: actions/checkout@v5
+      - uses: actions/setup-python@v6
+        with:
+          python-version: "3.13"
+      - run: pip install --require-hashes -r requirements.lock
+      - run: python tools/get_sqlite.py
+      - uses: actions/setup-node@v5
+        with:
+          node-version: "22"
+      - name: Build the panel
+        working-directory: desktop
+        run: |
+          npm ci --ignore-scripts
+          npx --no-install install-electron
+          npm run check
+          npm run build
+      - name: Make the installer
+        run: python -X utf8 tools/build_installer.py
+      - uses: actions/upload-artifact@v4
+        with:
+          name: DeskPilot-Setup
+          path: build/DeskPilot-Setup-*.exe
+          compression-level: 0
+          retention-days: 7
+      - name: Install, use, update and remove it
+        timeout-minutes: 15
+        shell: bash
+        run: python -X utf8 tools/try_installer.py build/DeskPilot-Setup-*.exe

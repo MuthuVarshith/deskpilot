@@ -286,3 +286,72 @@ def test_the_model_is_reminded_of_the_check(env):
                     lambda gave_up: core.complete(do.task, gave_up))
         return [p.run(), json.dumps(p.steps).count("Not finished yet")]
     assert on(env, body, FakeDesktop()) == ["COMPLETE", 1]
+
+
+# -- secrets that only their place gives away ------------------------------------------------
+
+def at(x, y, role, name, value="", w=60):
+    return role, name, value, [x, y, w, 20]
+
+
+def seen_by_model(*elements, unlisted=()):
+    from deskpilot.core.privacy.vault import Vault
+    make = lambda i, e: {"n": i, "id": [i], "role": e[0], "name": e[1], "value": e[2],  # noqa: E731
+                         "state": [], "auto": "", "rect": e[3]}
+    s = {"screen": 1, "app": "x", "title": "Window",
+         "elements": [make(i + 1, e) for i, e in enumerate(elements)],
+         "unlisted": [make(0, e) for e in unlisted]}
+    vault = Vault()
+    return vault.mask_all(desktop.for_model(s, vault))["elements"]
+
+
+@pytest.mark.parametrize("name", [
+    "PIN", "Enter your UPI PIN", "MPIN", "OTP", "CVV", "Security code", "Card number", "Passcode",
+    "పిన్", "పాస్‌వర్డ్", "ಪಿನ್", "ಒಟಿಪಿ", "पिन", "पासवर्ड", "ओटीपी"])
+def test_a_short_value_in_a_secret_field_never_reaches_the_model(name):
+    own = seen_by_model(at(0, 0, "Edit", name, "4711"))
+    label = seen_by_model(at(0, 0, "Text", name), at(70, 0, "Edit", "", "4711"),
+                          at(0, 40, "Text", "Name"), at(70, 40, "Edit", "", "Asha"))
+    text = seen_by_model(at(0, 0, "Text", name), at(70, 0, "Text", "4711"))
+    assert "4711" not in str([own, label, text])
+    assert own[0]["name"] == name and own[0]["value"] == "[FIELD_1]"     # it still sees the field
+    assert label[1]["value"] == "[FIELD_1]" and label[3]["value"] == "Asha"
+
+
+def test_code_boxes_and_labels_that_are_not_listed():
+    boxes = [at(70 + i * 30, 0, "Edit", f"Digit {i + 1}", str(d), 25) for i, d in enumerate([4, 7, 1])]
+    assert [e.get("value", "") for e in seen_by_model(at(0, 0, "Text", "Enter OTP"), *boxes)] == \
+        ["", "[FIELD_1]", "[FIELD_2]", "[FIELD_3]"]
+    left = seen_by_model(at(70, 0, "Edit", "", "4711"), unlisted=[at(0, 0, "Group", "PIN")])
+    above = seen_by_model(at(0, 25, "Edit", "", "4711"), unlisted=[at(0, 0, "Group", "PIN")])
+    card = seen_by_model(*(at(70 * i, 0, "Edit", "", x) for i, x in enumerate(
+        ["4111", "1111", "1111", "1111"])))
+    assert "4711" not in str([left, above]) and "11" not in str([e["value"] for e in card])
+
+
+def test_what_is_harmless_stays_visible():
+    rows = [at(0, 0, "Text", "Result", "4711"), at(0, 40, "Edit", "Text Editor", "Room 12, 4711"),
+            at(0, 100, "ListItem", "Card list.txt", "12 KB"), at(0, 200, "Text", "Shipping pins"),
+            at(70, 200, "Edit", "Count", "12"), at(0, 300, "Button", "Account"),
+            at(70, 300, "Edit", "Year", "2026")]
+    shown = seen_by_model(*rows)
+    assert [e.get("value", "") for e in shown] == [r[2] for r in rows]
+
+
+@pytest.mark.parametrize("text", ["my PIN 4711", "OTP is 482 913", "UPI PIN 4711.", "code: PIN: 4711"])
+def test_a_pin_in_a_sentence_is_hidden(text):
+    assert not {"4711", "482", "913"} & set("".join(
+        c if c.isalnum() else " " for c in seen_by_model(at(0, 0, "Edit", "Notes", text))[0]["value"]).split())
+
+
+def test_a_pin_on_the_screen_is_nowhere_in_what_the_agent_gets(env):
+    fake = FakeDesktop(extra=[("Edit", "PIN", "4711", []), ("Text", "PIN", "", []),
+                              ("Edit", "", "4712", [])])
+
+    def body(do, core):
+        a = do("open", app="notepad")
+        b = do("type", app="notepad", element=1, text="hello")
+        c = do("look", app="notepad")
+        return str([a, b, c]), b.state, c.state
+    seen, typed_, looked = on(env, body, fake)
+    assert "471" not in seen and [typed_, looked] == ["VERIFIED", "VERIFIED"]

@@ -6,7 +6,7 @@ import json
 import pytest
 
 from deskpilot.core.main import Program
-from deskpilot.workers.voice import LONGEST, RATE, Ear
+from deskpilot.workers.voice import LONGEST, RATE, Ear, pieces
 
 np = pytest.importorskip("numpy")
 
@@ -92,3 +92,16 @@ def test_hearing_starts_nothing_and_leaves_no_trace(env):
                 said[:60] in rows]
     assert e.run(body) == [{"refused": "NO_SPEECH_MODEL"}, {"refused": "BAD_SOUND"},
                            "UNKNOWN_DRIVER", 0, False]
+
+
+def test_long_speech_is_cut_where_it_is_quiet():
+    talk = np.concatenate([tone_f(9), np.zeros(RATE, np.float32), tone_f(10)])
+    parts = pieces(talk)
+    assert len(parts) == 2 and 9 < len(parts[0]) / RATE - 1 < 10          # a second is silence
+    assert sum(len(p) - RATE for p in parts) == len(talk)                 # nothing is lost
+    assert np.array_equal(np.concatenate([p[RATE // 2:-RATE // 2] for p in parts]), talk)
+    assert len(pieces(tone_f(3))) == 1
+
+
+def tone_f(seconds):
+    return np.frombuffer(tone(seconds), "<i2").astype(np.float32) / 32768

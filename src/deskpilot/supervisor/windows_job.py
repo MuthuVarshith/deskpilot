@@ -28,9 +28,16 @@ def interpreter() -> tuple[str, dict[str, str]]:
 
     In a virtual environment python.exe only starts another process, so its process number would
     be the wrong one. Python's own multiprocessing does the same.
+
+    pythonw.exe is only for the Start menu. A child gets python.exe with a hidden console, because
+    without one every console program that the child starts would open a window.
     """
-    base = getattr(sys, "_base_executable", None) or sys.executable
-    return base, {"__PYVENV_LAUNCHER__": sys.executable} if base != sys.executable else {}
+    def console(exe: str) -> str:
+        p = Path(exe)
+        return str(p.with_name("python.exe")) if p.name.lower() == "pythonw.exe" else exe
+    mine = console(sys.executable)
+    base = console(getattr(sys, "_base_executable", None) or mine)
+    return base, {"__PYVENV_LAUNCHER__": mine} if base != mine else {}
 
 
 def inheritable():
