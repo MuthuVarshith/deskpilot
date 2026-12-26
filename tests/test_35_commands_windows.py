@@ -163,6 +163,7 @@ def test_deskpilots_own_panel_is_never_the_window_in_front(lab, tmp_path):
         "w.attributes('-topmost', True); w.focus_force(); w.mainloop()")])
     try:
         shown("DeskPilot")
-        all_done(run(lab, tmp_path, "Scroll down", "Maximize this window"))
+        # This machine has a console window of its own, so Notepad is brought to the front first.
+        all_done(run(lab, tmp_path, "Maximize Notepad", "Scroll down", "Minimize this window"))
     finally:
         panel.kill()
