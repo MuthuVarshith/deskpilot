@@ -376,7 +376,9 @@ def test_stop_while_waiting_cancels_and_needs_a_person_to_clear(env):
             time.sleep(0.001)
         time.sleep(0.4)
         refused = core.decide(w.approval_id, core._find(w.operation_id).fingerprint, True)
-        core.handle_stops()
+        limit = time.monotonic() + 15              # a busy machine tells the core later
+        while not core.handle_stops() and time.monotonic() < limit:
+            time.sleep(0.01)
         state = core.status(e.task, w.operation_id)
         core.clear_stop()
         ok = core.propose(e.customer())

@@ -15,6 +15,10 @@ export type ToolServer = {
   server: string; problem: string;
   tools: { name: string; says: string; hash: string; usable: boolean; allowed: boolean }[];
 };
+export type Planned = {
+  id: string; request: string; at: string; repeat: "ONCE" | "DAILY" | "WEEKDAYS" | "WEEKLY";
+  next: string | null; state: "WAITING" | "MISSED" | "DAMAGED";
+};
 export type Answer = { refused?: string };
 export type View = {
   stopped: boolean;
@@ -23,9 +27,10 @@ export type View = {
   tool_servers: number;
   waiting: Approval[];
   task: { task_id: string; status: string; request: string; steps: Step[]; saved_id: string | null;
-    film?: string | null; declined: boolean } | null;
+    film?: string | null; declined: boolean; your_turn: "PAYMENT" | null } | null;
   question: { task_id: string; kind: "PLAN" | "STUCK"; lines: string[] } | null;
   saved: Saved[];
+  planned: Planned[];
   lessons: { lesson_id: string; saved_id: string | null; lesson: string }[];
 };
 export type Bridge = {
@@ -46,6 +51,12 @@ export type Bridge = {
   listen(on: boolean): Promise<unknown>;          // the microphone is refused at all other times
   hear(pcm: string, more: boolean): Promise<{ text?: string; doubtful?: boolean; refused?: string }>;
   decide(approvalId: string, fingerprint: string, approve: boolean): Promise<unknown>;
+  /** A sign-in code. It goes to the page, and nothing keeps it. */
+  giveCode(approvalId: string, fingerprint: string, code: string):
+    Promise<{ state: string; detail: string }>;
+  planTask(request: string, at: string, repeat: string): Promise<Answer>;
+  unplan(id: string): Promise<Answer>;
+  runNow(id: string): Promise<Answer>;
   stop(): Promise<boolean>;
   clearStop(): Promise<unknown>;
   checkAgain(operationId: string): Promise<unknown>;

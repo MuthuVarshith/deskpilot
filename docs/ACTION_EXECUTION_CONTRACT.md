@@ -285,6 +285,8 @@ The final recheck also searches for the record again. If it already exists, the 
 
 In Phase 1 a detail that changed after approval cancels the action, and the agent must propose again. Only an expiry or a restart asks for approval of the same action again.
 
+A question that nobody answers in time is asked again by itself, with a new approval number and the same fingerprint. The old number can no longer be used. The task waits, it does not end. A question lives 120 seconds. A website part that the person does themselves (`web.your_turn`) gets 600 seconds. If the proposal's own deadline passes while it waits, a later yes sends nothing, and the action is cancelled with DEADLINE.
+
 The approval view shows: the application, the exact record, every value to be written, the current value beside the new one for an update, the number of records affected, whether it can be undone, and where any untrusted value came from.
 
 ## 5. Duplicate protection
@@ -341,4 +343,4 @@ The same steps run after a restart.
 
 ## 6. Tool declaration
 
-A tool cannot be registered unless it declares: name and version, argument model, effect kind, identity fields and scope, base risk, routes, verification method for each route, best achievable grade, idempotency support, settle time, timeout, whether it can be undone, and what happens when verification is unavailable. VERIFICATION_AND_EVIDENCE.md lists these for the Phase 1 tools.
+A tool cannot be registered unless it declares: name and version, argument model, effect kind, identity fields and scope, base risk, routes, verification method for each route, best achievable grade, idempotency support, settle time, timeout, whether it can be undone, and what happens when verification is unavailable. It may also declare what it never does, whoever asks (`refuse`). That is answered with DENIED before a person is asked. VERIFICATION_AND_EVIDENCE.md lists these for the Phase 1 tools.

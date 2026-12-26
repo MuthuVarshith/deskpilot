@@ -76,7 +76,7 @@ class Running:
     """DeskPilot as a person sees it: a page to look at and press."""
 
     def __init__(self, e, tool, agent, script=None, settings=None):
-        self.e = e
+        self.e, self.settings = e, settings
         data, base, mode, docs = e.data, e.base, e.mode, str(e.docs)
         sink = str(data.parent / "sent.jsonl")
 
@@ -101,6 +101,12 @@ class Running:
             print("THE PANEL ENDED AT ITS START AND WAS STARTED AGAIN")
             self.look(self.until(lambda: p if (p := self._port()) != first else None, 30))
         self.start_up = time.monotonic() - begun
+
+    def again(self, script):
+        """The same installation, started once more with another pretend model."""
+        (self.e.data / "shell" / "DevToolsActivePort").unlink(missing_ok=True)     # the old port
+        return Running(self.e, self.tool, {"provider": "fake", "model": "fake-1"}, script,
+                       self.settings)
 
     def look(self, port):
         self.port = port
@@ -372,8 +378,9 @@ def test_the_page_has_no_power_of_its_own(desk):
     assert d.page.evaluate("[typeof require, typeof process, typeof module]") == ["undefined"] * 3
     names = d.page.evaluate("Object.keys(window.deskpilot).sort()")
     assert names == ["allowTool", "blockTool", "checkAgain", "clearStop", "decide", "forget",
-                     "goOn", "hear", "listen", "onOpen", "onView", "quit", "runSaved", "save", "setOpen", "setSize", "start", "stop", "teach", "tools",
-                     "unteach"]
+                     "giveCode", "goOn", "hear", "listen", "onOpen", "onView", "planTask", "quit",
+                     "runNow", "runSaved", "save", "setOpen", "setSize", "start", "stop", "teach",
+                     "tools", "unplan", "unteach"]
     assert d.page.evaluate(
         "fetch('http://127.0.0.1:1/').then(() => 'ok', e => e.name)") == "TypeError"
     assert d.page.evaluate("""() => { const s = document.createElement('script');

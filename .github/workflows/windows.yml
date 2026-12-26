@@ -48,14 +48,14 @@ jobs:
         # them at once this machine was so busy that harmless time limits ran out.
         run: |
           bad=0
-          ls tests/test_*.py | grep -vE 'test_(18|19|22)' | xargs -P 8 -I{} sh -c \
+          ls tests/test_*.py | grep -vE 'test_(18|19|22|27_web|30)' | xargs -P 8 -I{} sh -c \
             'python -X utf8 -m pytest -v -rs --tb=short --durations=5 -o faulthandler_timeout=60 \
               -o faulthandler_exit_on_timeout=true {} > $(basename {}).log 2>&1' || bad=1
           cat test_*.log; exit $bad
       - name: Browser, button and panel, one at a time because they need a calm machine and the front window
         if: always()
         timeout-minutes: 12
-        run: python -X utf8 -m pytest -v -s -rs --tb=short -o faulthandler_timeout=90 tests/test_18_browser.py tests/test_19_panel.py
+        run: python -X utf8 -m pytest -v -s -rs --tb=short -o faulthandler_timeout=90 tests/test_18_browser.py tests/test_19_panel.py tests/test_27_web_driver.py tests/test_30_whole_booking.py
   # Slow, so only when the commit message asks for it.
   sweep:
     if: contains(github.event.head_commit.message, '[sweep]')

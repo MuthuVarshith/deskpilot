@@ -133,6 +133,11 @@ async function start(): Promise<void> {
   answer("hear", (pcm, more) => core.call("voice.hear", { pcm, more: more === true }));
   answer("decide", (approval_id, fingerprint, approve) =>
     core.call("approval.decide", { approval_id, fingerprint, approve: approve === true }));
+  answer("giveCode", (approval_id, fingerprint, code) =>
+    core.call("code.give", { approval_id, fingerprint, code }));
+  answer("planTask", (request, at, repeat) => core.call("schedule.add", { request, at, repeat }));
+  answer("unplan", (id) => core.call("schedule.forget", { id }));
+  answer("runNow", (id) => core.call("schedule.run_now", { id }));
   answer("stop", () => pressStop(config.stop));      // straight to the supervisor
   answer("clearStop", () => core.call("stop.clear"));
   answer("checkAgain", (op_id) => core.call("uncertain.reconcile", { op_id }));

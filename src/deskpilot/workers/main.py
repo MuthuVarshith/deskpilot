@@ -155,6 +155,13 @@ def serve(sock: socket.socket, kind: str, control_path: str, test_drivers: bool 
         if acting:
             table |= {f"desktop_{name}": lambda r, f=getattr(d, name): f(r, lambda: may_send(r))
                       for name in ("open", "click", "type", "press")}
+    if kind.endswith("-web"):                  # the person's own browser, in a tab of its own
+        from .web import Web
+        w = Web(acting)
+        table = {"web_screen": w.screen}
+        if acting:
+            table |= {f"web_{name}": lambda r, f=getattr(w, name): f(r, lambda: may_send(r))
+                      for name in ("open", "click", "type", "choose", "code", "back")}
     if kind.endswith("-mcp"):                  # its own process: only outside tools
         from .tool_server import ToolServers
         outside = ToolServers()

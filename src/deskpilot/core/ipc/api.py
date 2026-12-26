@@ -53,6 +53,7 @@ def methods(core: Core, agent_task: str | None) -> dict[Role, dict[str, Any]]:
 
     def waiting() -> list[dict[str, Any]]:
         core.handle_stops()
+        core.ask_expired_again()
         return [core.approval_view(o.operation_id) for t in core.log.tasks.values()
                 for o in t.operations.values() if o.state.value == "AWAITING_APPROVAL"
                 and datetime.fromisoformat(t.approvals[o.approval_id].expires_at) > core.clock()]
@@ -69,6 +70,8 @@ def methods(core: Core, agent_task: str | None) -> dict[Role, dict[str, Any]]:
             "approval.waiting": waiting,
             "approval.decide": lambda approval_id, fingerprint, approve: core.decide(
                 approval_id, fingerprint, approve is True).as_dict(),
+            "code.give": lambda approval_id, fingerprint, code: core.give_code(
+                approval_id, fingerprint, code).as_dict(),
             "stop.clear": core.clear_stop,
             "uncertain.reconcile": lambda op_id: core.reconcile(op_id).as_dict(),
             "uncertain.acknowledge": lambda op_id, says: core.acknowledge(op_id, says).as_dict(),

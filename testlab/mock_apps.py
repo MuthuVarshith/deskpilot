@@ -17,6 +17,8 @@ from urllib.parse import parse_qs
 from fastapi import FastAPI, Header, HTTPException, Request
 from fastapi.responses import HTMLResponse, JSONResponse
 
+from .booking import router as booking
+
 FAULTS = ("CLAIM_NO_SAVE", "SAVE_THEN_TIMEOUT", "LATE_SAVE", "WRONG_VALUES", "SAVE_TWICE",
           "SLOW", "SESSION_EXPIRED", "STALE_READ")
 COLLECTIONS = ("customers", "tasks", "drafts", "sent")
@@ -37,6 +39,7 @@ class World:
         self.stale_until, self.stale = 0.0, None
         self.mcp = cfg.get("mcp", {})
         self.web, self.elsewhere = cfg.get("web"), cfg.get("elsewhere", "")
+        self.bus = cfg.get("bus") or {}             # tricks of the booking site
         self.n = 0
         for c in cfg.get("customers", []):
             self.save("customers", c, seed=True)
@@ -55,6 +58,7 @@ class World:
 
 worlds: dict[str, World] = {}
 app = FastAPI()
+app.include_router(booking)            # before the general addresses below
 ADMIN = os.environ.get("TESTLAB_ADMIN", uuid.uuid4().hex)
 
 

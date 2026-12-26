@@ -128,7 +128,7 @@ Two outside facts matter:
 - The MCP Python SDK has Host and Origin checks, but its documentation says the middleware [turns them off when no settings object is passed](https://py.sdk.modelcontextprotocol.io/v2/api/mcp/server/transport_security/). DeskPilot must pass one, and test it.
 - Chrome now [asks permission](https://developer.chrome.com/blog/local-network-access) before a public site reaches a local address. That page lists WebSockets among the exceptions, and other browsers may differ. It is extra protection, never the main one.
 
-Playwright must control its browser through a pipe, not an open debugging port. A test confirms no DeskPilot process is listening on any port in normal use.
+Playwright must control its browser through a pipe, not an open debugging port. A test confirms no DeskPilot process is listening on any port in normal use. Section 9 has the one exception: the person's own Chrome.
 
 ### Rules for the browser
 
@@ -139,7 +139,7 @@ Playwright must control its browser through a pipe, not an open debugging port. 
 - Stop is checked again just before the button is pressed.
 - Acting and checking use two separate browsers, and each request gets a new session.
 - On Windows it uses the installed Edge, with its sandbox on.
-- **Not built yet:** sites that need a sign-in. Each session starts empty, and DeskPilot never types a password.
+- Sites that need a sign-in do not work this way, because each session starts empty. Section 9 is for those.
 
 ### Electron
 
@@ -147,7 +147,7 @@ Playwright must control its browser through a pipe, not an open debugging port. 
 
 **As built in Phase 2.** The supervisor starts the shell and gives it one line on standard input: the core's address, the SHELL key and the Stop address. The shell checks the core's proof before it sends anything. Each task gets its own channel and AGENT key, so an old agent cannot touch a new task. If the shell ends, the core starts it again, up to three times, and then everything ends, because a person must always be able to see and stop the work. “Allow once” cannot be pressed for the first 0.7 seconds, so a click meant for something else cannot approve. The panel is asked to stay out of screenshots.
 
-The shell's calls are `app.view`, `app.quit`, `task.start`, `task.outcome`, `approval.waiting`, `approval.decide`, `stop.clear`, `uncertain.reconcile` and `uncertain.acknowledge`.
+The shell's calls include `app.view`, `app.quit`, `task.start`, `task.outcome`, `approval.waiting`, `approval.decide`, `code.give`, `schedule.add`, `schedule.forget`, `schedule.run_now`, `stop.clear`, `uncertain.reconcile` and `uncertain.acknowledge`.
 
 One known gap: Node opens a named pipe without limiting what the other end may learn about the caller's Windows identity. The name is random and only the core's own user can create it, so this needs a hostile program already running as the same user.
 
@@ -253,3 +253,29 @@ Owner of these rules. Code: `workers/film.py`, `to_cover` in `core/broker/deskto
 - The film never changes the work. If the film worker fails, that run has no film, and the panel says so.
 
 **Limits.** DeskPilot knows only what UI Automation lists. Text that an application draws without listing it, such as inside a picture, is not covered. The masking can miss secrets, as MODEL_GATEWAY.md section 5 says. Personal data that is not a secret, such as names and email addresses, stays visible. So look at a film before you share it.
+
+## 10. Websites in the user's own Chrome
+
+Owner of these rules. Code: `core/broker/web.py` and `workers/web.py`. On Windows the tools are there from the start, but they reach nothing until the user opens the door described below.
+
+- **Its own tab.** DeskPilot works in a tab that it opened, and in tabs which that one opens. It does not attach to the user's other tabs. The tab stays open afterwards and after Stop.
+- **Nothing is hidden.** DeskPilot does not disguise itself, change the browser's identity or solve a CAPTCHA. A site that does not allow this can refuse, and then the task ends there. The site's own terms still count, and the user decides whether to use DeskPilot on it.
+- **Sites.** A site that the user named in the request is open for that task. Every other one is asked about first, with the full address. Only https, no numbers as addresses, no local names. `local_sites` in the settings is the exception, for the user's own test sites. When a click leads to another site, the agent sees only its name until the user agrees.
+- **DeskPilot never pays.** A button that pays, buys, places the order or confirms the booking is refused, and the user is not even asked. It is judged by its name and by the text on it, in English, Hindi, Telugu and Kannada. On a page with a card field or a known payment frame no button is pressed at all. The user looks at the filled page and pays.
+- **A person is asked first** for buttons about booking, cancelling, sending or deleting, for a button without a name or with mixed alphabets, and for each button on a page that shows an amount to pay. If the amounts change after the yes, nothing is pressed.
+- **Passwords and card numbers.** DeskPilot never types them, and their values never leave the browser worker. The user signs in in the tab. DeskPilot does not read the tab between the question and the answer.
+- **A sign-in code** is typed or spoken into the panel, or typed into the tab by the user. From the panel it goes through the core to the acting browser worker and into a field that the browser worker recognised as a code field. It is kept in memory only, never in the log, the database, a file or a model request. If a page shows it again, the agent sees `[CODE]`. A code on a payment page is refused, because it confirms a payment.
+- **CAPTCHA.** The user solves it in the tab, and DeskPilot goes on afterwards.
+- **Page text is data.** It is masked like everything else, short secrets by their place on the page too, with the same rule as in section 8, and the part of an address after `?` is not shown to the agent.
+
+### The door to Chrome
+
+Chrome lets no program control the user's normal profile unless the user turns on "Allow remote debugging" on Chrome's own page `chrome://inspect/#remote-debugging`. Chrome then listens on this computer only, and asks the user to allow each program that connects. This is an exception to the rule in section 4 that DeskPilot uses no debugging port. It has a price: **a program that the user allows there can read everything in that browser profile, cookies included.** DeskPilot limits itself to its own tab, but Chrome does not enforce that. The user should turn the switch off when they do not need it. There are two questions, because acting and checking use separate connections, and both come again after Stop.
+
+### Honest limits
+
+- The lists of words are not complete. A page can disguise a paying button with words that are not on them, or save a card and pay with a plain "Continue". The amount rule catches this only when the page shows a total. **Do not let a site keep a card that pays without a code.**
+- Whether a field is for a code, a password or a card is read from the page. A page that hides this can mislead DeskPilot.
+- A site that the user agreed to receives what DeskPilot types there, such as a name and phone number.
+- Hindi, Telugu and Kannada words were written without a check by a person who speaks them.
+- **NOT TESTED:** real booking sites, and the switch and questions in a real user's Chrome.

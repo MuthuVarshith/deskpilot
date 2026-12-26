@@ -1,7 +1,7 @@
 // Everything from an application is shown as plain text. React never treats it as HTML.
 import { useEffect, useLayoutEffect, useRef, useState, type ReactNode } from "react";
 import { createRoot } from "react-dom/client";
-import type { Answer, Approval, Bridge, Saved, Step, ToolServer, View } from "./types";
+import type { Answer, Approval, Bridge, Planned, Saved, Step, ToolServer, View } from "./types";
 
 declare global { interface Window { deskpilot: Bridge } }
 const dp = window.deskpilot;
@@ -30,6 +30,12 @@ const REASONS: Record<string, string> = {
   DUPLICATE_CANNOT_BE_RULED_OUT: "It may already have been done.",
   CREATED_BEFORE_AND_REMOVED: "It was made before, and then removed.",
   RETRY_LIMIT: "It has already been tried as often as allowed.",
+  NEW_SITE: "You did not name this website.",
+  MAY_NOT_BE_UNDONE: "It may not be possible to undo this.",
+  NO_NAME: "This button has no name.",
+  AMOUNT_ON_THE_PAGE: "The page shows an amount to pay.",
+  DISGUISED_NAME: "The button may be made to look like something else.",
+  STARTS_BY_ITSELF_LATER: "It starts by itself then, if this computer is on and DeskPilot runs.",
 };
 const REFUSED: Record<string, string> = {
   STOPPED: "DeskPilot is stopped. Clear Stop first.",
@@ -45,6 +51,8 @@ const REFUSED: Record<string, string> = {
   LESSON_LENGTH: "Write between 1 and 300 characters.",
   INPUTS: "Fill in every field.",
   TOO_MANY: "The list is full. Forget something first.",
+  TIME_IS_PAST: "That time is over. Choose a later one.",
+  NOT_A_TIME_OR_TASK: "Choose a date and a time.",
   EMPTY_OR_TOO_LONG: "Write between 1 and 10,000 characters.",
 };
 const WARNINGS: Record<string, string> = {
@@ -59,7 +67,11 @@ const words = (s: string) => {
 const ACTIONS: Record<string, string> = {
   "email.send": "Send email", "email.create_draft": "Write email draft",
   "tasks.create": "Create task", "files.read_table": "Read spreadsheet",
-  "files.write_report": "Write report",
+  "files.write_report": "Write report", "schedule.create": "Plan this task",
+  "web.open": "Open website", "web.look": "Read the page", "web.click": "Press",
+  "web.type": "Fill in", "web.choose": "Choose", "web.back": "Go back",
+  "web.accept_site": "Continue on this website", "web.your_turn": "Your turn",
+  "web.check": "Check the page",
 };
 const SOURCES: Record<string, string> = {
   USER: "you", FILE: "a file", APP: "an application", WEB: "a web page", EMAIL: "an email",
@@ -131,6 +143,83 @@ const STUCK: Record<string, string> = {
   SCREEN_LOOKS_DIFFERENT: "The application looks different from last time.",
   NEEDS_A_DECISION: "The next step depends on what was found this time.",
 };
+
+const TURNS: Record<string, [string, string]> = {
+  SIGN_IN: ["Please sign in", "Do it in the browser tab that DeskPilot opened. DeskPilot does not look at the tab until you say you are done."],
+  CAPTCHA: ["Please prove you are a person", "Solve the check in the browser tab that DeskPilot opened. Then DeskPilot carries on."],
+  CODE: ["Enter the sign-in code", "It goes only to this website. DeskPilot does not keep it or show it to the AI model."],
+};
+
+/** Something only the person can do. The code lives in this field and is cleared when sent. */
+function YourTurn({ a }: { a: Approval }) {
+  const get = (f: string) => a.values.find((v) => v.field === f)?.value ?? "";
+  const what = get("what"), wantsCode = what === "CODE";
+  const [title, text] = TURNS[what] ?? ["Your turn", "Continue in the browser tab."];
+  const [code, setCode] = useState("");
+  const [sent, setSent] = useState(false);
+  const [problem, setProblem] = useState("");
+  const done = async () => {
+    setSent(true);
+    setProblem("");
+    try {
+      if (!wantsCode) return void await dp.decide(a.approval_id, a.fingerprint, true);
+      const r = await dp.giveCode(a.approval_id, a.fingerprint, code);
+      if (r.detail === "BAD_CODE") setProblem("A code has 3 to 12 letters or digits.");
+      else if (r.detail === "APPROVAL_EXPIRED") setProblem("That took too long. Send it again.");
+      else return setCode("");
+    } catch { setProblem("That did not work. Try again."); }
+    setSent(false);
+  };
+  return (
+    <section aria-label="Needs your answer" className="rounded-lg bg-amber-well p-3">
+      <h2 className="text-[15px] font-semibold">{title}</h2>
+      <p className="mt-1 break-words text-sm font-semibold">{get("site")}</p>
+      <p className="my-1 text-sm">{text}</p>
+      <form onSubmit={(e) => { e.preventDefault(); void done(); }}>
+        {wantsCode && <div className="my-2 flex items-center gap-2">
+          <input value={code} aria-label="Sign-in code" autoComplete="off" autoFocus
+            className={`${FIELD} min-w-0 flex-1 tracking-widest`}
+            onChange={(e) => setCode(e.target.value)} />
+          <Microphone heard={setCode} failed={(w) => setProblem(w === "-" ? "" : REFUSED[w]
+            ?? "The voice part did not work. Type it instead.")} /></div>}
+        {problem && <p role="alert" className="mb-2 text-sm text-red">{problem}</p>}
+        <div className="flex gap-2">
+          <button type="submit" disabled={sent || (wantsCode && !code.trim())}
+            className="rounded-md bg-pine px-3 py-1.5 text-sm font-semibold text-pine-ink
+              hover:opacity-90 disabled:opacity-45">{wantsCode ? "Send code" : "I’ve done it"}</button>
+          <Button disabled={sent} onClick={() => { setSent(true);
+            dp.decide(a.approval_id, a.fingerprint, false).catch(() => setSent(false)); }}>
+            Skip this</Button>
+        </div>
+      </form>
+    </section>
+  );
+}
+
+const REPEATS: Record<Planned["repeat"], string> = {
+  ONCE: "Once", DAILY: "Every day", WEEKDAYS: "Monday to Friday", WEEKLY: "Every week" };
+const when = (s: string) => new Date(s).toLocaleString(undefined,
+  { weekday: "short", day: "numeric", month: "short", hour: "numeric", minute: "2-digit" });
+
+function PlannedTask({ p, failed }: { p: Planned; failed: (why: string) => void }) {
+  const run = async () => {
+    const r = await dp.runNow(p.id).catch((): Answer => ({ refused: "" }));
+    if (r.refused === undefined) dp.setOpen(false); else failed(r.refused);
+  };
+  return (
+    <li className="flex items-start gap-2 py-1.5 text-sm">
+      <span className="min-w-0 flex-1 break-words">
+        {p.state === "DAMAGED" ? "A planned task that can no longer be read" : p.request}
+        {p.state !== "DAMAGED" && <span className={`block text-xs ${
+          p.state === "MISSED" ? "text-amber" : "text-soft"}`}>
+          {p.state === "MISSED" ? "Missed. " : ""}{p.next && `${when(p.next)}. `}
+          {REPEATS[p.repeat]}</span>}</span>
+      {p.state === "MISSED" && <Button onClick={() => void run()}>Run now</Button>}
+      <button type="button" className="py-1.5 text-xs underline"
+        aria-label={`Remove ${p.request || "damaged task"}`}
+        onClick={() => void dp.unplan(p.id)}>Remove</button>
+    </li>);
+}
 
 /** The agent waits for this. A yes starts or continues work; it allows no single action. */
 function Question({ q }: { q: NonNullable<View["question"]> }) {
@@ -254,6 +343,8 @@ function line(v: View | null): [string, string] {
   if (v?.waiting.length || v?.question) return ["Needs your answer", "text-amber"];
   if (!v?.task) return ["Ready", "text-soft"];
   if (v.task.status !== "RUNNING" && v.task.declined) return ["Stopped, as you said", "text-soft"];
+  if (v.task.status === "COMPLETE" && v.task.your_turn)
+    return ["Filled in. Check it and pay in the browser", "text-pine"];
   if (v.task.status !== "RUNNING") return OUTCOMES[v.task.status] ?? [words(v.task.status), "text-soft"];
   const last = v.task.steps.at(-1);
   return [last && !(last.state in STATES) ? action(last.tool) : "Thinking", "text-pine"];
@@ -372,6 +463,9 @@ function Panel({ v }: { v: View | null }) {
   const [teaching, setTeaching] = useState(false);           // the line takes a correction now
   const [plan, setPlan] = useState(() => localStorage.getItem("plan") === "yes");
   const [film, setFilm] = useState(false);                   // only ever for one run
+  const [later, setLater] = useState(false);
+  const [at, setAt] = useState("");
+  const [repeat, setRepeat] = useState<Planned["repeat"]>("ONCE");
   const [note, setNote] = useState("");
   const ended = v?.task && v.task.status !== "RUNNING" ? v.task : null;
   const box = useRef<HTMLInputElement>(null);
@@ -389,6 +483,13 @@ function Panel({ v }: { v: View | null }) {
       setTeaching(false);
       return setNote("It will do that next time.");
     }
+    if (later) {
+      const r = await dp.planTask(text, at, repeat).catch((): Answer => ({ refused: "" }));
+      if (r.refused !== undefined) return failed(r.refused);
+      setText("");
+      setLater(false);
+      return setNote("Planned. You can see it under Saved.");
+    }
     const r = await dp.start(text, plan, film).catch((): Answer => ({ refused: "" }));
     if (r.refused === undefined) dp.setOpen(false);          // out of the way while it works
     else failed(r.refused);
@@ -400,10 +501,13 @@ function Panel({ v }: { v: View | null }) {
     setNote("Saved. You can run it again from Saved.");
   };
   const asks = v?.waiting ?? [];
+  const noBrowser = !!ended?.steps.some((s) => s.detail === "BROWSER_NOT_REACHABLE");
+  const planned = v?.planned ?? [];
+  const missed = planned.some((p) => p.state === "MISSED");
   return (
     <main className="w-[400px] rounded-xl border border-line bg-card p-2">
       <h1 className="sr-only">DeskPilot</h1>
-      {(asks.length > 0 || v?.stopped || v?.question || shown) && (
+      {(asks.length > 0 || v?.stopped || v?.question || shown || noBrowser) && (
         <div className="mb-2 max-h-[440px] space-y-3 overflow-y-auto">
           {v?.stopped && (
             <section role="alert" className="p-1">
@@ -413,7 +517,13 @@ function Panel({ v }: { v: View | null }) {
               <Button onClick={() => void dp.clearStop()}>Clear Stop</Button>
             </section>)}
           {v?.question && <Question key={v.question.task_id + v.question.kind} q={v.question} />}
-          {asks.map((a) => <Ask key={a.approval_id} a={a} />)}
+          {asks.map((a) => a.action === "web.your_turn" ? <YourTurn key={a.fingerprint} a={a} />
+            : <Ask key={a.approval_id} a={a} />)}
+          {noBrowser && <section role="alert" className="p-1 text-sm">
+            <h2 className="text-[15px] font-semibold">Chrome could not be reached</h2>
+            <p>Open Chrome and go to <b className="select-text">chrome://inspect/#remote-debugging</b>.
+              Switch on remote debugging, start the task again, and press Allow when Chrome asks.</p>
+          </section>}
           {details && (
             <section aria-label="Details" className="p-1">
               {v?.task && <>
@@ -433,6 +543,10 @@ function Panel({ v }: { v: View | null }) {
             </section>)}
           {shown === "saved" && (
             <section aria-label="Saved" className="p-1">
+              {planned.length > 0 && <>
+                <h2 className="text-xs font-semibold text-soft">At a set time</h2>
+                <ul className="mb-3 divide-y divide-line">{planned.map((p) =>
+                  <PlannedTask key={p.id} p={p} failed={failed} />)}</ul></>}
               <ul className="divide-y divide-line">{v?.saved.map((s) =>
                 <SavedTask key={s.saved_id} s={s} film={film} failed={failed} />)}</ul>
               {!!v?.lessons.length && <>
@@ -461,13 +575,22 @@ function Panel({ v }: { v: View | null }) {
           failed={(w) => setProblem(w === "-" ? "" : REFUSED[w]
             ?? "The voice part did not work. Type it instead.")} />
         <Button kind="main" disabled={!text.trim()} onClick={() => void send()}>
-          {teaching ? "Remember" : "Start"}</Button>
+          {teaching ? "Remember" : later ? "Plan" : "Start"}</Button>
       </div>}
       {!busy && !teaching && text.trim() && (
         <div className="flex gap-4 px-1 pt-1.5 text-xs">
-          <Tick on={plan} set={(on) => { setPlan(on);
+          {!later && <><Tick on={plan} set={(on) => { setPlan(on);
             localStorage.setItem("plan", on ? "yes" : "no"); }}>Show me the plan first</Tick>
-          <Tick on={film} set={setFilm}>Record this run</Tick></div>)}
+          <Tick on={film} set={setFilm}>Record this run</Tick></>}
+          <Tick on={later} set={setLater}>At a set time</Tick></div>)}
+      {!busy && !teaching && text.trim() && later && (
+        <div className="flex gap-2 px-1 pt-1.5">
+          <input type="datetime-local" value={at} aria-label="Date and time" className={FIELD}
+            onChange={(e) => setAt(e.target.value)} />
+          <select value={repeat} aria-label="How often" className={FIELD}
+            onChange={(e) => setRepeat(e.target.value as Planned["repeat"])}>
+            {Object.entries(REPEATS).map(([k, t]) => <option key={k} value={k}>{t}</option>)}
+          </select></div>)}
       {ended && !text.trim() && (
         <div className="flex gap-4 px-1 pt-1.5 text-xs">
           {ended.status === "COMPLETE" && !note && <button type="button"
@@ -479,9 +602,11 @@ function Panel({ v }: { v: View | null }) {
       <div className="flex items-center gap-3 px-1 pt-1 text-xs">
         <span role="status" className={`min-w-0 flex-1 ${note ? "text-pine" : tone}`}>
           {note || status}</span>
-        {!busy && (!!v?.saved.length || !!v?.lessons.length) && <button type="button"
-          className="text-soft underline" aria-expanded={shown === "saved"}
-          onClick={() => setShown(shown === "saved" ? "" : "saved")}>Saved</button>}
+        {!busy && (!!v?.saved.length || !!v?.lessons.length || planned.length > 0) && <button type="button"
+          className={`underline ${missed ? "font-semibold text-amber" : "text-soft"}`}
+          aria-expanded={shown === "saved"}
+          onClick={() => setShown(shown === "saved" ? "" : "saved")}>
+          {missed ? "Missed a task" : "Saved"}</button>}
         <button type="button" className="text-soft underline" aria-expanded={details}
           onClick={() => setShown(details ? "" : "details")}>Details</button>
         <button type="button" className="text-soft underline"

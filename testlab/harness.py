@@ -17,7 +17,7 @@ from testlab.setup_core import CONTROL, register
 class Env:
     """Everything one test needs. Lives in the test process and in each core process."""
 
-    def __init__(self, lab, root: Path, mode: str = "M1", faults=None, mcp=None, web=None,
+    def __init__(self, lab, root: Path, mode: str = "M1", faults=None, mcp=None, web=None, bus=None,
                  elsewhere="", customers=(), **cfg):
         self.lab, self.mode, self.cfg = lab, mode, cfg
         self.id, self.task = uuid.uuid4().hex, str(uuid.uuid4())
@@ -27,7 +27,7 @@ class Env:
         self.truth_path, self.pid = root / "truth.jsonl", root / "supervisor.pid"
         self.base = lab.world(
             id=self.id, mode=mode, truth=str(self.truth_path), faults=faults or {}, seed=1,
-            mcp=mcp or {}, web=web, elsewhere=elsewhere, customers=[
+            mcp=mcp or {}, web=web, bus=bus or {}, elsewhere=elsewhere, customers=[
                 {"name": "Control", "email": CONTROL, "company": "", "account_ref": ""},
                 *customers])
 
