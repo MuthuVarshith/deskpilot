@@ -82,7 +82,7 @@ NVIDIA's trial terms exclude production use and personal or confidential data, a
 
 ### Keys
 
-Keys are kept in Windows Credential Manager. There is no other store and no fall-back to a file. The user types a key into a terminal window with `python -m deskpilot.model_gateway.keys set nvidia`; it is not shown, and it is refused if it comes from a pipe. `remove`, `models` and `probe` are the other commands. Any program of the same Windows user could read the entry (SECURITY_MODEL.md).
+Keys are kept in Windows Credential Manager. There is no other store and no fall-back to a file. The user types a key into a terminal window with `python -m deskpilot.model_gateway.keys set nvidia`; it is not shown, and it is refused if it comes from a pipe. `remove`, `models` and `probe` are the other commands. A saved key with a line end or other hidden character is refused as BAD_KEY before any call, because Python's own error message would quote the key. Any program of the same Windows user could read the entry (SECURITY_MODEL.md).
 
 ## 7. Audit
 

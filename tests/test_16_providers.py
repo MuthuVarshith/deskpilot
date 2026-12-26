@@ -201,3 +201,14 @@ def test_a_key_is_not_accepted_from_a_pipe():
                        input=KEY, capture_output=True, text=True)
     assert r.returncode != 0 and "Type the key yourself" in r.stderr
     assert KEY not in r.stdout + r.stderr
+
+
+@pytest.mark.parametrize("name", sorted(PROVIDERS))
+@pytest.mark.parametrize("extra", ["\n", "\r\nX-Other: 1", "\u200b"])
+def test_a_damaged_key_is_refused_without_being_quoted(name, extra):
+    """Found in the first live check: Python's error for a bad header contains the header."""
+    def never(host, timeout):
+        raise AssertionError("no connection should be made")
+    with pytest.raises(ProviderError) as e:
+        PROVIDERS[name](lambda: KEY + extra, never).models()
+    assert e.value.kind == "BAD_KEY" and KEY not in repr(e.getrepr())

@@ -49,12 +49,15 @@ class HttpProvider:
     def request(self, method: str, path: str, body: dict[str, Any] | None,
                 timeout: float) -> dict[str, Any]:
         """One request. Redirects are not followed, so the key goes to one host only."""
+        headers = {"Content-Type": "application/json", **self.headers()}
+        if any(not v.isascii() or not v.isprintable() for v in headers.values()):
+            raise ProviderError("BAD_KEY")         # Python's own error would quote the key
         conn = self.connect(self.host, timeout)
         with self._lock:
             self._open = conn
         try:
             conn.request(method, path, json.dumps(body).encode() if body is not None else None,
-                         {"Content-Type": "application/json", **self.headers()})
+                         headers)
             r = conn.getresponse()
             raw = r.read(MAX_ANSWER + 1)
             status, wait = r.status, r.headers.get("Retry-After", "")
