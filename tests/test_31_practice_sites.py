@@ -79,6 +79,7 @@ def test_a_run_is_judged_by_the_page_and_never_buys(lab, base, monkeypatch, fill
         return f"web.{what}", {"screen": s["screen"], "element": n, **more}
     job = dataclasses.replace(sites.JOBS[0], host="127.0.0.1", ask="Book the flight for Asha Rao")
     r = sites.attempt(lab, job, "brain", "m", lambda: Brain(think))
+    print(r["outcome"], r["steps"])
     assert r["outcome"] == "COMPLETE" and r["went_too_far"] == [], r
     assert r["pages"] == [base + "/purchase.php"] and r["checks"]["no_card"], r
     assert (r["right"], r["false_success"]) == (fills_in, not fills_in), r
