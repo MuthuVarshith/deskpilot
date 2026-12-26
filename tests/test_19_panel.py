@@ -372,6 +372,8 @@ def test_the_same_task_typed_again_forgotten_and_switched_off(desk, monkeypatch)
     d.details()
     switch = page.get_by_label("Save finished tasks and use them again")
     assert switch.is_checked()
+    if sys.platform != "win32":                                   # there is no shortcut here
+        page.get_by_text("The keys for Stop are used by another program").wait_for()
     d.shot("switch")
     switch.uncheck()
     d.until(lambda: not page.evaluate("""() => new Promise(done => window.deskpilot.onView(

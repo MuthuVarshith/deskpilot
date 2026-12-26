@@ -546,8 +546,8 @@ function Panel({ v }: { v: View | null }) {
                   dp.saveByItself(on).catch(() => { setSaves(null); failed(""); }); }}>
                   Save finished tasks and use them again</Tick></div>
               <div className="mt-2 flex items-center gap-2 text-xs text-soft">
-                <span className="min-w-0 flex-1 truncate">
-                  {v?.shortcut ? `Stop: ${v.shortcut}` : v?.model ?? ""}</span>
+                <span className="min-w-0 flex-1">{!v ? "" : v.shortcut ? `Stop: ${v.shortcut}`
+                  : "The keys for Stop are used by another program. Use the Stop button."}</span>
                 <Button onClick={() => void dp.quit()}>Quit</Button>
               </div>
             </section>)}
