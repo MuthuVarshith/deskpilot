@@ -90,7 +90,7 @@ def small(core, e):
     p = Program.__new__(Program)
     p.core, p.data, p.current, p.question = core, e.data, None, None
     p.agent_config, p.lock, p.films, p.servers = {"model": "m"}, threading.Lock(), {}, {}
-    p.begun = []
+    p.begun, p.leaning = [], set()
     p.start_agent = lambda task_id, steps=None, plan=False: p.begun.append(core.asked(task_id))
     p.talk = Talk(p)
     core.complete(e.task, True)

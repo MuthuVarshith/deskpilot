@@ -54,8 +54,17 @@ CODE = re.compile(
     r"ओटीपी|सत्यापन कोड|ఓటీపీ|ఓటిపి|ధృవీకరణ కోడ్|ಒಟಿಪಿ|ಓಟಿಪಿ|ಪರಿಶೀಲನಾ ಕೋಡ್", re.I)
 NOT_CODE = re.compile(r"pin ?-?code|postal|\bzip\b|coupon|promo|country code|पिन ?कोड|పిన్ ?కోడ్|"
                       r"ಪಿನ್ ?ಕೋಡ್", re.I)
-CARD = re.compile(r"card[ _-]?(number|num|no\b|holder)|cardnumber|name on (the )?card|\bcvv\b|\bcvc\b|"
+PASSWORD = re.compile(r"\bpass(word|code|phrase)\b|\b[mt]pin\b|पासवर्ड|"
+                      r"పాస్\u200c?వర్డ్|ಪಾಸ್\u200c?ವರ್ಡ್", re.I)
+CARD = re.compile(r"card[ _-]?(number|num|no\b|holder|pin)|cardnumber|name on (the )?card|"
+                  r"\bcv[vcn]2?\b|\bcsc\b|\bvalid (thru|till|until)\b|\b(credit|debit) card\b|"
                   r"\bupi\b|\bvpa\b|expiry (date|month|year)|कार्ड नंबर|కార్డ్ నంబర్|ಕಾರ್ಡ್ ಸಂಖ್ಯೆ", re.I)
+# A "security code" is the one on a card when the page speaks of cards.
+CARD_CODE = re.compile(r"security code", re.I)
+CARD_PAGE = re.compile(r"\bcv[vc]2?\b|\bcard (ending|number|details)\b|\b(saved|credit|debit|your) cards?\b|"
+                       r"\b(visa|mastercard|rupay|amex)\b", re.I)
+CARD_FRAME = re.compile(r"\bcard (number|payment|input)|\bpayment input|\bcv[vc]\b|"
+                        r"\bsecure (card|payment)|\bexpir(y|ation)", re.I)
 CAPTCHA_HOSTS = ("hcaptcha.com", "challenges.cloudflare.com", "arkoselabs.com", "funcaptcha.com",
                  "captcha-delivery.com", "geetest.com", "recaptcha.net")
 CAPTCHA_ANSWERS = ("g-recaptcha-response", "h-captcha-response", "cf-turnstile-response")
@@ -176,6 +185,7 @@ class Browser:
         except (OSError, ValueError, Lost):
             raise Refused("BROWSER_NOT_REACHABLE") from None
         self.n, self.end = 0, 0.0
+        self.leaving = False                              # we were asked to open another page
         self.sessions: dict[str, str] = {}                # tab: our session on it
         self.worlds: dict[str, tuple[str, int]] = {}      # tab: page, and where our scripts run
 
@@ -203,7 +213,8 @@ class Browser:
                     raise Said
                 return m.get("result", {})
             if m.get("method") == "Page.javascriptDialogOpening":
-                self.send("Page.handleJavaScriptDialog", {"accept": False}, m.get("sessionId"))
+                leave = self.leaving and m["params"].get("type") == "beforeunload"
+                self.send("Page.handleJavaScriptDialog", {"accept": leave}, m.get("sessionId"))
             elif m.get("method") == "Target.detachedFromTarget":
                 gone = m["params"].get("sessionId")
                 self.sessions = {t: s for t, s in self.sessions.items() if s != gone}
@@ -222,6 +233,9 @@ UNDER = """function(x, y) {
   if (!hit || !me) return false;
   for (let e = hit; e; e = e.parentNode || e.host) {
     if (e === me) return true;
+    // Another button inside this element would get the click.
+    if (e.matches && e.matches('a[href],button,[role=button],input[type=submit],input[type=image]'))
+      return false;
     if (me.labels && [...me.labels].includes(e)) return !hit.closest('a,button');
   }
   return false; }"""
@@ -283,8 +297,8 @@ def attributes(node: dict[str, Any]) -> dict[str, str]:
 
 
 def kind_of(node: dict[str, Any], name: str, boxes: bool = False) -> str:
-    """Fields that only the person fills in. CODE comes first: some sites hide codes like
-    passwords."""
+    """Fields that only the person fills in. A card's CVV is no sign-in code. CODE comes before
+    PASSWORD: some sites hide codes like passwords."""
     if node.get("nodeName") not in ("INPUT", "TEXTAREA"):
         return ""
     a = attributes(node)
@@ -293,13 +307,15 @@ def kind_of(node: dict[str, Any], name: str, boxes: bool = False) -> str:
         return ""
     said = " ".join((name, *(a.get(k, "") for k in ("name", "id", "placeholder", "aria-label"))))
     said = re.sub(r"(?<=[a-z])(?=[A-Z])", " ", said).replace("_", " ")
-    if "one-time-code" in auto or boxes or CODE.search(said) and not NOT_CODE.search(said):
-        return "CODE"
-    if kind == "password" and not CARD.search(said):
-        return "PASSWORD"
-    if auto.startswith("cc-") or " cc-" in auto or CARD.search(said):
+    if auto.startswith("cc-") or " cc-" in auto:
         return "CARD"
-    return ""
+    if "one-time-code" in auto:
+        return "CODE"
+    if CARD.search(said):
+        return "CARD"
+    if boxes or CODE.search(said) and not NOT_CODE.search(said):
+        return "CODE"
+    return "PASSWORD" if kind == "password" or PASSWORD.search(said) else ""
 
 
 def on(host: str, known: tuple[str, ...]) -> bool:
@@ -403,6 +419,17 @@ def listed(tree: list[dict[str, Any]], dom: Dom, pressable: set[int], frames: An
     role = lambda n: n.get("role", {}).get("value", "")
     name = lambda n: tidy(n.get("name", {}).get("value"))
     named = {name(n) for n in tree if not n.get("ignored") and role(n) in INTERACTIVE}
+
+    def day(n: dict[str, Any]) -> bool:
+        """A cell of a calendar that is itself the button."""
+        todo = [by[c] for c in n.get("childIds", []) if c in by]
+        while todo:
+            x = todo.pop()
+            if role(x) in INTERACTIVE and not x.get("ignored"):
+                return False
+            todo += [by[c] for c in x.get("childIds", []) if c in by]
+        i = n.get("backendDOMNodeId", 0)
+        return i in pressable or "tabindex" in attributes(dom.nodes.get(i, {}))
     out: list[dict[str, Any]] = []
     todo: list[tuple[dict[str, Any], str, bool]] = [(tree[0], "", False)] if tree else []
     while todo:
@@ -412,12 +439,15 @@ def listed(tree: list[dict[str, Any]], dom: Dom, pressable: set[int], frames: An
         inside = True
         if n.get("ignored"):
             pass
-        elif r in INTERACTIVE:
+        elif r in INTERACTIVE or r == "gridcell" and day(n):
             e = {"id": i, "role": r, "name": t[:MAX_NAME],
                  "value": tidy(n.get("value", {}).get("value"))[:MAX_VALUE], "state": states(n),
                  "kind": kind_of(node, t, boxes and attributes(node).get("maxlength") == "1")}
             shown = dom.text(i) if node.get("nodeName") not in ("INPUT", "SELECT", "TEXTAREA") \
                 else ""
+            if node.get("nodeName") == "INPUT" and r == "button":     # its face, not its name
+                face = attributes(node)
+                shown = tidy(face.get("value") or face.get("alt"))
             if r in FIELDS or r in PICKERS or r == "listbox":
                 inside = r == "listbox" and node.get("nodeName") != "SELECT" or \
                     node.get("nodeName") not in ("INPUT", "SELECT", "TEXTAREA") and r == "combobox"
@@ -446,7 +476,16 @@ def listed(tree: list[dict[str, Any]], dom: Dom, pressable: set[int], frames: An
                         "nodeName") not in ("BODY", "HTML", "#document", "FORM")
                     up = dom.parent.get(up, 0)
                 block, last = dom.block(i), out[-1] if out else {}
-                if last.get("role") == "Text" and last["block"] == block:
+                above = dom.parent.get(i, 0)
+                a = attributes(dom.nodes.get(above, {}))
+                alone = above in pressable and dom.nodes[above].get("nodeName") in INLINE \
+                    or bool({"tabindex", "aria-label", "role", "onclick"} & set(a))
+                if alone:                                 # a day, or one of several choices
+                    out.append({"id": i, "role": "Text", "name": t[:MAX_VALUE], "value": "",
+                                "state": ["clickable"] if near else [], "kind": "", "block": -i})
+                    if tidy(a.get("aria-label")) not in ("", t):
+                        out[-1]["text"] = tidy(a["aria-label"])[:MAX_NAME]
+                elif last.get("role") == "Text" and last["block"] == block:
                     last["name"] = f"{last['name']} {t}"[:MAX_VALUE]
                 else:
                     out.append({"id": i, "role": "Text", "name": t[:MAX_VALUE], "value": "",
@@ -462,6 +501,9 @@ def listed(tree: list[dict[str, Any]], dom: Dom, pressable: set[int], frames: An
                      for c in reversed(n.get("childIds", [])) if c in by]
     for e in out:
         e.pop("block", None)
+        if e.get("kind") == "CODE" and CARD_CODE.search(e["name"]) \
+                and "one-time-code" not in attributes(dom.nodes[e["id"]]).get("autocomplete", ""):
+            e["perhaps_card"] = True
     return out
 
 
@@ -680,9 +722,17 @@ class Web:
     def _read(self, tab: str, s: str) -> dict[str, Any]:
         loader, url = self._page(s)
         self.frames, self.looked, self.cut, self.missed = [], [], False, False
-        self.until = time.monotonic() + FRAMES
+        self.until, self.cards = time.monotonic() + FRAMES, False
         root, drawn = self._drawn(s)
         dom, found = self._document(tab, s, root, drawn, "", [origin(url, "")], (0.0, 0.0))
+        self.cards = self.cards or any(e["kind"] == "CARD" for e in found) or any(
+            f["kind"] == "PAYMENT" for f in self.frames)
+        for e in found:
+            if e.pop("perhaps_card", False) and self.cards:
+                e["kind"] = "CARD"
+                if e.get("within"):                       # known also if nobody may see the field
+                    self.frames.insert(0, {"host": (urlsplit(e["within"][-1]).hostname or "")[
+                        :MAX_NAME], "title": "", "kind": "PAYMENT"})
         title = tidy(dom.text(dom.named("TITLE")[0]) if dom.named("TITLE") else "")
         body = {"tab": tab, "url": url, "title": title[:MAX_NAME], "loader": loader,
                 "elements": found[:MAX_ELEMENTS], "frames": self.frames[:50],
@@ -713,6 +763,8 @@ class Web:
                  for i, (x, y, w, h) in zip(layout["nodeIndex"], layout["bounds"], strict=True)}
         pressable = {shot["backendNodeId"][i] for i in shot.get("isClickable", {}).get("index", [])}
         owners = dom.named("IFRAME")
+        self.cards = self.cards or bool(CARD_PAGE.search(" ".join(
+            n.get("nodeValue", "") for n in dom.nodes.values() if n.get("nodeType") == 3)))
         found = listed(b.ask("Accessibility.getFullAXTree", s, **({} if own else {
             "frameId": frame}))["nodes"], dom, pressable, owners)
         self.cut, found = self.cut or len(found) > MAX_ELEMENTS, found[:MAX_ELEMENTS]
@@ -731,7 +783,7 @@ class Web:
         placed, parts = {e["id"] for e in found if e["role"] == "Iframe"}, {}
         for i in owners:
             a, box = attributes(dom.nodes[i]), self._box(s, i)
-            if box is None or box[2] < 60 or box[3] < 20 or box[0] < -2000 or box[1] < -5000 \
+            if box is None or box[2] < 60 or box[3] < 8 or box[0] < -2000 or box[1] < -5000 \
                     and frame_kind(a.get("src", "")) == "CAPTCHA":
                 continue
             f = {"host": (urlsplit(a.get("src", "")).hostname or "")[:MAX_NAME],
@@ -742,6 +794,8 @@ class Web:
                                        tuple((rects.get(i) or [0, 0])[:2]), f)
             if f["kind"] == "CAPTCHA" and answered:
                 f["kind"] = ""
+            if not f["kind"] and CARD_FRAME.search(f["title"]):
+                f["kind"] = "PAYMENT"
         if way:
             for e in found:
                 if e["role"] != "Iframe":
@@ -965,7 +1019,11 @@ class Web:
             self._go(may_send)
             tab = tab or b.ask("Target.createTarget", url="about:blank")["targetId"]
             s = self._attach(tab)
-            r = b.ask("Page.navigate", s, url=req["url"])
+            b.leaving = True
+            try:
+                r = b.ask("Page.navigate", s, url=req["url"])
+            finally:
+                b.leaving = False
             if r.get("errorText"):
                 return done("UNKNOWN", "PAGE_NOT_AVAILABLE", body={"tab": tab})
             return done("RESPONDED", "OK", body={"tab": tab})

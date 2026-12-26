@@ -193,6 +193,34 @@ def test_fields_that_are_the_persons_in_a_frame(at):
 
 
 @needs_chrome
+@pytest.mark.parametrize("html", [
+    "<label>Security code <input name=cvc></label>", "<label>CVV <input type=password></label>",
+    "<p>Card ending 4242</p><label>Security code <input></label>"])
+@pytest.mark.parametrize("height", [90, 19.2])
+def test_the_code_of_a_card_in_a_frame_of_another_site(at, html, height):
+    s = at(top=f"<iframe src='AWAY/in' style='border:0;height:{height}px'></iframe>",
+           **{"in": f"<body style='margin:0'>{html}"})
+    assert "PAYMENT" in [f["kind"] for f in s.s["frames"]]
+    assert [e["kind"] for e in s.s["elements"] if e["role"] == "textbox"] == ["CARD"]
+
+
+@needs_chrome
+def test_the_page_around_a_frame_speaks_of_cards(at):
+    code = "<label>Security code <input></label>"
+    s = at(top="<p>Your card ending 4242</p><iframe src='AWAY/in'></iframe>", **{"in": code})
+    assert "PAYMENT" in [f["kind"] for f in s.s["frames"]]
+    s = at(top="<p>Sign in</p><iframe src='AWAY/in'></iframe>", **{"in": code})
+    assert [f["kind"] for f in s.s["frames"]] == [""] and s.find("Security code")["kind"] == "CODE"
+
+
+@needs_chrome
+def test_the_face_of_a_button_in_a_frame(at):
+    s = at(top="<iframe src='AWAY/in'></iframe>",
+           **{"in": "<input type=submit value='Pay now' aria-label=Continue>"})
+    assert s.find("Continue")["text"] == "Pay now" and web.final(s.find("Continue"))
+
+
+@needs_chrome
 def test_letters_never_leave_the_frame(at):
     s = at(top="""<iframe src='AWAY/away'></iframe><iframe src='/near'></iframe>
 <label>Mine <input id=o></label><script>onmessage = () => o.focus()</script>""",
@@ -359,6 +387,7 @@ def test_which_frames_count_as_agreed():
     assert left(SEATS, HOST)[:2] == ("button", None)
     assert left("https://ads.example", HOST) == ("Frame", "ads.example", True, "1:F1:A")
     assert left(SEATS, "https://ads.example") == ("Frame", "ads.example", True, "1:F1:A/2:F2:A")
+    assert left("http://bus.example")[:3] == ("Frame", "bus.example", False)
     assert left("http://seats.example")[2] is left("https://192.168.0.1")[2] is left("")[2] is False
 
 
@@ -404,3 +433,17 @@ def test_the_rules_of_the_page_hold_in_a_frame(env):
                    "PAYMENT_IS_YOURS"]
     assert (view["site"], view["shown_inside"]) == ("seats.example", "bus.example")
     assert codes == ["123456"]
+
+
+def test_shapes_of_a_paying_button_in_a_frame(env):
+    def body(t, core):
+        t("look")
+        out = [t.click("Continue")["detail"], t.click("Pay ₹1,240")["detail"]]
+        t.click("Go on", say=None)
+        return out, t.asked["why_asked"], sent(fake)
+    fake = FakeWeb()
+    fake.extra = [framed(x, SEATS, n=i) for i, x in enumerate((
+        el("button", "Continue", text="Pay now"), el("Heading", "Pay ₹1,240"),
+        el("link", "Go on"), el("Text", "Total ₹1,240")))]
+    assert on(env, fake, body, request="Seats on bus.example and seats.example")[0] == [
+        ["PAYMENT_IS_YOURS"] * 2, ["AMOUNT_ON_THE_PAGE"], []]

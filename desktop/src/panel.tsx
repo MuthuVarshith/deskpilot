@@ -393,6 +393,7 @@ function line(v: View | null): [string, string] {
   if (v.talk?.on && v.task.status === "BLOCKED" && !v.task.steps.length)
     return ["Nothing was done", "text-soft"];                 // often only a question was answered
   if (v.task.status !== "RUNNING") return OUTCOMES[v.task.status] ?? [words(v.task.status), "text-soft"];
+  if (v.task.repeats) return ["Repeating steps I learned", "text-pine"];
   const last = v.task.steps.at(-1);
   return [last && !(last.state in STATES) ? action(last.tool) : "Thinking", "text-pine"];
 }
@@ -502,6 +503,7 @@ function Panel({ v }: { v: View | null }) {
   const [note, setNote] = useState("");
   const [dictating, setDictating] = useState(false);
   const t = useTalk();
+  const [saves, setSaves] = useState<boolean | null>(null);  // until the core has answered
   const ended = v?.task && v.task.status !== "RUNNING" ? v.task : null;
   const box = useRef<HTMLInputElement>(null);
   const busy = v?.task?.status === "RUNNING";
@@ -534,6 +536,9 @@ function Panel({ v }: { v: View | null }) {
     const r = await dp.save(ended!.task_id, ended!.request).catch((): Answer => ({ refused: "" }));
     if (r.refused !== undefined) return failed(r.refused);
     setNote("Saved. You can run it again from Saved.");
+  };
+  const forget = async (id: string) => {
+    if (await dp.forget(id).then(() => true, () => false)) setNote("Forgotten."); else failed("");
   };
   const asks = v?.waiting ?? [];
   const noBrowser = !!ended?.steps.some((s) => s.detail === "BROWSER_NOT_REACHABLE");
@@ -570,6 +575,10 @@ function Panel({ v }: { v: View | null }) {
                 {v.task.film === "" && <p className="mt-1 text-xs text-soft">
                   Nothing could be recorded in this run.</p>}</>}
               {!busy && !!v?.tool_servers && <Tools failed={failed} />}
+              <div className="mt-2 text-xs">
+                <Tick on={saves ?? !!v?.saves_by_itself} set={(on) => { setSaves(on);
+                  dp.saveByItself(on).catch(() => { setSaves(null); failed(""); }); }}>
+                  Save finished tasks and use them again</Tick></div>
               <div className="mt-2 flex items-center gap-2 text-xs text-soft">
                 <span className="min-w-0 flex-1 truncate">
                   {v?.shortcut ? `Stop: ${v.shortcut}` : v?.model ?? ""}</span>
@@ -637,9 +646,16 @@ function Panel({ v }: { v: View | null }) {
             onChange={(e) => setRepeat(e.target.value as Planned["repeat"])}>
             {Object.entries(REPEATS).map(([k, t]) => <option key={k} value={k}>{t}</option>)}
           </select></div>)}
+      {ended?.kept && !note && !text.trim() && !teaching && (
+        <p className="px-1 pt-1.5 text-xs">
+          Saved. Next time I repeat these steps {ended.kept.needs_model
+            ? "and ask the AI model only where it is needed." : "without the AI model."}
+          {ended.kept.by_itself && <>{" "}<button type="button" className="text-soft underline"
+            aria-label="Forget these steps" onClick={() => void forget(ended.kept!.saved_id)}>
+            Forget</button></>}</p>)}
       {ended && !text.trim() && (
         <div className="flex gap-4 px-1 pt-1.5 text-xs">
-          {ended.status === "COMPLETE" && !note && <button type="button"
+          {ended.status === "COMPLETE" && !note && !ended.kept && !ended.repeats && <button type="button"
             className="font-semibold text-pine underline" onClick={() => void save()}>
             Save this task</button>}
           <button type="button" className="text-soft underline"

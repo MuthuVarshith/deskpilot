@@ -35,7 +35,8 @@ SraVaani was chosen for the fewest wrong words in Telugu, Kannada and Hindi and 
 - English is its weakest language of the four for names: “invoices” became “inwayses” with one voice, and “Notepad” became “note ped”.
 - It writes no capital letters and no full stops.
 - **It sometimes writes a word in the letters of a fifth language.** One made Telugu voice's “తెరిచి” (open) became the Tamil “தெரு” (street), and the model then typed the wrong words. So when letters appear that none of the four languages uses, DeskPilot listens to the same sound again, with a little more or less silence around it. If that does not help, the panel says that some words were not understood well. The rule itself is tested. That it helps with real sound is NOT TESTED: the made voices say a sentence a little differently each time, and the mistake did not come back in the next proof.
-- Nothing is corrected automatically, because a guess could change what was asked.
+- **The name of an application can come out wrong,** such as “notecad” with one made Telugu voice. The model is told that words may be misheard, and which applications there are. It must write the real name in the plan, so that the person sees what it understood and can say no. If it cannot tell, it must say so in the plan or give up. The code accepts only the exact names (SECURITY_MODEL.md section 8). How well a real model does this is NOT TESTED yet.
+- The heard text itself is never corrected automatically, because a guess could change what was asked.
 
 ## 4. What was tested
 

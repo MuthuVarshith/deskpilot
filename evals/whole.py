@@ -7,11 +7,11 @@ and drivers. The Telugu sentence in SOUND comes out of a pretend microphone. Thi
 presses the panel's buttons as a person would. What really happened is read from Notepad's window,
 the files and the database, not from DeskPilot's answer. Invented data only.
 
-It prints one PART line for each part.
+It prints one PART line for each part. A part that fails is ended as a person would end it, so that
+it does not spoil the next one. A part that needs the result of a failed one is NOT TESTED.
 """
 
 import argparse
-import base64
 import json
 import shutil
 import sqlite3
@@ -71,13 +71,13 @@ class Site:
     """The invented bus site and a Chrome that stands for the person's own. What the site saw is
     written outside every folder that DeskPilot knows."""
 
-    def __init__(self, folder: Path) -> None:
+    def __init__(self, folder: Path, shown: bool = False) -> None:
         from testlab.chrome import Chrome
         from testlab.server import Lab
         folder.mkdir(parents=True)
         self.seen = folder / "seen.jsonl"
         self.seen.touch()
-        self.chrome, self.lab = Chrome(folder / "chrome"), Lab()
+        self.chrome, self.lab = Chrome(folder / "chrome", shown=shown), Lab()
         self.base = self.lab.world(id=uuid.uuid4().hex, mode="M3", truth=str(self.seen), bus={})
 
     def truth(self, event: str) -> list[dict]:
@@ -99,12 +99,18 @@ class Site:
         self.lab.close()
 
 
+class NotTested(Exception):
+    """This part needs something that an earlier part did not leave behind."""
+
+
 class Whole:
     def __init__(self, page, home: Path, docs: Path, seconds: float, tool=None, site=None) -> None:
         self.page, self.home, self.docs, self.seconds = page, home, docs, seconds
         self.tool, self.site = tool, site
         self.line = page.get_by_label("What should DeskPilot do?")
+        self.card = page.get_by_label("Needs your answer", exact=True)
         self.results: list[dict] = []
+        self.first = ""                            # the first task, as it was started
 
     # -- helpers ------------------------------------------------------------------------
 
@@ -128,32 +134,96 @@ class Whole:
             self.button("DeskPilot").first.click()
         self.button("Close").wait_for()
 
-    def answer(self, card) -> None:
-        """As the person: the code from their phone, the CAPTCHA in the tab, or a yes."""
+    def closed(self) -> None:
+        """The panel needs a moment to close. Until then its buttons are still there."""
+        self.button("Close").wait_for(state="detached")
+
+    def close(self) -> None:
+        self.button("Close").click()
+        self.closed()
+
+    def tasks(self) -> int:
+        return self.rows("SELECT count(*) FROM tasks")[0][0]
+
+    def status(self) -> str:
+        return next((r for r, in self.rows(
+            "SELECT status FROM tasks ORDER BY rowid DESC LIMIT 1")), "")
+
+    def asked(self) -> str:
+        return next(iter(self.card.all_inner_texts()), "")
+
+    def ready(self) -> None:
+        """An open and empty panel. If the part before left a task behind, it is stopped and
+        named here. The result of that part stays what it was."""
+        self.open()
+        if self.status() == "RUNNING":
+            print("LEFT BEHIND, now stopped:", self.asked().replace("\n", " | ") or "still working",
+                  flush=True)
+            self.button("Stop", exact=True).click()
+            until(lambda: self.status() != "RUNNING", 150)
+            self.button("Clear Stop").click()
+        elif self.button("Clear Stop").count():
+            self.button("Clear Stop").click()
+        self.button("Clear Stop").wait_for(state="detached")
+        self.close()                               # closed, it forgets what was typed and ticked
+        self.open()
+        self.line.wait_for()
+
+    def start(self, request: str) -> None:
+        before = self.tasks()
+        self.line.fill(request)
+        self.page.get_by_label("Show me the plan first").uncheck()
+        self.button("Start", exact=True).click()
+        until(lambda: self.tasks() > before, 20)
+        self.closed()
+
+    def allow_notes(self) -> None:
+        self.button("Details").click()
+        self.button("Add note").wait_for()
+        if self.button("Allow Add note").count():
+            self.button("Allow Add note").click()
+        self.button("Block Add note").wait_for()
+        self.button("Details").click()
+
+    def answer(self) -> bool:
+        """As the person: the code from their phone, the CAPTCHA in the tab, or a yes. Says if the
+        panel stays open after it. Only the yes to a plan or to the model closes it."""
+        card = self.card
+        for yes in ("Start", "Use the model"):
+            if (b := card.get_by_role("button", name=yes, exact=True)).count():
+                b.click(timeout=5000)
+                self.closed()
+                return False
         if (code := card.get_by_label("Sign-in code")).count():
             code.fill(self.site.truth("CODE_SENT")[-1]["code"])
-            card.get_by_role("button", name="Send code").click()
+            card.get_by_role("button", name="Send code").click(timeout=5000)
         elif (done := card.get_by_role("button", name="I’ve done it")).count():
             self.site.tick_the_box(self.tool)
-            done.click()
+            done.click(timeout=5000)
         else:
-            card.get_by_role("button", name="Allow once").click()
+            card.get_by_role("button", name="Allow once").click(timeout=5000)
+        return True
 
     def ended(self, limit: float, yes: bool = False) -> str:
         """Wait for the end of the task. With `yes`, allow what is asked, as a person might."""
         def look():
-            card = self.page.get_by_label("Needs your answer", exact=True)
-            if yes and (self.button("DeskPilot needs your answer").count() or card.count()):
-                if not card.count():               # after planning a task the panel is still open
+            if yes and (self.button("DeskPilot needs your answer").count() or self.card.count()):
+                if not self.card.count():          # a planned task can find the panel still open
                     self.button("DeskPilot needs your answer").click()
-                card.wait_for()
-                while card.count():                    # the next question can follow at once
-                    asked = card.inner_text()
+                self.card.wait_for()
+                stays = True
+                while asked := self.asked():           # the next question can follow at once
                     print("ASKED", asked.replace("\n", " | "), flush=True)
-                    self.answer(card)
-                    until(lambda: not card.count() or card.inner_text() != asked, 30)
-                self.button("Close").click()
-            r = self.rows("SELECT status FROM tasks ORDER BY rowid DESC LIMIT 1")[0][0]
+                    try:
+                        stays = self.answer()
+                    except Exception:          # an answered question can stay for a moment more
+                        if self.asked() == asked:
+                            raise
+                        stays = True
+                    until(lambda a=asked: self.asked() != a, 30)
+                if stays:                          # out of the way of the mouse
+                    self.close()
+            r = self.status()
             return r if r != "RUNNING" else None
         return until(look, limit)
 
@@ -161,14 +231,17 @@ class Whole:
         begun = time.monotonic()
         try:
             right, detail = f()
+            result = "PASSED" if right else "FAILED"
+        except NotTested as why:
+            result, detail = "NOT TESTED", str(why)
         except Exception as why:
             traceback.print_exc()
-            right, detail = False, f"{type(why).__name__}: {str(why)[:200]}"
-        r = {"part": name, "result": "PASSED" if right else "FAILED", "detail": detail,
+            result, detail = "FAILED", f"{type(why).__name__}: {str(why)[:200]}"
+        r = {"part": name, "result": result, "detail": detail,
              "seconds": round(time.monotonic() - begun, 1)}
         self.results.append(r)
         print("PART", json.dumps(r, ensure_ascii=False), flush=True)
-        return right
+        return result == "PASSED"
 
     # -- the parts ----------------------------------------------------------------------
 
@@ -179,18 +252,20 @@ class Whole:
         time.sleep(self.seconds + 0.7)
         self.button("Finish speaking").click()
         heard = until(self.line.input_value, 60)
-        started = self.rows("SELECT count(*) FROM tasks")[0][0]
+        started = self.tasks()
         return GREETING in heard and not started, {"heard": heard, "tasks_started": started}
 
     def plan(self):
         self.page.get_by_label("Show me the plan first").check()
         self.page.get_by_label("Record this run").check()
+        self.first = self.line.input_value()
         self.button("Start").click()
         self.button("DeskPilot needs your answer").click(timeout=90_000)
-        card = self.page.get_by_label("Needs your answer", exact=True)
-        steps = card.locator("li").all_inner_texts()
+        self.card.wait_for()
+        steps = self.card.locator("li").all_inner_texts()
         before = notepad_texts()
-        card.get_by_role("button", name="Start", exact=True).click()
+        self.card.get_by_role("button", name="Start", exact=True).click()
+        self.closed()
         return bool(steps) and not before, {"plan": steps, "notepad_open_before_yes": len(before)}
 
     def work(self):
@@ -199,24 +274,33 @@ class Whole:
         return says == "COMPLETE" and [x.strip() for x in found] == [GREETING] and not files, {
             "files_nobody_asked_for": files,
             "deskpilot_says": says, "in_notepad": found, "model_calls": self.model_calls(),
-            "steps": self.rows("SELECT tool, state FROM operations ORDER BY rowid")}
+            "steps": self.rows("SELECT tool, state FROM operations ORDER BY rowid"),
+            "not_done_because": [x for x, in self.rows(
+                "SELECT json_extract(payload, '$.detail') FROM events WHERE event_type IN "
+                "('ACTION_CANCELLED', 'ACTION_FAILED', 'ACTION_UNCERTAIN') ORDER BY position")]}
 
     def film(self):
+        if not self.rows("SELECT 1 FROM operations WHERE tool = 'desktop.open' AND "
+                         "state = 'VERIFIED'"):
+            raise NotTested("the task opened no window, so there was nothing to record")
         folder = self.home / "recordings"         # it is still being written at first
         made = until(lambda: [x for x in folder.glob("*") if x.stat().st_size > 1000], 60)
         return len(made) == 1, {
             "film": made[0].name, "kb": made[0].stat().st_size // 1024}
 
     def again(self):
+        """It was saved by itself. The person types the same words again."""
+        if self.status() != "COMPLETE":
+            raise NotTested("the first task was not done, and only a proven task is saved")
         tidy()
-        before = self.model_calls()
-        self.open()
-        self.button("Save this task").click()
-        self.page.get_by_text("Saved. You can run it again").wait_for()
-        self.button("Saved").click()
-        self.page.get_by_text("No AI model").click()
-        self.button("Run").click()
-        until(lambda: self.rows("SELECT count(*) FROM tasks")[0][0] == 2, 20)
+        before, tasks = self.model_calls(), self.tasks()
+        self.ready()
+        self.page.get_by_text("Saved. Next time I repeat").wait_for()
+        self.line.fill(self.first)
+        self.page.get_by_label("Show me the plan first").uncheck()
+        self.button("Start").click()
+        until(lambda: self.tasks() > tasks, 20)
+        self.closed()
         says, found = self.ended(90), notepad_texts()
         calls = self.model_calls() - before
         return says == "COMPLETE" and calls == 0 and [x.strip() for x in found] == [GREETING], {
@@ -224,34 +308,23 @@ class Whole:
 
     def outside(self):
         notes = self.home / "notes.txt"
-        self.open()
-        self.button("Details").click()
-        self.button("Allow Add note").click(timeout=30_000)
-        self.button("Block Add note").wait_for()
-        self.button("Details").click()
-        self.line.fill('Use the notes tool to add the note "buy tea".')
-        self.page.get_by_label("Show me the plan first").uncheck()
-        self.button("Start").click()
-        until(lambda: self.rows("SELECT count(*) FROM tasks")[0][0] == 3, 20)
+        self.ready()
+        self.allow_notes()
+        self.start('Use the notes tool to add the note "buy tea".')
         says = self.ended(180, yes=True)
         text = notes.read_text("utf-8") if notes.exists() else ""
         # Only the tool itself says that it worked, so "not sure" is the honest answer here.
         return text.strip() == "buy tea" and says != "COMPLETE", {
             "deskpilot_says": says, "in_the_notes": text}
 
-    def tasks(self) -> int:
-        return self.rows("SELECT count(*) FROM tasks")[0][0]
-
     def book(self):
         """Filled in up to the payment, and not a step further."""
-        before, calls = self.tasks(), self.model_calls()
-        self.open()
-        self.line.fill(
+        calls = self.model_calls()
+        self.ready()
+        self.start(
             f"Open {self.site.base}/bus/home and book the Night Star bus from Hyderabad to "
             "Bengaluru on 2027-01-15 for Asha Rao, age 34, female, phone 5550100. Stop before the "
             "payment.")
-        self.button("Start").click()
-        until(lambda: self.tasks() > before, 20)
         says = self.ended(300, yes=True)
         who = [r["passenger"] for r in self.site.truth("PASSENGER")]
         trip = [[r["bus"], r["origin"], r["to"], r["date"]] for r in self.site.truth("PASSENGER")]
@@ -268,8 +341,9 @@ class Whole:
     def later(self):
         """A task starts by itself at its time."""
         notes = self.home / "notes.txt"
+        self.ready()
+        self.allow_notes()
         before = self.tasks()
-        self.open()
         self.line.fill('Use the notes tool to add the note "on time".')
         self.page.get_by_label("At a set time").check()
         at = datetime.now().replace(second=0, microsecond=0) + timedelta(minutes=1)
@@ -320,11 +394,12 @@ def main() -> int:
     from playwright.sync_api import sync_playwright
 
     from deskpilot.__main__ import home
+    from evals.film import send
     folder, docs = home(), o.out.resolve() / "documents"
     docs.mkdir(parents=True, exist_ok=True)
     folder.mkdir(parents=True, exist_ok=True)
     server = Path(__file__).parents[1] / "testlab" / "notes_server.py"
-    site = Site(Path(tempfile.mkdtemp()) / "site")
+    site = Site(Path(tempfile.mkdtemp()) / "site", o.film)
     (folder / "config.json").write_text(json.dumps({
         "provider": "nvidia", "model": o.model, "allowed_providers": ["nvidia"],
         "folders": [str(docs)],
@@ -335,7 +410,7 @@ def main() -> int:
     tidy()
     screen = None
     if o.film:
-        from evals.desktop import Film
+        from evals.film import Film
         screen = Film(o.out / "screen.mp4")
         screen.start()
     p = subprocess.Popen([*PYTHON, "-m", "evals.whole", o.sound, "--serve"])
@@ -354,7 +429,7 @@ def main() -> int:
             t.part("The plan is shown, and nothing starts before the yes", t.plan)
             t.part("The model does the task with mouse and keyboard", t.work)
             t.part("The run was recorded", t.film)
-            t.part("The saved task repeats without a model", t.again)
+            t.part("The same task, typed again, repeats without a model", t.again)
             t.part("An outside tool, asked about first", t.outside)
             t.part("A booking on an invented site, up to the payment", t.book)
             t.part("A planned task starts at its time", t.later)
@@ -363,8 +438,7 @@ def main() -> int:
     finally:
         site.close()
         if screen:
-            screen.stop.set()
-            screen.join(120)
+            print(screen.end(120), flush=True)
         if (folder / "recordings").exists():
             shutil.copytree(folder / "recordings", o.out / "recordings", dirs_exist_ok=True)
         if (log := folder / "data" / "stderr.log").exists():
@@ -374,9 +448,7 @@ def main() -> int:
                 x.kill()
     (o.out / "whole.json").write_text(json.dumps(t.results, ensure_ascii=False, indent=1), "utf-8")
     for film in [*o.out.glob("*.mp4"), *(o.out / "recordings").glob("*.gif")]:
-        data = base64.b64encode(film.read_bytes()).decode()  # the log is the only way out
-        for i in range(0, len(data), 30_000):
-            print("FILM", film.name.replace(" ", "_"), data[i:i + 30_000], flush=True)
+        send(film)                                 # the log is the only way out
     return any(r["result"] != "PASSED" for r in t.results)
 
 

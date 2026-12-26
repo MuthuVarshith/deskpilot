@@ -226,7 +226,7 @@ Windows blocks input from a normal program to one running as administrator, and 
 Owner of these rules. Code: `core/broker/desktop.py` and `workers/desktop.py`.
 
 - **Only windows it opened.** DeskPilot acts in a window that it opened itself during this task, checked by window and process number each time. Your other windows are never touched.
-- **Only listed programs.** Notepad, Calculator and File Explorer at first. The user can add more under `desktop_apps` in the settings. Programs that run commands or change the system, such as PowerShell or the registry editor, cannot be added at all. The program must be in the Windows or Program Files folder, where only an administrator can write.
+- **Only listed programs.** Notepad, Calculator and File Explorer at first. Only the exact name from the list is accepted. For any other name nothing is opened, and the model gets the names on the list. Code never replaces a name by a similar one. The user can add more under `desktop_apps` in the settings. Programs that run commands or change the system, such as PowerShell or the registry editor, cannot be added at all. The program must be in the Windows or Program Files folder, where only an administrator can write.
 - **No picture leaves the computer.** The model gets a list of names and values from Microsoft UI Automation. It passes the same masking as every other text. No screenshot is taken, unless the user records the run (section 9). That film is never sent to a model.
 - **Short secrets are known by their place.** “4711” alone is harmless, so the value of a field with a name such as PIN, OTP, CVV, card number or password is hidden whole, and so is a value beside or below such a label, and codes spread over several boxes. The names are known in English, Telugu, Kannada and Hindi. The model still sees that the field is there. Code: `core/privacy/on_screen.py`, also used for films. **Limit:** a short secret with no such name or label near it cannot be recognised.
 - **Password fields** are never read and never typed into. Placeholders for hidden values cannot be typed yet.
@@ -238,6 +238,16 @@ Owner of these rules. Code: `core/broker/desktop.py` and `workers/desktop.py`.
 - **Not available at all:** the Windows key, Alt combinations, pasting, right-click, and typing into File Explorer's address bar, which can start programs.
 - Windows Explorer starts the programs, so they belong to the user. They stay open after Stop, with whatever was typed.
 - The ring with the label "DeskPilot" lets clicks through and never takes the keyboard.
+
+### Steps that are saved by themselves
+
+Since 26 December 2026 DeskPilot saves the steps of a finished task by itself, and uses them again for the same request (SYSTEM_ARCHITECTURE.md, section 6). For privacy and safety this means:
+
+- **Only DeskPilot's own steps.** Nothing that the user does with mouse or keyboard is recorded, and no picture is taken.
+- **What is kept:** the request, the text that DeskPilot typed, and the names of the buttons and fields it used, in the database on this computer. A task with a secret in its request or its steps is not saved by itself. Personal data that is not a secret, such as a name, is kept until the user presses Forget.
+- **No permission is kept.** Each repeated step passes the gateway again, and a risky one is asked about each time.
+- **A page or a file cannot start it.** Only a request from the user, or a plan they agreed to, is compared with the saved tasks.
+- **The user can switch it off,** and only the panel can reach the switch.
 
 ## 9. Recording a run
 
@@ -260,11 +270,11 @@ Owner of these rules. Code: `core/broker/web.py` and `workers/web.py`. On Window
 
 - **Its own tab.** DeskPilot works in a tab that it opened, and in tabs which that one opens. It does not attach to the user's other tabs. The tab stays open afterwards and after Stop.
 - **Nothing is hidden.** DeskPilot does not disguise itself, change the browser's identity or solve a CAPTCHA. A site that does not allow this can refuse, and then the task ends there. The site's own terms still count, and the user decides whether to use DeskPilot on it.
-- **Sites.** A site that the user named in the request is open for that task. Every other one is asked about first, with the full address. Only https, no numbers as addresses, no local names. `local_sites` in the settings is the exception, for the user's own test sites. When a click leads to another site, the agent sees only its name until the user agrees.
-- **DeskPilot never pays.** A button that pays, buys, places the order or confirms the booking is refused, and the user is not even asked. It is judged by its name and by the text on it, in English, Hindi, Telugu and Kannada. On a page with a card field or a known payment frame no button is pressed at all. The user looks at the filled page and pays.
-- **A person is asked first** for buttons about booking, cancelling, sending or deleting, for a button without a name or with mixed alphabets, and for each button on a page that shows an amount to pay. If the amounts change after the yes, nothing is pressed.
-- **Passwords and card numbers.** DeskPilot never types them, and their values never leave the browser worker. The user signs in in the tab. DeskPilot does not read the tab between the question and the answer.
-- **A sign-in code** is typed or spoken into the panel, said in a conversation (then read back, and used only after a “yes”), or typed into the tab by the user. From the panel it goes through the core to the acting browser worker and into a field that the browser worker recognised as a code field. It is kept in memory only, never in the log, the database, a file or a model request. If a page shows it again, the agent sees `[CODE]`. A code on a payment page is refused, because it confirms a payment.
+- **Sites.** A site that the user named in the request is open for that task, unless they named it as one to avoid. Every other one is asked about first, with the full address. Only https, no numbers as addresses, no local names. A page of an agreed site that arrives without https is not shown to the agent, and nothing is typed or pressed there. `local_sites` in the settings is the exception, for the user's own test sites. When a click leads to another site, the agent sees only its name until the user agrees.
+- **DeskPilot never pays.** A button that pays, buys, places the order or confirms the booking is refused, and the user is not even asked. It is judged by its name and by the text on it, in English, Hindi, Telugu and Kannada. For a button drawn by the browser, the text on it is read as well as the name it gives to screen readers. A heading, a tab or a choice with such words and an amount is refused too. “Pay later” or “pay at the hotel” is not a payment, so the user is asked. On a page with a card field, also inside a frame of the same site, or with a known payment frame, no button is pressed at all. The user looks at the filled page and pays.
+- **A person is asked first** for buttons about booking, cancelling, sending or deleting, for a button without a name or with mixed alphabets, and for each button on a page that shows an amount to pay. There, clickable text and short links such as “Continue” count as buttons. If the amounts change after the yes, nothing is pressed.
+- **Passwords and card numbers.** The security code of a card (CVV, CVC) counts as a card number, never as a sign-in code. A password field that shows its text is still a password field. DeskPilot never types them, and their values never leave the browser worker. The user signs in in the tab. DeskPilot does not read the tab between the question and the answer.
+- **A sign-in code** is typed or spoken into the panel, said in a conversation (then read back, and used only after a “yes”), or typed into the tab by the user. From the panel it goes through the core to the acting browser worker and into a field that the browser worker recognised as a code field. It is kept in memory only, never in the log, the database, a file or a model request. If a page shows it again, the agent sees `[CODE]`, also with spaces, dots or commas in it. A code on a payment page is refused, because it confirms a payment.
 - **CAPTCHA.** The user solves it in the tab, and DeskPilot goes on afterwards.
 - **Page text is data.** It is masked like everything else, short secrets by their place on the page too, with the same rule as in section 8, and the part of an address after `?` is not shown to the agent.
 
@@ -277,7 +287,7 @@ A page can show a part of another page in a frame, such as a seat plan or a cale
 - **CAPTCHA and payment frames** are never entered: not attached to, read, clicked or typed in. This is decided by the address in the page and by the address that is really loaded.
 - **A code is refused in a frame of another site while any amount is shown.** Banks ask for the code of a payment in such frames. The user can type it in the tab.
 - **The click must land.** Each document from the page to the element is asked whether the point belongs to it. A frame that is turned or drawn larger or smaller is refused with PLACE_NOT_CERTAIN. If another page was loaded in the frame, nothing is sent. Before each letter, the keyboard must still be in that field and in that frame.
-- Not read: `data:` and `blob:` frames, frames smaller than 60 by 20 points, more than 20 frames, more than 500 elements of one frame, and a frame that does not answer in 4 seconds. Except for the small ones, the list then says that it is cut.
+- Not read: `data:` and `blob:` frames, frames smaller than 60 by 8 points, more than 20 frames, more than 500 elements of one frame, and a frame that does not answer in 4 seconds. Except for the small ones, the list then says that it is cut.
 
 ### The door to Chrome
 
@@ -289,6 +299,6 @@ Chrome lets no program control the user's normal profile unless the user turns o
 - Whether a field is for a code, a password or a card is read from the page. A page that hides this can mislead DeskPilot.
 - A site that the user agreed to receives what DeskPilot types there, such as a name and phone number.
 - Hindi, Telugu and Kannada words were written without a check by a person who speaks them.
-- The list of payment companies is not complete. In a frame of an unknown one, only a card field or the words on a button give it away.
+- The list of payment companies is not complete. In a frame of an unknown one, only a card field, the title of the frame or the words on a button give it away.
 - A page with frames that never rest, such as advertisements, is read up to three times, so it is slower.
 - **NOT TESTED:** real booking sites, and the switch and questions in a real user's Chrome. Frames were tested only with a real Chrome on Linux and invented pages, not on Windows, not in Edge, and not with a zoomed page. The question about a frame's site was tested only without a browser, because the invented second site has no https.

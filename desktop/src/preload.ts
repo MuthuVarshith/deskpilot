@@ -11,6 +11,7 @@ const bridge: Bridge = {
   save: (taskId, name) => ipcRenderer.invoke("save", taskId, name),
   runSaved: (id, values, film) => ipcRenderer.invoke("runSaved", id, values, film),
   forget: (id) => ipcRenderer.invoke("forget", id),
+  saveByItself: (on) => ipcRenderer.invoke("saveByItself", on),
   goOn: (taskId, kind, yes) => ipcRenderer.invoke("goOn", taskId, kind, yes),
   teach: (lesson, taskId) => ipcRenderer.invoke("teach", lesson, taskId),
   unteach: (id) => ipcRenderer.invoke("unteach", id),

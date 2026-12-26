@@ -51,6 +51,9 @@ DESKTOP_RULES = """
 Mouse and keyboard: the desktop tools work in real applications on the user's screen.
 - Start with desktop.open. The apps you may open: APPS. You can only use windows that you
   opened yourself.
+- The request may be misspelt, or misheard by a speech model. A word close to one of these names, in
+  any language, means that app: use the exact name from this list. After "no_such_app", correct the
+  name once in the same way. If you cannot tell which app is meant, use "give_up" and say so.
 - A result shows the window as a numbered list of elements, with a "screen" number. Give the
   newest screen number and an element number from it. Every action returns the new screen. If a
   result has none, use desktop.look.
@@ -94,8 +97,10 @@ Websites: the web tools work in the user's own browser, in one tab of its own.
 - web.check must be the last web action, with texts that are on the page now and prove the result.
   If nothing is left to do after it, add "finish": true to its arguments. When the check is proven,
   the task then ends without another answer from you.
-- Use only details from the user's request. If one is missing, such as a name or a date, use
-  "give_up" and say which.
+- Use only details from the user's request, and never invent one. If one is missing that decides
+  what is booked or ordered, such as a date, use "give_up" and say which. Leave any other field
+  empty that the user gave nothing for, such as a state. On the page before the payment that is no
+  reason to give up: finish, and name the empty fields in "reason" for the user.
 """
 SCHEDULE_RULES = """
 When the user wants something done later or again and again, plan it with schedule.create and do not
@@ -119,7 +124,9 @@ MORE = "MORE: "
 TAUGHT = "\n\nI told you this earlier, for tasks where it fits:\n"
 PLAN = """Do not do anything yet. First show me your plan. Answer once with
 {"action": "plan", "arguments": {"steps": ["...", "..."]}, "reason": "", "expected_effect": {}}
-with 1 to 8 short steps in plain words, in the language of my request. No tool names, no code."""
+with 1 to 8 short steps in plain words, in the language of my request. No tool names, no code.
+My words may have been misheard. So name each app by its real name, not by the word you got, and I
+can correct it. If you cannot tell what I mean, say so in the plan."""
 CHECK_FIRST = "Not finished yet. Use GROUP.check first, as the last GROUP action."
 
 
@@ -231,7 +238,7 @@ class Planner:
         for _ in range(self.max_steps):
             self.listen()
             answer = self.next()
-            if answer is None:                     # the person did not want the model to go on
+            if answer is None:                     # no model may go on
                 self.why = "SAVED_STEPS_" + self.replay.why
                 return self.finish(True)
             if "action" not in answer:
@@ -274,9 +281,18 @@ class Planner:
         return self.finish(True)
 
     def planned(self) -> bool:
-        """The plan is shown, never carried out as such: each step is still proposed alone."""
+        """The plan is shown, never carried out as such: each step is still proposed alone. Saved
+        steps are their own plan, and no model is asked for one."""
+        if self.replay and not self.replay.steps[0]["model"]:
+            if self.agree(self.replay.plan()):
+                return True
+            self.why = "PLAN_NOT_WANTED"
+            return False
         for _ in range(2):
             a = self.ask([*self.start, {"role": "user", "text": PLAN}]).get("action") or {}
+            if a.get("action") == "give_up":
+                self.why = "GIVE_UP"
+                return False
             steps = a.get("arguments", {}).get("steps") if a.get("action") == "plan" else None
             if isinstance(steps, list) and steps and all(isinstance(s, str) for s in steps):
                 break

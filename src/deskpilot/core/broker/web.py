@@ -40,15 +40,25 @@ AMOUNT = re.compile(rf"{CURRENCY}\s*\d[\d.,]*|\d[\d.,]*\s*(?:₹|€|\brupees\b|
 FINAL = re.compile(
     r"\bpay\b|\b(make|submit) (a |the )?payment\b|\bbuy (it )?(now|with)\b|"
     r"^\W*(buy|purchase|order|donate)\W*$|\bplace (the |your |my |an )?order\b|\border now\b|"
-    r"\b(confirm|complete|finish|submit) (the |your |my )?(booking|reservation|order|purchase|"
-    r"payment)\b|\b(book|reserve) (and|&) pay|\btransfer (money|now)\b|\b(buy|purchase) (the |your |my |this )?(flights?|tickets?|seats?)\W*$|\bdonate now\b|"
+    r"\b(confirm|complete|finish|finali[sz]e|submit) (?:\w+ ){0,3}(booking|reservation|order|"
+    r"purchase|payment)s?\b|\b(confirm|agree|accept) (and|&) (book|reserve|order)\b|"
+    r"^\W*(paypal|g ?pay|google pay|paytm|phonepe|amazon pay|apple pay|paynow)\W*$|\b(book|reserve) (and|&) pay|\btransfer (money|now)\b|\b(buy|purchase) (the |your |my |this )?(flights?|tickets?|seats?)\W*$|\bdonate now\b|"
     r"(भुगतान|पेमेंट|पे) कर|खरीदें|ख\u093cरीदें|अभी ख\u093c?रीद|ऑर्डर कर|(बुकिंग|ऑर्डर) (की )?पुष्टि|"
     r"చెల్లించ|పేమెంట్ చేయ|కొనండి|కొనుగోలు చేయ|ఆర్డర్ చేయ|"
     r"(బుకింగ్|ఆర్డర్)\S* ?(ని |ను )?(నిర్ధారించ|ధృవీకరించ)|"
     r"ಪಾವತಿಸಿ|(ಪಾವತಿ|ಪೇಮೆಂಟ್|ಖರೀದಿ|ಆರ್ಡರ್) ಮಾಡಿ|ಖರೀದಿಸಿ|(ಬುಕಿಂಗ್|ಆರ್ಡರ್)\S* ?(ಅನ್ನು )?"
     r"(ದೃಢೀಕರಿಸಿ|ಖಚಿತಪಡಿಸಿ)", re.I)
+# Said about money, but nothing is paid by it. The person is asked instead.
+NOT_NOW = re.compile(
+    r"\bpay(ment)? (later|nothing( now| today| until \w+)?|(at|on) (the )?(hotel|property|desk|counter|venue|arrival|"
+    r"check[- ]?in|pick[- ]?up|store))\b|\b(no need|don.?t (need|have)|how|ways?) to pay( now| today)?\b", re.I)
+ONWARD = re.compile(r"^\W*(continue|next|proceed|go on|done|finish)\b|आगे बढ|जारी रख|"
+                    r"కొనసాగ|ముందుకు|ಮುಂದುವರ", re.I)
+AUTHORISE = re.compile(r"\bauthori[sz]e\b", re.I)
+AGAIN = re.compile(r"\b(refresh|reload|new|change|another|audio|sound)\b", re.I)
+AVOID = re.compile(r"\b(never|not|don.?t|avoid|except|without)\b[^.;!?\n]{0,40}$", re.I)
 ASK = re.compile(
-    r"\b(book|booking|reserve|check ?out|payment|confirm|cancel|subscribe|donate)\b|"
+    r"\b(book|booking|reservation|reserve|check ?out|payment|confirm|cancel|subscribe|donate)\b|"
     r"भुगतान|पेमेंट|बुक|भेजें|हटाए|रद्द|చెల్లింపు|పేమెంట్|బుక్|పంపండి|తొలగించ|రద్దు|"
     r"ಪಾವತಿ|ಪೇಮೆಂಟ್|ಬುಕ್|ಕಳುಹಿಸಿ|ಅಳಿಸಿ|ರದ್ದು", re.I)
 DUE = re.compile(
@@ -143,8 +153,10 @@ def bad_address(url: str, local: tuple[str, ...]) -> str | None:
 def named(host: str, request: str) -> bool:
     """Did the person write this site, or the site it belongs to, as a word of its own?"""
     parts = site_of(host).split(".")
-    return any(re.search(rf"(?<![\w.@-])(?:www\.)?{re.escape('.'.join(parts[i:]))}(?![\w-]|\.\w)",
-                         request, re.I) for i in range(len(parts) - 1))
+    return any(not AVOID.search(request[:m.start()]) for i in range(len(parts) - 1)
+               for m in re.finditer(
+                   rf"(?<![\w.@-])(?:www\.)?{re.escape('.'.join(parts[i:]))}(?![\w-]|\.\w)",
+                   request, re.I))
 
 
 # -- what is known about the tab of one task -----------------------------------------------
@@ -170,6 +182,11 @@ class Web:
         return bool(host) and (host in self.local or named(host, self.request)
                                or any(host == a or host.endswith("." + a) for a in self.allowed))
 
+    def may_be_on(self, url: str) -> bool:
+        """An agreed site, and protected on the way."""
+        host = host_of(url)
+        return self.may(host) and (host in self.local or urlsplit(url).scheme == "https")
+
     def give(self, op_id: str, code: str) -> None:
         self.waiting[op_id] = code
         self.lengths[op_id] = len(code)
@@ -178,7 +195,7 @@ class Web:
     def clean(self, v: Any) -> Any:
         if isinstance(v, str):
             for code in self.used:
-                v = re.sub(r"[\s\u200b-\u200d-]*".join(map(re.escape, code)), "[CODE]", v,
+                v = re.sub(r"[\s\u200b-\u200d.,·-]*".join(map(re.escape, code)), "[CODE]", v,
                            flags=re.I)
             return v
         if isinstance(v, dict):
@@ -206,7 +223,7 @@ def only_agreed(w: Web, body: dict[str, Any]) -> dict[str, Any]:
             e["value"] = ""
         around = [(host_of(o), bad_address(o, w.local) is None) for o in e.get("within") or ()]
         new = next((i for i, (host, fine) in enumerate(around)
-                    if host != page and not (fine and w.may(host))), None)
+                    if not fine or host != page and not w.may(host)), None)
         if new is None:
             out.append({**e, "site": around[-1][0]} if around and around[-1][0] != page else e)
             continue
@@ -270,7 +287,10 @@ def labels(e: dict[str, Any]) -> list[str]:
 
 
 def final(e: dict[str, Any]) -> bool:
-    return e["role"].lower() not in (*PICKED, "heading") and any(map(FINAL.search, labels(e)))
+    """A choice such as "Pay at the hotel" is not final by itself. One with an amount is."""
+    said = [NOT_NOW.sub(" ", t) for t in labels(e)]
+    return any((FINAL.search(t) or AUTHORISE.search(t) and AMOUNT.search(t))
+               and (e["role"].lower() not in PICKED or AMOUNT.search(t)) for t in said)
 
 
 def captcha(e: dict[str, Any]) -> bool:
@@ -283,9 +303,15 @@ def paying(s: dict[str, Any]) -> bool:
 
 
 def unsolved(s: dict[str, Any]) -> bool:
-    return any(f["kind"] == "CAPTCHA" for f in s["frames"]) or any(
-        captcha(e) and e["role"].lower() not in ("text", "heading", "link")
-        and "checked" not in (e.get("state") or ()) for e in s["elements"])
+    def open_(e: dict[str, Any]) -> bool:
+        role, state = e["role"].lower(), e.get("state") or ()
+        if role in ("text", "heading", "link", "image") or not captcha(e):
+            return False
+        if role in ("textbox", "searchbox"):
+            return not (e.get("value") or "filled" in state)
+        return "checked" not in state and not (role == "button" and any(
+            map(AGAIN.search, labels(e))))
+    return any(f["kind"] == "CAPTCHA" for f in s["frames"]) or any(map(open_, s["elements"]))
 
 
 def needs(s: dict[str, Any]) -> str | None:
@@ -322,6 +348,9 @@ def without_secrets(s: dict[str, Any], vault: Any) -> list[dict[str, Any]]:
 def for_model(w: Web) -> dict[str, Any]:
     s = w.last
     host = host_of(s["url"])
+    if w.may(host) and not w.may_be_on(s["url"]):
+        return {"screen": s["screen"], "site": site_of(host), "page":
+                "Not shown: this page came without protection (http). Use web.back."}
     if not w.may(host):
         return {"screen": s["screen"], "site": site_of(host) or "none", "page":
                 "Not shown: the user has not agreed to this site. Use web.accept_site or web.back."}
@@ -349,7 +378,7 @@ def for_model(w: Web) -> dict[str, Any]:
 # -- never, and when a person must be asked ------------------------------------------------
 
 def never(a: Any, w: Web, s: dict[str, Any], e: dict[str, Any] | None) -> str | None:
-    if not w.may(host_of(s["url"])):
+    if not w.may_be_on(s["url"]):
         return "NEW_SITE"
     if e is None:
         return None
@@ -385,7 +414,7 @@ def refuse_turn(a: YourTurn, ctx: Context) -> str | None:
     s = ctx.web.last
     if a.what != "CODE" or s is None or a.screen != s["screen"]:
         return None
-    if not ctx.web.may(host_of(s["url"])):
+    if not ctx.web.may_be_on(s["url"]):
         return "NEW_SITE"
     e = element(s, a.element)
     if e and e["role"] == FRAME:
@@ -404,12 +433,16 @@ def confirms(s: dict[str, Any], e: dict[str, Any] | None) -> bool:
 def risks(s: dict[str, Any], e: dict[str, Any]) -> tuple[str, ...]:
     role, seen, out = e["role"].lower(), labels(e), []
     if role in PICKED:
-        return ()
+        return ("MAY_NOT_BE_UNDONE",) if any(map(FINAL.search, seen)) else ()
     if not seen:
         out.append("NO_NAME")
-    if any(ASK.search(t) or RISKY.search(t) for t in seen if role != "link" or len(t) <= 40):
+    if any(ASK.search(t) or RISKY.search(t) or NOT_NOW.search(t)
+           for t in seen if role != "link" or len(t) <= 40):
         out.append("MAY_NOT_BE_UNDONE")
-    if role == "button" and any(DUE.search(t) for t in texts(s)) and amounts(s):
+    goes_on = role in ("button", "heading", "image") or role == "text" and "clickable" in (
+        e.get("state") or ()) or role == "link" and any(
+        ONWARD.search(t) and len(t) <= 40 for t in seen)
+    if goes_on and any(DUE.search(t) for t in texts(s)) and amounts(s):
         out.append("AMOUNT_ON_THE_PAGE")
     if any(visible(t)[1] for t in seen):
         out.append("DISGUISED_NAME")
@@ -470,7 +503,10 @@ def still_the_same(a: Any, ctx: Context, reader: Reader) -> str | None:
     if found is None:
         return "SCREEN_CHANGED"
     if isinstance(a, YourTurn):
-        return "PAYMENT_IS_YOURS" if confirms(now, found) else None
+        if not w.may_be_on(now["url"]):
+            return "NEW_SITE"
+        return "PAYMENT_IS_YOURS" if confirms(now, found) else None if found.get("kind") == "CODE" \
+            else "SCREEN_CHANGED"
     if why := never(a, w, now, found):
         return why
     if isinstance(a, Click):
@@ -524,7 +560,9 @@ def open_request(a: Open, ctx: Context) -> dict[str, Any]:
     w = ctx.web
     if not w.may(host_of(a.url)):                  # only reached after the person said yes
         w.allowed.add(site_of(host_of(a.url)))
-    w.first, w.acted, w.before = None, False, w.last
+    if not w.acted:                                # else the proof must still be something new
+        w.first = None
+    w.before = w.last
     return ask(ctx, "web_open", 25.0, url=a.url)
 
 
@@ -583,7 +621,9 @@ def field_back(a: Any, ctx: Context, oid, reader: Reader, body) -> Finding:
         right = x["length"] == len(said) if a.replace else False
     else:
         right = tidy(have) == tidy(want)
-    return Finding(True, [{key: said if right else have}], authoritative=False,
+    # The same text can stand there from before. That is no proof that it was added now.
+    return Finding(True, [{key: said if right else have if have != said else None}],
+                   authoritative=False,
                    detail="" if right else "NOTHING_CHANGED" if have == old else "OTHER_TEXT")
 
 
@@ -638,11 +678,15 @@ def check_back(a: Check, ctx: Context, oid, reader: Reader, body) -> Finding:
     w, now = ctx.web, read(ctx, reader)
     if now is None:
         return Finding(False, detail="PAGE_NOT_READ")
-    if not w.may(host_of(now["url"])):
+    if not w.may_be_on(now["url"]):
         return Finding(False, detail="NEW_SITE")
 
     def count(t: str, where: list[str]) -> int:
-        return sum(" ".join(t.split()) in " ".join(h.split()) for h in where)
+        """Whole words and numbers only: "Seat 1" is not shown by "Seat 12"."""
+        t = " ".join(t.split())
+        whole = re.compile((r"(?<!\w)(?<!\d[.,])" if t[:1].isalnum() else "") + re.escape(t) + (
+            r"(?!\w)(?!,\d)(?!\.(?!0+(?!\d))\d)" if t[-1:].isalnum() else ""))
+        return sum(whole.search(" ".join(h.split())) is not None for h in where)
     here = texts(now)
     if not all(count(t, here) for t in a.shows):
         return Finding(True, [{"shows": False}], detail="NOT_SHOWN")

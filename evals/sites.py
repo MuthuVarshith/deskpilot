@@ -102,7 +102,9 @@ def look(job: Job, chrome: Chrome) -> dict:
             b.close()
 
 
-def attempt(lab: Lab, job: Job, provider: str, model: str, make_provider) -> dict:
+def attempt(lab: Lab, job: Job, provider: str, model: str, make_provider,
+            local: tuple[str, ...] = ()) -> dict:
+    """`local`: sites on this computer that need no https. Only for the test of this program."""
     root = Path(tempfile.mkdtemp(prefix="site-")).resolve()
     log = root / "requests.json"
     (root / "chrome").mkdir()
@@ -116,7 +118,7 @@ def attempt(lab: Lab, job: Job, provider: str, model: str, make_provider) -> dic
             with core.registry.engine.begin() as c:           # only websites are on offer
                 c.exec_driver_sql("DELETE FROM app_capabilities")
                 c.exec_driver_sql("DELETE FROM applications")
-            web.register(core.registry, {"browser": browser})
+            web.register(core.registry, {"browser": browser, "local_sites": list(local)})
             return drive(core, e, job.ask, provider, model, make_provider, partial(says, job))
         begun = time.monotonic()
         out = e.run(inside)

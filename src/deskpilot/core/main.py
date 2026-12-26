@@ -15,7 +15,7 @@ from .broker.pool import WorkerPool, supervisor_channel
 from .contract.models import Risk, Route
 from .ipc import api
 from .ipc.auth import Role, role_key
-from .learning.saved import NotSaved
+from .learning.saved import NotSaved, points_back
 from .mcp_trust.trust import NotAllowed, Trust
 from .schedule import NotPlanned
 from .talk import Talk
@@ -54,6 +54,7 @@ class Program:
         self.lock, self.quit = threading.Lock(), threading.Event()
         self.current: str | None = None
         self.question: dict[str, Any] | None = None        # what the agent waits for
+        self.leaning: set[str] = set()            # tasks after some talk, which may explain them
         self.films: dict[str, str] = {}           # task: where its film is
         self.restarts = self.shells = 0
         self.failed = False
@@ -213,6 +214,7 @@ class Program:
                 "talk.off": self.talk.switch_off, "talk.heard": self.talk.heard,
                 "talk.next": self.talk.next, "talk.go": self.talk.go, "saved.save": self.save, "saved.run": self.run_saved,
                 "saved.forget": self.core.learning.forget, "saved.go_on": self.go_on,
+                "saved.by_itself": self.save_by_itself,
                 "schedule.add": self.plan_task, "schedule.forget": self.forget_planned,
                 "schedule.run_now": self.run_missed,
                 "tools.view": self.view_tools, "tools.allow": self.allow_tool,
@@ -221,17 +223,32 @@ class Program:
 
     def ask_person(self, task_id: str, kind: str, lines: list[str]) -> str:
         """The agent waits here: may the model go on, or is this plan right? A yes to either
-        starts work. It approves no action: those are asked about one by one, as always."""
+        starts work. It approves no action: those are asked about one by one, as always.
+
+        Someone who pressed Run on a saved task chose one without a model, so they are asked. If
+        DeskPilot found the saved steps itself, the person asked only for the task."""
         self.core.handle_stops()
         if self.core.pool.control.stopped or kind not in ("PLAN", "STUCK") \
                 or kind == "STUCK" and "model" not in self.agent_config:
             return "NO"
+        if kind == "STUCK" and task_id in self.core.learning.found:
+            self.hand_over(task_id)
+            return "YES"
         q = self.question
         if q is None or (q["task_id"], q["kind"]) != (task_id, kind):
             mask = self.core.vault(task_id).mask
             q = self.question = {"task_id": task_id, "kind": kind, "answer": "WAIT", "lines": [
                 mask(str(x))[:200] for x in lines[:10]]}
         return q["answer"]
+
+    def hand_over(self, task_id: str) -> None:
+        """The saved steps end here and the model goes on. It gets everything that was done."""
+        learning = self.core.learning
+        learning.found.discard(task_id)
+        learning.handed[task_id] = len(self.core.log.tasks[task_id].operations)
+
+    def save_by_itself(self, on: bool) -> None:
+        self.core.learning.by_itself = on is True
 
     def view_tools(self) -> list[dict[str, Any]]:
         return [self.trust.shown(n) if state != "PROGRAM_NOT_FOUND" else
@@ -250,6 +267,8 @@ class Program:
         q = self.question
         if q and (q["task_id"], q["kind"], q["answer"]) == (task_id, kind, "WAIT"):
             q["answer"] = "YES" if yes is True else "NO"
+            if yes is True and kind == "STUCK":
+                self.hand_over(task_id)
 
     def save(self, task_id: str, name: str) -> dict[str, Any]:
         try:
@@ -258,15 +277,20 @@ class Program:
             return {"refused": str(why)}
 
     def teach(self, lesson: str, task_id: str | None = None) -> dict[str, Any]:
-        t = self.core.log.tasks.get(task_id) if task_id else None
+        s = self.core.learning.of(task_id) if task_id else None
         try:
-            self.core.learning.teach(lesson, t.saved_id if t else None)
+            self.core.learning.teach(lesson, s["saved_id"] if s else None)
         except NotSaved as why:
             return {"refused": str(why)}
         return {}
 
     def finished(self, task_id: str, gave_up: bool = False, says: str = "") -> str:
         outcome = self.core.complete(task_id, gave_up)
+        try:
+            if task_id not in self.leaning:
+                self.core.learning.keep(task_id)
+        except Exception as why:                   # the task is done, whatever happens here
+            print("saving a task:", type(why).__name__, file=sys.stderr, flush=True)
         if task_id in self.core.filming and self.core.log.tasks[task_id].status != "RUNNING":
             self.films[task_id] = ""
             if self.core.filming.pop(task_id):
@@ -307,9 +331,17 @@ class Program:
             return {"refused": "STOPPED"}
         if self.busy():
             return {"refused": "BUSY"}
+        found = False
+        if saved_id is None and steps is None and not (earlier and points_back(request)):  # typed, spoken or planned: done before?
+            saved_id, steps = self.core.learning.look_up(request)
+            found = bool(steps)
         if not self.agent_config and not steps:
             return {"refused": "NO_MODEL"}
         self.current = self.core.create_task(request.strip(), saved_id=saved_id)
+        if found:
+            self.core.learning.found.add(self.current)
+        if earlier:
+            self.leaning.add(self.current)
         hide = self.core.vault(self.current).mask_all            # as in every other proposal
         if earlier is not None:
             self.talk.knows[self.current] = earlier
@@ -327,12 +359,17 @@ class Program:
                                "planned": core.schedule.all(),
                                "question": None, "tool_servers": len(self.servers), "saved": [
             {**{k: s[k] for k in ("saved_id", "name", "request", "inputs")},
+             "by_itself": bool(s["by_itself"]),
              "steps": len(s["steps"]), "needs_model": not s["steps"] or any(
                  x["model"] == "ALWAYS" for x in s["steps"])}
-            for s in core.learning.all()], "lessons": core.learning.lessons()}
+            for s in core.learning.all()], "lessons": core.learning.lessons(),
+            "saves_by_itself": core.learning.by_itself}
         if self.current:
             t = core.log.tasks[self.current]
+            kept = next((s for s in out["saved"] if s["steps"]
+                         and s["saved_id"] == core.learning.kept.get(t.task_id)), None)
             out["task"] = {
+                "repeats": t.task_id in core.learning.found, "kept": kept,
                 "task_id": t.task_id, "status": t.status, "saved_id": t.saved_id,
                 "film": self.films.get(t.task_id),
                 "your_turn": None if t.status == "RUNNING" else core.your_turn(t.task_id),

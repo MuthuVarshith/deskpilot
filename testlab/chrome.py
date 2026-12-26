@@ -22,14 +22,17 @@ def program() -> str | None:
 
 class Chrome:
     def __init__(self, folder: Path, page: str = "about:blank", hosts: tuple[str, ...] = (),
-                 log: Path | None = None):
-        """No real site can be reached, except `hosts`. `log`: Chrome's own list of requests."""
+                 log: Path | None = None, shown: bool = False):
+        """No real site can be reached, except `hosts`. `log`: Chrome's own list of requests.
+        `shown`: with a window on the screen, for a film."""
         self.user_data = str(folder)
         reachable = "".join(f" , EXCLUDE {h}" for h in ("127.0.0.1", *hosts))
         ready = Path(folder) / "DevToolsActivePort"
         self.proc = subprocess.Popen(
-            [program(), "--headless=new", "--remote-debugging-port=0", "--no-first-run",
-             f"--user-data-dir={folder}", "--window-size=1200,900",
+            [program(), *(["--window-size=1000,680", "--window-position=10,10"] if shown else
+                          ["--headless=new", "--window-size=1200,900"]),
+             "--remote-debugging-port=0", "--no-first-run", "--no-default-browser-check",
+             f"--user-data-dir={folder}",
              # No real site, ever. With a proxy the proxy would look the names up, so none is used.
              # The second name leads to the same test server, so its frames are of another site.
              f"--host-resolver-rules=MAP {OTHER} 127.0.0.1 , MAP * ~NOTFOUND{reachable}",

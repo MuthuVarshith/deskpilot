@@ -172,7 +172,7 @@ CREATE TABLE mcp_tool_snapshots (
   PRIMARY KEY (server_id, tool_name, schema_hash)
 ) STRICT;
 
--- A task the person chose to save. The newest version counts. No approval is kept here.
+-- A finished task that can be repeated. The newest version counts. No approval is kept here.
 CREATE TABLE saved_tasks (
   saved_id   TEXT NOT NULL,
   version    INTEGER NOT NULL CHECK (version >= 1),
@@ -182,6 +182,8 @@ CREATE TABLE saved_tasks (
   steps      TEXT NOT NULL CHECK (json_valid(steps)),
   task_id    TEXT,
   created_at TEXT NOT NULL,
+  by_itself  INTEGER NOT NULL DEFAULT 0 CHECK (by_itself IN (0,1)),
+  used_at    TEXT,
   PRIMARY KEY (saved_id, version)
 ) STRICT;
 
@@ -192,9 +194,17 @@ CREATE TABLE lessons (
   lesson     TEXT NOT NULL,
   created_at TEXT NOT NULL
 ) STRICT;
+
+-- What the person switched on or off in the panel.
+CREATE TABLE settings (
+  name  TEXT PRIMARY KEY,
+  value TEXT NOT NULL CHECK (json_valid(value))
+) STRICT;
 ```
 
 The unique index and `approval_uses` make two safety rules hold in the database, even if the Python code has a mistake. The hash covers every event field except `position` and `hash`.
+
+`by_itself` is 1 for a saved task that DeskPilot kept without being asked, and `used_at` is when it was last repeated. Only such a one makes room when the list is full (SYSTEM_ARCHITECTURE.md, section 6). `settings` holds one row so far, `save_by_itself`. No row means that it is on. Migration 0003 adds these to an existing database, where every saved task was chosen by the user.
 
 The core writes the outbound audit row when the gateway asks, so there is still one writer. The gateway does not send until the core confirms it.
 

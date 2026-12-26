@@ -476,3 +476,33 @@ def test_a_pin_on_the_screen_is_nowhere_in_what_the_agent_gets(env):
         return str([a, b, c]), b.state, c.state
     seen, typed_, looked = on(env, body, fake)
     assert "471" not in seen and [typed_, looked] == ["VERIFIED", "VERIFIED"]
+
+
+@pytest.mark.parametrize("word", ["calcolator", "Calculator", "calc ulator", "క్యాలిక్యులేటర్", ""])
+def test_a_wrong_app_name_opens_nothing_and_names_the_right_ones(env, word):
+    """Such words come from the speech model. The model may correct one. Code never does."""
+    def body(do, core):
+        a = do("open", app=word)
+        return a.state, a.observation, do.finish()
+    state, seen, outcome = on(env, body, FakeDesktop())
+    assert state in ("CANCELLED", "DENIED") and outcome in ("FAILED", "BLOCKED")
+    assert seen == {"no_such_app": True, "apps_you_may_open": ["notepad", "calculator",
+                                                              "explorer"]}
+
+
+def test_after_a_wrong_name_the_right_one_can_be_opened(env):
+    def body(do, core):
+        a = do("open", app="calcolator")
+        b = do("open", app="calculator")
+        do("press", app="calculator", keys=["1", "Enter"])
+        do("check", app="calculator", shows=["1"])
+        return [a.state, b.state, "apps_you_may_open" in b.observation, do.finish()]
+    assert on(env, body, FakeDesktop()) == ["CANCELLED", "VERIFIED", False, "COMPLETE"]
+
+
+def test_other_mistakes_do_not_speak_of_names(env):
+    def body(do, core):
+        return [do("open", app="calculator", colour="red").observation,
+                do("look", app="notepad").observation]
+    assert on(env, body, FakeDesktop()) == [
+        None, {"app": "notepad", "window": "It is closed, or it cannot be read."}]

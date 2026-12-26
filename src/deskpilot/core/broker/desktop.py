@@ -364,7 +364,9 @@ def typed_back(a: TypeText, ctx: Context, oid, reader: Reader, body) -> Finding:
     have, old, want = plain(found[0]["value"]), plain(e["value"]), typed(a, e["value"])
     right = have == (want if a.replace else old + want) or (
         not a.replace and not a.new_line and have == old.rstrip("\n") + want)
-    return Finding(True, [{"text": a.text if right else have}], authoritative=False,
+    # The same line can stand there from before. That is no proof that it was added now.
+    return Finding(True, [{"text": a.text if right else have if have != a.text else None}],
+                   authoritative=False,
                    detail="" if right else "NOTHING_CHANGED" if have == old else "OTHER_TEXT")
 
 

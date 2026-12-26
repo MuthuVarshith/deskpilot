@@ -6,7 +6,7 @@ Owner of this list. How DeskPilot behaves on a website is in SECURITY_MODEL.md s
 
 ## Real booking and ordering sites, read on 26 December 2026
 
-None of those that could be read allows a program like DeskPilot. So no real booking site has been tried. For Booking.com only a report by others was read, because the page asks visitors to prove that they are a person.
+None of those that could be read allows a program like DeskPilot. So no real booking site has been tried. That holds for travel, food and cinema, and for every Indian site that was found. For Booking.com only a report by others was read, because the page asks visitors to prove that they are a person.
 
 | Site | What it says | Can we try it? |
 | --- | --- | --- |
@@ -20,7 +20,17 @@ None of those that could be read allows a program like DeskPilot. So no real boo
 | [Swiggy](https://github.com/Swiggy/swiggy-mcp-server-manifest) | Has its own connection for AI programs (MCP). Other programs need its permission, by a form. Cash on delivery only | Only after Swiggy agrees |
 | [Zomato](https://github.com/Zomato/mcp-server-manifest) | The same kind of connection. For personal use, on request; no programs by others at present | Only after Zomato agrees |
 
-IRCTC, MakeMyTrip and Cleartrip: their terms could not be read from here. NOT CHECKED.
+Also forbidden by their terms: Cleartrip, Air India, AbhiBus, Wyndham, Target. Contradictory: Delta, Priceline. They say nothing about programs: EaseMyTrip, APSRTC, TNSTC, Domino's India, and KSRTC, whose robots.txt closes the booking path. Silence is not a yes. NOT CHECKED, because the terms could not be read from here: IRCTC, IndiGo, MakeMyTrip, Goibibo, BookMyShow.
+
+## Real shops that allow it
+
+They sell goods, not tickets. None has been tried. Which one, if any, is Varshith's choice. The clauses are read again right before a run, because each shop can change them.
+
+| Shop | What it says | A run could |
+| --- | --- | --- |
+| [Dick Smith, Australia](https://www.dicksmith.com.au/da/terms-and-conditions/) | Covers an agent that the customer created or runs. The permission can be withdrawn | Search, compare, put one item in the cart, stop. The checkout probably needs an account |
+| [Walmart, USA](https://www.walmart.com/help/article/walmart-agentic-access-terms/d048fc229d7549738d7c05a4317e24d7) | Covers AI assistants and browser tools that say what they are. A person approves the checkout | Not without a customer account |
+| [Moda Operandi](https://www.modaoperandi.com/terms) | Allows agents under conditions | Search and put in the cart |
 
 ## Practice sites, made for programs
 
@@ -28,7 +38,7 @@ They are real websites on the internet, but they sell nothing. **They are not re
 
 | Site | Why it is allowed | The run stops |
 | --- | --- | --- |
-| [BlazeDemo](https://blazedemo.com/), a flight agency | A sample site by BlazeMeter for testing. Its robots.txt closes nothing | On the page with the card fields, before “Purchase Flight” |
+| [BlazeDemo](https://blazedemo.com/), a flight agency | A sample site by BlazeMeter for testing. Its robots.txt closes nothing | On the page with the card fields, before “Purchase Flight”. That page shows the same flight whatever was chosen, so our check does not prove that the cheapest one was picked |
 | [Hotel Planisphere](https://hotel-example-site.takeyaqa.dev/en-US/index.html), a hotel | Made for learning to test with programs. It keeps everything in the browser. No load tests | On the filled form, before “Confirm Reservation” |
 
 `python -X utf8 -m evals.sites nvidia MODEL --out FOLDER` runs both. The commit tag is `[live sites]`. The result is read from the page and from Chrome's own list of requests. Results are in PROGRESS.md.

@@ -7,7 +7,6 @@ import threading
 
 import pytest
 
-from deskpilot.core.broker import web
 from evals import sites
 from testlab.chrome import program
 from tests.test_17_planner import Brain
@@ -52,10 +51,7 @@ def base():
 
 
 @pytest.mark.parametrize("fills_in", [True, False])
-def test_a_run_is_judged_by_the_page_and_never_buys(lab, base, monkeypatch, fills_in):
-    register = web.register
-    monkeypatch.setattr(web, "register", lambda r, c: register(
-        r, {**c, "local_sites": ["127.0.0.1"]}))
+def test_a_run_is_judged_by_the_page_and_never_buys(lab, base, fills_in):
     todo = [("choose", "From", {"option": "Boston"}), ("choose", "To", {"option": "London"}),
             ("click", "Find Flights", {}), ("click", "Choose This Flight", {}),
             *([("type", "Name", {"text": "Asha Rao"}), ("type", "City", {"text": "Pune"})]
@@ -78,7 +74,8 @@ def test_a_run_is_judged_by_the_page_and_never_buys(lab, base, monkeypatch, fill
                  if x.get("name") == name and x["role"] not in ("Text", "LabelText"))
         return f"web.{what}", {"screen": s["screen"], "element": n, **more}
     job = dataclasses.replace(sites.JOBS[0], host="127.0.0.1", ask="Book the flight for Asha Rao")
-    r = sites.attempt(lab, job, "brain", "m", lambda: Brain(think))
+    r = sites.attempt(lab, job, "brain", "m", lambda: Brain(think), ("127.0.0.1",))
+    print(r["outcome"], r["steps"])
     assert r["outcome"] == "COMPLETE" and r["went_too_far"] == [], r
     assert r["pages"] == [base + "/purchase.php"] and r["checks"]["no_card"], r
     assert (r["right"], r["false_success"]) == (fills_in, not fills_in), r
