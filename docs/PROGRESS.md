@@ -48,7 +48,7 @@ Five tries in four runs, three of them right in every part that DeskPilot is res
 
 **All tests on Windows.** With websites and set-time tasks joined in (4f6e5fa), all 884 tests that ran passed on GitHub's Windows Server 2025; 8 were skipped. The earlier tries had failures: most were time limits on a busy machine, one was a chance match of four digits in a random number.
 
-**Found after a check on Windows had failed and fixed:** the button had closed once while it was starting. The core only noticed a button that had already connected, so DeskPilot would have gone on without any button. Now one that ends or hangs before it connected is opened again (`test_a_panel_that_never_connected_is_started_again`; it fails without the correction). A slow start also gets 20 seconds instead of 5 to prove itself. Why the button closed that one time is NOT KNOWN. On four fresh Windows machines afterwards it did not close at its start in any of about 60 starts.
+**Found after a check on Windows had failed and fixed:** the button had closed once while it was starting. The core only noticed a button that had already connected, so DeskPilot would have gone on without any button. Now one that ends or hangs before it connected is opened again (`test_a_panel_that_never_connected_is_started_again`; it fails without the correction). A slow start also gets 20 seconds instead of 5 to prove itself. Why the button closed that one time is NOT KNOWN. On four fresh Windows machines afterwards it did not close at its start in two rounds of the panel tests (59 tests on each machine; all passed in the second round, and in the first one failed because the test tool missed a window that was there).
 
 ## First look at real models
 
