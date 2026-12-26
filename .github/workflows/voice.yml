@@ -1,42 +1,66 @@
 name: Voice check
-# "[voice check]": free speech programs on public recordings. No key, and nobody's own voice.
+# "[voice check]": free speech programs on public recordings. "[voice proof]": the chosen one through
+# DeskPilot's own setup and voice process on Linux; "[voice proof windows]": the same on Windows.
+# No key, and nobody's own voice.
 on:
   push:
     branches: [main, part/voice]
 permissions:
   contents: read
+env:
+  PYTHONPATH: src:.
 jobs:
   voice:
     if: contains(github.event.head_commit.message, '[voice check]')
     runs-on: ubuntu-latest
     timeout-minutes: 40
-    strategy:
-      fail-fast: false
-      matrix:
-        run:
-          - pip install onnx && python -m evals.voice_try /tmp/v/sravaani-1.5 /tmp/said
-          - rm -r /tmp/v/srav* /tmp/v/*300M* && cd /tmp/v && curl -fsSL https://github.com/k2-fsa/sherpa-onnx/releases/download/asr-models/sherpa-onnx-omnilingual-asr-1600-languages-1B-ctc-v2-int8-2026-02-05.tar.bz2 | tar xj && cd - && python -m evals.voice /tmp/v --count 40 --made /tmp/said
     steps:
       - uses: actions/checkout@v5
       - uses: actions/setup-python@v6
         with:
           python-version: "3.13"
-      - run: pip install sherpa-onnx numpy
-      - name: Get the speech programs
-        env:
-          GH_TOKEN: ${{ github.token }}
-        run: |
-          mkdir -p /tmp/v && cd /tmp/v
-          k=https://github.com/k2-fsa/sherpa-onnx/releases/download/asr-models
-          gh api --paginate repos/k2-fsa/sherpa-onnx/releases/tags/asr-models --jq '.assets[].name' | grep -iE "omnilingual|indic|telugu|hindi|kannada|vaani" | sed 's/^/HAS /' || true
-          n=sherpa-onnx-omnilingual-asr-1600-languages-300M-ctc-v2-int8-2026-02-05
-          curl -fsSL "$k/$n.tar.bz2" | tar xj || echo "NOT FOUND $n"
-          r=SumanthBolle/SraVaani-1.5-sherpa-onnx-int8; mkdir sravaani-1.5; h=https://huggingface.co
-          v=$(curl -fsSL "$h/api/models/$r" | python -c "import json,sys; d=json.load(sys.stdin); print(d['sha']); print(d.get('gated'), d.get('cardData'), file=sys.stderr)")
-          echo "REVISION $r $v"
-          for f in encoder.int8.onnx decoder.int8.onnx joiner.int8.onnx tokens.txt README.md; do
-            curl -fsSL -o sravaani-1.5/$f "$h/$r/resolve/$v/$f" || echo "NOT FOUND $f"; done
-          ls -l sravaani-1.5; sha256sum sravaani-1.5/*; cat sravaani-1.5/README.md; head -c 300 sravaani-1.5/tokens.txt
+      - run: pip install sherpa-onnx numpy && python -m deskpilot.setup_voice
+      - run: |
+          h=https://huggingface.co; r=blackorbs/sravaani-1.5-sherpa-onnx
+          v=$(curl -fsSL "$h/api/models/$r" | python -c "import json,sys; d=json.load(sys.stdin); print(d['sha'])"); echo "REVISION $r $v"
+          curl -fsSL "$h/$r/resolve/$v/tokens.txt" | sha256sum
+          curl -fsSL "$h/$r/raw/$v/encoder.int8.onnx"; curl -fsSL "$h/$r/raw/$v/joiner.int8.onnx"; curl -fsSL "$h/$r/raw/$v/decoder.int8.onnx"
       - name: Made sentences
-        run: pip install -q piper-tts && python -m evals.say /tmp/said || echo "NOT TESTED made sentences"
-      - run: ${{ matrix.run }}
+        run: pip install -q piper-tts && python -m evals.say /tmp/said
+      - run: python -m evals.voice_try ~/.local/share/deskpilot/speech /tmp/said
+  proof:
+    if: contains(github.event.head_commit.message, '[voice proof')
+    runs-on: ${{ contains(github.event.head_commit.message, '[voice proof windows]') && 'windows-latest' || 'ubuntu-latest' }}
+    timeout-minutes: 20
+    env:
+      PYTHONPATH: ${{ contains(github.event.head_commit.message, '[voice proof windows]') && 'src;.' || 'src:.' }}
+      PYTHONUTF8: "1"
+    steps:
+      - uses: actions/checkout@v5
+      - uses: actions/setup-python@v6
+        with:
+          python-version: "3.13"
+      - run: pip install --require-hashes -r requirements.lock
+      - if: runner.os == 'Windows'
+        run: python tools/get_sqlite.py
+      - name: SQLite 3.55.0, because DeskPilot refuses the older one on this machine
+        if: runner.os == 'Linux'
+        run: |
+          curl -fsSL -o /tmp/s.zip https://www.sqlite.org/2026/sqlite-amalgamation-3550000.zip
+          cd /tmp && unzip -q s.zip && cd sqlite-amalgamation-3550000
+          gcc -O2 -fPIC -shared -DSQLITE_THREADSAFE=1 -DSQLITE_ENABLE_FTS5 -DSQLITE_ENABLE_COLUMN_METADATA \
+            -Wl,-soname,libsqlite3.so.0 -o libsqlite3.so.0 sqlite3.c -lpthread -ldl -lm
+          sudo cp libsqlite3.so.0 /usr/local/lib/ && sudo ldconfig
+      - name: Get the speech model as a user would, and once more
+        run: |
+          python -m deskpilot.setup_voice
+          python -m deskpilot.setup_voice
+      - name: Made sentences
+        shell: bash
+        run: python -m venv speaker && . speaker/*/activate && pip install -q piper-tts && python -m evals.say said
+      - name: Tests of this part
+        run: python -m pytest -q -rs tests/test_23_voice.py tests/test_26_setup_voice.py
+      - name: Four languages through DeskPilot's own voice process
+        env:
+          DESKPILOT_VOICE_TEST: said
+        run: python -m pytest -s -q tests/test_27_real_voice.py
