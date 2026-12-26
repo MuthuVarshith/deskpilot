@@ -24,6 +24,7 @@ class Context:
     folders: list[str]
     idempotency_key: str = ""
     route: Route = Route.API
+    screens: Any = None              # desktop only: what this task's windows look like
 
 
 @dataclass(frozen=True)
@@ -50,6 +51,8 @@ class Tool:
     paths: Callable[[Any], list[str]] = lambda a: []
     max_grade: str = "A"
     expects: tuple[str, ...] = ()            # what a planner may name in expected_effect
+    cautions: Callable[[Any, Context], tuple[str, ...]] = lambda *a: ()   # why to ask a person
+    show: Callable[[Any, Context], dict[str, Any]] | None = None          # what they are shown
     collection: str | None = None            # what the browser pages are registered under
 
     def worker_for(self, route: Route | str | None) -> str:

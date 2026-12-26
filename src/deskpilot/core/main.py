@@ -8,6 +8,7 @@ import threading
 from pathlib import Path
 from typing import Any
 
+from .broker import desktop
 from .broker.engine import Config, Core
 from .broker.pool import WorkerPool, supervisor_channel
 from .contract.models import Route
@@ -28,6 +29,8 @@ class Program:
         for app_id, a in config.get("apps", {}).items():
             self.core.registry.register(app_id, a["identity"], a["version"], {
                 Route(r): v for r, v in a["routes"].items()})
+        if sys.platform == "win32" or "desktop_apps" in config:
+            desktop.register(self.core.registry, config.get("desktop_apps"))
         self.agent_config = agent or {k: config[k] for k in ("provider", "model") if k in config}
         self.gateway_config = gateway or {"allowed": config.get("allowed_providers", []),
                                           "local_only": config.get("local_only", False)}

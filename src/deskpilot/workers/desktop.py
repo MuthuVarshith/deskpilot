@@ -1,0 +1,419 @@
+"""Mouse and keyboard driver for Windows. It reads windows through Microsoft UI Automation.
+
+It touches only the window it is given, which DeskPilot opened itself. Before a click it checks
+what is really under the pointer. It stops when the user moves the mouse or another window comes
+to the front. It has no way to run a command.
+"""
+
+import ctypes
+import ctypes.wintypes as wt
+import os
+import time
+from collections.abc import Callable
+from pathlib import Path
+from typing import Any
+
+import comtypes
+import comtypes.client
+import win32con
+import win32gui
+import win32process
+
+comtypes.client.GetModule("UIAutomationCore.dll")
+from comtypes.gen import UIAutomationClient as U  # noqa: E402
+
+user32, kernel32 = ctypes.WinDLL("user32", use_last_error=True), ctypes.WinDLL("kernel32")
+MAX_ELEMENTS, MAX_VALUE, MAX_NAME = 250, 4000, 300
+MARK = 0x44504C54                                 # tells our own input from the user's
+ROLES = {v: k[4:-13] for k, v in vars(U).items() if k.endswith("ControlTypeId")}
+SKIP = {"ScrollBar", "Thumb", "Image", "Separator", "TitleBar"}
+QUIET = {"Pane", "Group", "Custom", "Window", "MenuBar", "Tab", "List", "ToolBar", "AppBar",
+         "StatusBar", "Header"}                   # worth showing only with a value
+WINDOW_BUTTONS = {"Minimize", "Maximize", "Restore", "UpButton", "DownButton", "UpPageButton",
+                  "DownPageButton", "System"}
+KEYS = {"Enter": 0x0D, "Tab": 0x09, "Esc": 0x1B, "Space": 0x20, "Backspace": 0x08, "Delete": 0x2E,
+        "Up": 0x26, "Down": 0x28, "Left": 0x25, "Right": 0x27, "Home": 0x24, "End": 0x23,
+        "PageUp": 0x21, "PageDown": 0x22, "F2": 0x71, "F5": 0x74,
+        **{c: ord(c) for c in "ASZNF"}}
+EXTENDED = {0x2E, 0x26, 0x28, 0x25, 0x27, 0x24, 0x23, 0x21, 0x22}
+PROPS = ("RuntimeId", "ControlType", "Name", "AutomationId", "BoundingRectangle", "IsEnabled",
+         "IsOffscreen", "IsPassword", "HasKeyboardFocus", "ValueValue", "ToggleToggleState",
+         "SelectionItemIsSelected", "ExpandCollapseExpandCollapseState")
+
+
+def done(outcome: str, code: str, **kw: Any) -> dict[str, Any]:
+    return {"outcome": outcome, "detail_code": code, **kw}
+
+
+class NotSent(Exception):
+    """Nothing has reached the application yet."""
+
+
+class Interrupted(Exception):
+    """Something may have reached the application."""
+
+
+class MOUSEINPUT(ctypes.Structure):
+    _fields_ = [("dx", wt.LONG), ("dy", wt.LONG), ("data", wt.DWORD), ("flags", wt.DWORD),
+                ("time", wt.DWORD), ("extra", ctypes.c_size_t)]
+
+
+class KEYBDINPUT(ctypes.Structure):
+    _fields_ = [("vk", wt.WORD), ("scan", wt.WORD), ("flags", wt.DWORD), ("time", wt.DWORD),
+                ("extra", ctypes.c_size_t)]
+
+
+class INPUT(ctypes.Structure):
+    class _U(ctypes.Union):
+        _fields_ = [("mi", MOUSEINPUT), ("ki", KEYBDINPUT)]
+    _anonymous_ = ("u",)
+    _fields_ = [("type", wt.DWORD), ("u", _U)]
+
+
+def send(*inputs: INPUT) -> None:
+    a = (INPUT * len(inputs))(*inputs)
+    if user32.SendInput(len(inputs), a, ctypes.sizeof(INPUT)) != len(inputs):
+        raise Interrupted("INPUT_REFUSED")
+
+
+def mouse(flags: int) -> INPUT:
+    return INPUT(type=0, mi=MOUSEINPUT(0, 0, 0, flags, 0, MARK))
+
+
+def key(vk: int, up: bool = False) -> INPUT:
+    return INPUT(type=1, ki=KEYBDINPUT(vk, 0, (2 if up else 0) | (1 if vk in EXTENDED else 0), 0,
+                                       MARK))
+
+
+def letter(unit: int, up: bool = False) -> INPUT:
+    return INPUT(type=1, ki=KEYBDINPUT(0, unit, 4 | (2 if up else 0), 0, MARK))
+
+
+def pointer() -> tuple[int, int]:
+    p = wt.POINT()
+    user32.GetCursorPos(ctypes.byref(p))
+    return p.x, p.y
+
+
+def program_of(pid: int) -> str:
+    h = kernel32.OpenProcess(0x1000, False, pid)
+    if not h:
+        return ""
+    try:
+        size, name = wt.DWORD(1024), ctypes.create_unicode_buffer(1024)
+        ok = kernel32.QueryFullProcessImageNameW(h, 0, name, ctypes.byref(size))
+        return name.value if ok else ""
+    finally:
+        kernel32.CloseHandle(h)
+
+
+class Desktop:
+    def __init__(self) -> None:
+        user32.SetProcessDpiAwarenessContext(ctypes.c_void_p(-4))       # real pixels
+        self.uia = comtypes.client.CreateObject(U.CUIAutomation8, interface=U.IUIAutomation2)
+        self.uia.AutoSetFocus = False
+        self.uia.ConnectionTimeout = self.uia.TransactionTimeout = 5000
+        self.cache = self.uia.CreateCacheRequest()
+        self.ids = {p: getattr(U, f"UIA_{p}PropertyId") for p in PROPS}
+        for i in self.ids.values():
+            self.cache.AddProperty(i)
+
+    # -- windows -------------------------------------------------------------------
+
+    @staticmethod
+    def owns(req: dict[str, Any]) -> bool:
+        h = req["hwnd"]
+        return bool(win32gui.IsWindow(h)) \
+            and win32process.GetWindowThreadProcessId(h)[1] == req["pid"]
+
+    def group(self, req: dict[str, Any]) -> list[int]:
+        """The window, its dialogs and its open menus, front first. A window that a dialog blocks
+        is left out."""
+        main, found = req["hwnd"], []
+        thread = win32process.GetWindowThreadProcessId(main)[0]
+
+        def each(h, _):
+            if not win32gui.IsWindowVisible(h) or not win32gui.IsWindowEnabled(h):
+                return
+            menu = win32gui.GetClassName(h) == "#32768" \
+                and win32process.GetWindowThreadProcessId(h)[0] == thread
+            if menu or h == main or user32.GetAncestor(h, 3) == main:     # GA_ROOTOWNER
+                found.append(h)
+        win32gui.EnumWindows(each, None)
+        return found
+
+    def exists(self, req: dict[str, Any]) -> dict[str, Any]:
+        return done("RESPONDED", "OK", body={"exists": self.owns(req)})
+
+    # -- reading ------------------------------------------------------------------------
+
+    def _elements(self, hwnd: int):
+        root = self.uia.ElementFromHandle(hwnd)
+        return root.FindAllBuildCache(U.TreeScope_Subtree, self.uia.ControlViewCondition,
+                                      self.cache)
+
+    def _read(self, req: dict[str, Any]) -> dict[str, Any]:
+        windows, out = self.group(req), []
+        for h in windows:
+            all_ = self._elements(h)
+            for i in range(all_.Length):
+                el = all_.GetElement(i)
+                p = {k: el.GetCachedPropertyValue(v) for k, v in self.ids.items()}
+                e = self._describe(el, p)
+                if e and len(out) < MAX_ELEMENTS:
+                    out.append({"n": len(out) + 1, **e})
+        return {"title": " / ".join(win32gui.GetWindowText(h) or "Menu" for h in windows),
+                "program": Path(program_of(req["pid"])).name.lower(), "elements": out}
+
+    @staticmethod
+    def _describe(el, p: dict[str, Any]) -> dict[str, Any] | None:
+        role, name = ROLES.get(p["ControlType"], "Custom"), (p["Name"] or "")[:MAX_NAME]
+        auto = p["AutomationId"] or ""
+        if role in SKIP or p["IsOffscreen"] or name in WINDOW_BUTTONS or auto in WINDOW_BUTTONS:
+            return None
+        state = []
+        if not p["IsEnabled"]:
+            state.append("disabled")
+        if p["IsPassword"]:
+            state.append("password")
+        if p["HasKeyboardFocus"]:
+            state.append("focused")
+        if p["ToggleToggleState"] == 1:
+            state.append("on")
+        if p["SelectionItemIsSelected"] is True:
+            state.append("selected")
+        if p["ExpandCollapseExpandCollapseState"] == 1:
+            state.append("expanded")
+        value = "" if p["IsPassword"] else p["ValueValue"] or ""
+        if not value and role in ("Document", "Edit") and not p["IsPassword"]:
+            value = Desktop._text(el)
+        if value == name:
+            value = ""
+        if role in QUIET and not value or not (name or value or role in ("Button", "Edit",
+                                                                         "Document")):
+            return None
+        r = p["BoundingRectangle"]                # left, top, width, height
+        if r[2] < 1 or r[3] < 1:
+            return None
+        return {"id": list(p["RuntimeId"]), "role": role, "name": name, "auto": auto,
+                "value": str(value)[:MAX_VALUE], "state": state, "rect": [int(x) for x in r]}
+
+    @staticmethod
+    def _text(el) -> str:
+        try:
+            pattern = el.GetCurrentPattern(U.UIA_TextPatternId)
+            return pattern.QueryInterface(U.IUIAutomationTextPattern).DocumentRange.GetText(
+                MAX_VALUE) if pattern else ""
+        except (comtypes.COMError, ValueError):
+            return ""
+
+    def screen(self, req: dict[str, Any]) -> dict[str, Any]:
+        """Read until two readings in a row agree, so a window that is still drawing is not used."""
+        end, last = time.monotonic() + 4, None
+        while True:
+            if not self.owns(req):
+                return done("UNKNOWN", "WINDOW_IS_GONE")
+            try:
+                now = self._read(req)
+            except comtypes.COMError:             # an element vanished while it was read
+                now = None
+            if now is not None and now == last:
+                return done("RESPONDED", "OK", body=now)
+            if time.monotonic() > end:
+                return done("RESPONDED", "MOVING", body=now) if now else \
+                    done("UNKNOWN", "SCREEN_NOT_READ")
+            last = now
+            time.sleep(0.12)
+
+    # -- opening ---------------------------------------------------------------------------
+
+    def open(self, req: dict[str, Any], may_send: Callable[[], bool]) -> dict[str, Any]:
+        """Windows Explorer starts the program, so it is the user's and outlives this worker."""
+        import pythoncom
+        import win32com.client
+
+        def ours() -> dict[int, int]:
+            found = {}
+
+            def each(h, _):
+                if not win32gui.IsWindowVisible(h) or not win32gui.GetWindowText(h):
+                    return
+                if req["class"] and win32gui.GetClassName(h) != req["class"]:
+                    return
+                pid = win32process.GetWindowThreadProcessId(h)[1]
+                exe = Path(program_of(pid))
+                if exe.name.lower() in req["programs"] and str(exe).lower().startswith(
+                        os.environ["SYSTEMROOT"].lower().rstrip("\\") + "\\"):
+                    found[h] = pid
+            win32gui.EnumWindows(each, None)
+            return found
+        path = req["path"]
+        if path and not Path(path).exists():
+            return done("NOT_SENT", "PATH_NOT_FOUND")
+        before = ours()
+        try:
+            windows = win32com.client.Dispatch("{9BA05972-F6A8-11CF-A442-00A0C90A8F39}")
+            empty = win32com.client.VARIANT(pythoncom.VT_EMPTY, None)
+            shell = windows.FindWindowSW(0, empty, 8, 0, 1).Document.Application
+        except (pythoncom.com_error, AttributeError):
+            return done("NOT_SENT", "NO_DESKTOP")
+        if not may_send():
+            return done("NOT_SENT", "STOPPED")
+        try:
+            shell.ShellExecute(req["start"], f'"{path}"' if path else "", "", "open", 1)
+        except pythoncom.com_error:
+            return done("UNKNOWN", "START_FAILED")
+        end = time.monotonic() + 15
+        while time.monotonic() < end:
+            if new := [(h, p) for h, p in ours().items() if h not in before]:
+                self.raise_(new[0][0])
+                return done("RESPONDED", "OK", body={"hwnd": new[0][0], "pid": new[0][1]})
+            time.sleep(0.1)
+        return done("UNKNOWN", "NO_NEW_WINDOW")
+
+    # -- acting --------------------------------------------------------------------------------
+
+    @staticmethod
+    def raise_(hwnd: int) -> None:
+        """In front of other windows, without taking the keyboard."""
+        if win32gui.IsIconic(hwnd):
+            win32gui.ShowWindow(hwnd, win32con.SW_SHOWNOACTIVATE)
+        flags = win32con.SWP_NOMOVE | win32con.SWP_NOSIZE | win32con.SWP_NOACTIVATE
+        for where in (win32con.HWND_TOPMOST, win32con.HWND_NOTOPMOST):
+            win32gui.SetWindowPos(hwnd, where, 0, 0, 0, 0, flags)
+
+    def _find(self, req: dict[str, Any]):
+        for h in self.group(req):
+            all_ = self._elements(h)
+            for i in range(all_.Length):
+                el = all_.GetElement(i)
+                if list(el.GetCachedPropertyValue(self.ids["RuntimeId"])) == req["id"]:
+                    if ROLES.get(el.CachedControlType) != req["role"] \
+                            or (el.CachedName or "")[:MAX_NAME] != req["name"]:
+                        raise NotSent("ELEMENT_CHANGED")
+                    return el, h
+        raise NotSent("ELEMENT_IS_GONE")
+
+    def _is(self, el, wanted: list[int]) -> bool:
+        """Is this the wanted element, or a part of it?"""
+        walk = self.uia.ControlViewWalker
+        for _ in range(15):
+            if not el:
+                return False
+            if list(el.GetRuntimeId()) == wanted:
+                return True
+            el = walk.GetParentElement(el)
+        return False
+
+    def _point(self, el) -> tuple[int, int]:
+        r = el.CurrentBoundingRectangle
+        x = (r.left + r.right) // 2
+        if ROLES.get(el.CurrentControlType) in ("ListItem", "TreeItem", "DataItem"):
+            x = min(x, r.left + 40)               # the name, not the empty end of the row
+        return x, (r.top + r.bottom) // 2
+
+    def _move(self, x: int, y: int, may_send: Callable[[], bool]) -> None:
+        """The pointer travels where the user can follow it. The user's own hand always wins."""
+        x0, y0 = pointer()
+        steps = max(8, min(45, int(((x - x0) ** 2 + (y - y0) ** 2) ** 0.5 / 18)))
+        last = (x0, y0)
+        for i in range(1, steps + 1):
+            if not may_send():
+                raise NotSent("STOPPED")
+            here = pointer()
+            if abs(here[0] - last[0]) > 3 or abs(here[1] - last[1]) > 3:
+                raise NotSent("USER_MOVED_THE_MOUSE")
+            t = i / steps
+            t = t * t * (3 - 2 * t)
+            user32.SetCursorPos(round(x0 + (x - x0) * t), round(y0 + (y - y0) * t))
+            last = pointer()
+            time.sleep(0.012)
+
+    def _click(self, req: dict[str, Any], may_send, double: bool = False) -> None:
+        el, window = self._find(req)
+        self.raise_(window)
+        x, y = self._point(el)
+        self._move(x, y, may_send)
+        time.sleep(0.08)
+        under = self.uia.ElementFromPoint(wt.POINT(x, y))
+        if not self._is(under, req["id"]):
+            raise NotSent("SOMETHING_COVERS_IT")
+        if pointer() != (x, y):
+            raise NotSent("USER_MOVED_THE_MOUSE")
+        if not may_send():
+            raise NotSent("STOPPED")
+        for _ in range(2 if double else 1):
+            send(mouse(win32con.MOUSEEVENTF_LEFTDOWN), mouse(win32con.MOUSEEVENTF_LEFTUP))
+            time.sleep(0.05)
+
+    def _in_front(self, req: dict[str, Any]) -> bool:
+        return win32gui.GetForegroundWindow() in self.group(req)
+
+    def _press(self, req: dict[str, Any], keys: list[str], may_send) -> None:
+        for i, k in enumerate(keys):
+            if not may_send() or not self._in_front(req):
+                raise (Interrupted if i else NotSent)(
+                    "STOPPED" if not may_send() else "ANOTHER_WINDOW_IS_IN_FRONT")
+            *mods, name = k.split("+") if len(k) > 1 else [k]
+            held = [{"Ctrl": 0x11, "Shift": 0x10}[m] for m in mods]
+            if name in KEYS and (mods or len(name) > 1):
+                strokes = [key(KEYS[name]), key(KEYS[name], True)]
+            else:
+                strokes = [letter(ord(name)), letter(ord(name), True)]
+            send(*(key(h) for h in held), *strokes, *(key(h, True) for h in reversed(held)))
+            time.sleep(0.06)
+
+    def _act(self, what: Callable[[], None]) -> dict[str, Any]:
+        try:
+            what()
+            return done("RESPONDED", "OK", body={"sent": True})
+        except NotSent as exc:
+            return done("NOT_SENT", str(exc))
+        except Interrupted as exc:
+            return done("UNKNOWN", str(exc))
+        except comtypes.COMError:
+            return done("UNKNOWN", "WINDOWS_ERROR")
+
+    def click(self, req: dict[str, Any], may_send) -> dict[str, Any]:
+        return self._act(lambda: self._click(req, may_send, req["double"]))
+
+    def type(self, req: dict[str, Any], may_send) -> dict[str, Any]:
+        def what():
+            self._click(req, may_send)            # the field gets the keyboard as with a person
+            time.sleep(0.1)
+            focused = self.uia.GetFocusedElement()
+            if not self._is(focused, req["id"]):
+                raise NotSent("FIELD_HAS_NO_FOCUS")
+            if focused.CurrentIsPassword:
+                raise NotSent("PASSWORD_FIELD")
+            r = focused.CurrentBoundingRectangle
+            if "\n" in req["text"] and r.bottom - r.top < 60:
+                raise NotSent("ONE_LINE_FIELD")   # there, Enter would send the form
+            self._press(req, ["Ctrl+A"] if req["replace"] else ["Ctrl+End"], may_send)
+            for ch in req["text"]:
+                if not may_send():
+                    raise Interrupted("STOPPED")
+                if not self._in_front(req):
+                    raise Interrupted("ANOTHER_WINDOW_IS_IN_FRONT")
+                if ch == "\n":
+                    send(key(0x0D), key(0x0D, True))
+                else:
+                    data = ch.encode("utf-16-le")
+                    for i in range(0, len(data), 2):
+                        unit = int.from_bytes(data[i:i + 2], "little")
+                        send(letter(unit), letter(unit, True))
+                time.sleep(0.012)
+            time.sleep(0.1)
+        return self._act(what)
+
+    def press(self, req: dict[str, Any], may_send) -> dict[str, Any]:
+        def what():
+            if not self._in_front(req):
+                front = self.group(req)
+                if not front:
+                    raise NotSent("WINDOW_IS_GONE")
+                self.raise_(front[0])
+                user32.SetForegroundWindow(front[0])
+                time.sleep(0.15)
+            self._press(req, req["keys"], may_send)
+        return self._act(what)

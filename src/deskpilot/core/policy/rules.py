@@ -22,6 +22,7 @@ class Facts:
     target_accepts_keys: bool = False
     recreate: bool = False
     ask_all_writes: bool = False
+    cautions: tuple[str, ...] = ()               # from the tool, about what is on the screen
 
 
 @dataclass(frozen=True)
@@ -48,6 +49,9 @@ def evaluate(f: Facts) -> Decision:
         if f.earlier_failures >= 3:
             return Decision("DENY", risk, (*reasons, "RETRY_LIMIT"))
         return Decision("ALLOW", risk, tuple(reasons))
+    if f.cautions:
+        risk = Risk.HIGH
+        reasons += f.cautions
     ask = risk is Risk.HIGH
     if f.weak_route:
         ask = True

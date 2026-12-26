@@ -27,6 +27,7 @@ from ..policy import approval_view, rules
 from ..privacy.detectors import has_secret
 from ..privacy.vault import PLACEHOLDER, Vault
 from ..verify.grade import Finding, Verdict, grade
+from . import desktop
 from .pool import WorkerPool
 from .registry import CapabilityRegistry
 from .tools import Context, Tool, ToolRegistry, phase1_tools
@@ -85,11 +86,12 @@ class Core:
         self.log = EventLog(self.db, self.launch_id, on_commit)
         self.registry = CapabilityRegistry(self.db)
         self.tools = ToolRegistry()
-        for t in phase1_tools():
+        for t in (*phase1_tools(), *desktop.desktop_tools()):
             self.tools.add(t)
         self.vaults: dict[str, Vault] = {}
         self.origins: dict[str, dict[str, str]] = {}
         self.identified: set[str] = set()
+        self.screens: dict[str, desktop.Screens] = {}
         self.mcp = None                       # set by mcp_trust.Trust.attach
         self.ready = False
 
@@ -265,7 +267,7 @@ class Core:
 
     def _identified(self, tool: Tool) -> bool:
         """The live application must be the one that was registered."""
-        if tool.app_id in self.identified or tool.worker == "files":
+        if tool.app_id in self.identified or tool.worker in ("files", "desktop"):
             return True
         want = self.registry.identity(tool.app_id)
         choice = self.registry.choose(tool.app_id, False)
@@ -326,7 +328,8 @@ class Core:
             earlier_sent=any(o.driver is None or o.driver["outcome"] != "NOT_SENT"
                              for o in earlier),
             target_accepts_keys=bool(choice.detail.get("idempotency")),
-            recreate=op.effect_generation > 1, ask_all_writes=self.cfg.ask_all_writes))
+            recreate=op.effect_generation > 1, ask_all_writes=self.cfg.ask_all_writes,
+            cautions=tool.cautions(args, self._screen_context(op.task_id))))
         mark = self._fingerprint(p, tool, choice.route) if usable else None
         items = [(E.POLICY_EVALUATED, op.operation_id, T.PolicyEvaluated(
             decision=d.decision, risk=d.risk, route=choice.route,
@@ -358,7 +361,9 @@ class Core:
         if tool.kind == "UPDATE" and tool.worker == "app":
             f = tool.read_back(args, self._context(tool, op), None, self._reader(tool), None)
             before = f.records[0] if f.records else None
-        view = approval_view.build(tool, p.arguments, tool.app_id, p.target_app.object_id,
+        shown = tool.show(self._tool_args(op)[1], self._context(tool, op)) if tool.show \
+            else p.arguments
+        view = approval_view.build(tool, shown, tool.app_id, p.target_app.object_id,
                                    op.fingerprint, reasons, self.origins.get(op.task_id, {}),
                                    before)
         a = t.approvals[op.approval_id]
@@ -409,7 +414,13 @@ class Core:
         detail = self.registry.routes(tool.app_id).get(Route(op.route), {}).get("detail", {})
         return Context(detail, self.cfg.folders,
                        fp.idempotency_key(self.key, op.effect_key, op.effect_generation),
-                       Route(op.route))
+                       Route(op.route), self._screens(op.task_id))
+
+    def _screens(self, task_id: str) -> desktop.Screens:
+        return self.screens.setdefault(task_id, desktop.Screens())
+
+    def _screen_context(self, task_id: str) -> Context:
+        return Context({}, [], screens=self._screens(task_id))
 
     def _reader(self, tool: Tool) -> Callable[[dict], dict]:
         def read(req):
@@ -457,7 +468,9 @@ class Core:
             effect_key=op.effect_key,
             idempotency_key=fp.digest(self.key, [op.effect_key, op.effect_generation]))))
         if bad := self._changed(op):
-            return self._cancel(op, *bad)
+            self._cancel(op, *bad)
+            tool = self.tools.get(op.tool)
+            return self._show_screen(op, tool) if tool and tool.worker == "desktop" else None
         tool, args, _ = self._tool_args(op)
         try:
             req = tool.request(args, self._context(tool, op))
@@ -500,10 +513,21 @@ class Core:
         op = self._find(op.operation_id)
         self._verify(op, "INITIAL", body if ok else None)
         op = self._find(op.operation_id)
+        if tool.worker == "desktop":
+            return self._show_screen(op, tool)
         if tool.kind == "READ" and body is not None and op.state in (
                 State.VERIFIED, State.UNCERTAIN):
             return self._observe(op.task_id, tool, body, tool.worker_for(op.route))
         return None
+
+    def _show_screen(self, op: Operation, tool: Tool) -> Any:
+        """After every desktop action the agent sees the window again, masked."""
+        app = self._tool_args(op)[1].app
+        now = desktop.read_screen(self._context(tool, op), self._reader(tool), app)
+        if now is None:
+            return {"app": app, "window": "It is closed, or it cannot be read."}
+        return self._observe(op.task_id, tool, desktop.for_model(
+            self._screens(op.task_id).add(app, now)), "app")
 
     def _note_workers(self, op: Operation) -> None:
         for w in self.pool.terminated:
@@ -573,6 +597,10 @@ class Core:
             delay = min(delay * 1.5, 0.25)
         if f.detail == "RESULT_LOST" and op.driver and op.driver["outcome"] == "NOT_SENT":
             v = replace(v, detail=op.driver["detail_code"])        # such as FileNotFoundError
+        if tool.worker == "desktop" and v.state == "UNCERTAIN" and f.detail == "NOTHING_CHANGED" \
+                and op.driver and op.driver["outcome"] == "NOT_SENT":
+            # Two signs agree: nothing was pressed, and the application looks as before.
+            v = Verdict("FAILED", v.grade, "ABSENT", detail=op.driver["detail_code"])
         order = "DCBA"
         if v.state == "VERIFIED" and order.index(v.grade.value) > order.index(tool.max_grade):
             g = type(v.grade)(tool.max_grade)
@@ -727,7 +755,25 @@ class Core:
         return {"request": json.loads(self.log.value(t.request_ref) or '""'),
                 "folders": list(self.cfg.folders),
                 "tools": [x.describe() for x in self.tools.tools.values()
-                          if not x.name.startswith("mcp.")]}      # not before the user sees them
+                          if not x.name.startswith("mcp.")        # not before the user sees them
+                          and self.registry.identity(x.app_id) is not None]}
+
+    @staticmethod
+    def _settle_desktop(ops: list[Operation]) -> tuple[list[Operation], bool]:
+        """A click proves little about the result. So desktop work counts only when a proven
+        `desktop.check` comes after the last action. That check also settles earlier attempts
+        that never reached the application. It never settles an uncertain one.
+        """
+        desk = [o for o in ops if o.tool.startswith("desktop.")]
+        acted = [o for o in desk if o.effect_kind != "READ"]
+        if not acted:
+            return ops, False
+        checked = desk[-1].tool == "desktop.check" and desk[-1].state is State.VERIFIED
+        if not checked:
+            return ops, True
+        return [o for o in ops if o not in desk[:-1]
+                or o.state in (State.VERIFIED, State.UNCERTAIN) and o.effect_kind != "READ"
+                or o.state is State.DENIED and o.needs_person], False       # the person said no
 
     def _done_later(self, op: Operation, t: TaskState) -> bool:
         """An update that was stopped because of an old version number, and never sent. Did a later
@@ -755,7 +801,8 @@ class Core:
             if op.state not in FINAL and op.state is not State.UNCERTAIN:
                 return "NOT_FINISHED"
         latest: dict[str, Operation] = {}
-        for op in t.operations.values():
+        steps, unchecked = self._settle_desktop(list(t.operations.values()))
+        for op in steps:
             key = op.effect_key
             if op.effect_kind == "READ":          # a later read of the same thing replaces it
                 try:
@@ -776,7 +823,7 @@ class Core:
         elif n[State.DENIED] or t.refused or not states:
             outcome = "PARTIAL" if n[State.VERIFIED] else "BLOCKED"
         else:
-            outcome = "PARTIAL" if gave_up is not False else "COMPLETE"
+            outcome = "PARTIAL" if gave_up is not False or unchecked else "COMPLETE"
         self.log.append(task_id, (E.TASK_COMPLETED, None, T.TaskCompleted(
             outcome=outcome, counts={k.value: v for k, v in n.items() if v})))
         return outcome

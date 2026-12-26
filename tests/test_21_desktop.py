@@ -1,0 +1,206 @@
+"""Mouse and keyboard tools against an invented desktop. The real one is in tests/windows."""
+
+import pytest
+
+from deskpilot.agent_host.scripted import make
+from deskpilot.core.broker import desktop
+from testlab.fake_desktop import FakeDesktop
+
+
+class Hand:
+    """Proposes desktop actions the way the planner does."""
+
+    def __init__(self, core, e):
+        self.core, self.task, self.screen = core, e.task, 0
+
+    def __call__(self, tool, **args):
+        t = self.core.tools.get("desktop." + tool)
+        if "screen" in t.args.model_fields and "screen" not in args:
+            args["screen"] = self.screen
+        raw = make(self.task, t.name, args, t.kind)
+        raw["target_app"] = {"app_id": "desktop", "object_type": "window", "object_id": None}
+        r = self.core.propose(raw)
+        if isinstance(r.observation, dict) and "screen" in r.observation:
+            self.screen = r.observation["screen"]
+        return r
+
+    def finish(self):
+        return self.core.complete(self.task)
+
+
+def on(env, body, fake):
+    def inside(core, e):
+        fake.attach(core)
+        desktop.register(core.registry)
+        return body(Hand(core, e), core)
+    return env().run(inside)
+
+
+def test_a_sum_is_complete_only_after_a_proven_check(env):
+    def body(do, core):
+        a = do("open", app="calculator")
+        b = do("press", app="calculator", keys=["1", "2", "Enter"])
+        assert a.state == b.state == "VERIFIED" and a.grade == b.grade == "B", (a, b)
+        assert b.observation["elements"][0] == {"n": 1, "role": "Text", "name": "Result",
+                                                "value": "3"}
+        c = do("check", app="calculator", shows=["3"])
+        assert (c.state, c.grade) == ("VERIFIED", "B"), c
+        return do.finish()
+    assert on(env, body, FakeDesktop()) == "COMPLETE"
+
+
+def test_without_the_check_it_is_only_partly_done(env):
+    def body(do, core):
+        do("open", app="calculator")
+        assert do("click", app="calculator", element=2).state == "VERIFIED"
+        return do.finish()
+    assert on(env, body, FakeDesktop()) == "PARTIAL"
+
+
+@pytest.mark.parametrize(("shows", "why"), [("8", "NOT_SHOWN"), ("Add", "WAS_THERE_BEFORE")])
+def test_the_check_cannot_be_fooled_with_old_or_missing_text(env, shows, why):
+    def body(do, core):
+        do("open", app="calculator")
+        do("click", app="calculator", element=2)
+        r = do("check", app="calculator", shows=[shows])
+        return [r.state, r.detail, do.finish()]
+    assert on(env, body, FakeDesktop()) == ["FAILED", why, "PARTIAL"]
+
+
+def test_a_driver_that_lies_is_not_believed(env):
+    def body(do, core):
+        do("open", app="calculator")
+        r = do("click", app="calculator", element=2)
+        return [r.state, r.detail, do.finish()]
+    assert on(env, body, FakeDesktop(lies=True)) == ["UNCERTAIN", "NOTHING_CHANGED", "UNCERTAIN"]
+
+
+def test_a_click_that_never_happened_says_why_and_can_be_tried_again(env):
+    fake = FakeDesktop(blocked="USER_MOVED_THE_MOUSE")
+
+    def body(do, core):
+        do("open", app="calculator")
+        r = do("click", app="calculator", element=2)
+        assert (r.state, r.effect, r.detail) == ("FAILED", "ABSENT", "USER_MOVED_THE_MOUSE")
+        fake.blocked = ""
+        assert do("click", app="calculator", element=2).state == "VERIFIED"
+        assert do("check", app="calculator", shows=["7"]).state == "VERIFIED"
+        return do.finish()
+    assert on(env, body, fake) == "COMPLETE"
+
+
+def test_an_old_screen_number_is_refused_and_the_new_screen_comes_back(env):
+    fake = FakeDesktop()
+
+    def body(do, core):
+        do("open", app="calculator")
+        do("click", app="calculator", element=2)
+        again = do("click", app="calculator", element=2, screen=1)
+        assert (again.state, again.detail) == ("REFUSED", "DUPLICATE_EFFECT")
+        r = do("click", app="calculator", element=3, screen=1)
+        assert (r.state, r.detail) == ("CANCELLED", "CHANGED:OLD_SCREEN")
+        assert r.observation["screen"] == 3
+        fake.shown = "changed by someone else"
+        r = do("press", app="calculator", keys=["1"])
+        assert (r.state, r.detail) == ("CANCELLED", "CHANGED:SCREEN_CHANGED")
+        return len(fake.pressed)
+    assert on(env, body, fake) == 2
+
+
+@pytest.mark.parametrize("name", ["Delete", "Send", "Don't Save", "Empty Recycle Bin", ""])
+def test_a_risky_button_needs_the_person(env, name):
+    fake = FakeDesktop(extra=[("Button", name, "", [])])
+
+    def body(do, core):
+        do("open", app="calculator")
+        r = do("click", app="calculator", element=4)
+        assert r.state == "AWAITING_APPROVAL"
+        v = core.approval_view(r.operation_id)
+        assert v["values"][1]["value"] == (name or "a Button without a name")
+        assert len(fake.pressed) == 1
+        core.decide(v["approval_id"], v["fingerprint"], False)
+        do("click", app="calculator", element=2)
+        do("check", app="calculator", shows=["7"])
+        assert [p[0] for p in fake.pressed] == ["open", "click"]
+        return do.finish()
+    assert on(env, body, fake) == "PARTIAL"                      # the refused step was never done
+
+
+def test_yes_is_risky_when_the_question_is(env):
+    question = ("Text", "Report.txt already exists. Do you want to replace it?", "", [])
+    fake = FakeDesktop(extra=[question, ("Button", "Yes", "", [])])
+
+    def body(do, core):
+        do("open", app="calculator")
+        return [do("click", app="calculator", element=5).state,
+                do("press", app="calculator", keys=["Enter"]).state]
+    assert on(env, body, fake) == ["AWAITING_APPROVAL"] * 2
+
+
+def test_passwords_are_neither_typed_nor_read(env):
+    fake = FakeDesktop(extra=[("Edit", "Password", "", ["password"])])
+
+    def body(do, core):
+        do("open", app="notepad")
+        r = do("type", app="notepad", element=2, text="hello")
+        return [r.state, r.detail]
+    assert on(env, body, fake) == ["CANCELLED", "CHANGED:PASSWORD_FIELD"]
+
+
+def test_a_card_number_on_the_screen_is_hidden_from_the_model(env):
+    fake = FakeDesktop(extra=[("Text", "Card 4111 1111 1111 1111", "", [])])
+
+    def body(do, core):
+        return str(do("open", app="notepad").observation)
+    seen = on(env, body, fake)
+    assert "4111" not in seen and "Card [" in seen
+
+
+def test_typed_text_is_compared_with_the_field(env):
+    def body(do, core):
+        do("open", app="notepad")
+        a = do("type", app="notepad", element=1, text="one\ntwo")
+        b = do("type", app="notepad", element=1, text="three", replace=True)
+        c = do("check", app="notepad", shows=["three"])
+        return [a.state, b.state, c.state, do.finish()]
+    assert on(env, body, FakeDesktop()) == ["VERIFIED"] * 3 + ["COMPLETE"]
+
+
+def test_only_allowed_apps_and_only_windows_it_opened(env):
+    fake = FakeDesktop()
+
+    def body(do, core):
+        a = do("look", app="notepad")
+        b = do("open", app="mail")
+        c = do("open", app="calculator", path="/etc/passwd")
+        return [a.state, a.detail, b.state, b.detail, c.state, fake.pressed]
+    assert on(env, body, fake) == ["CANCELLED", "CHANGED:OPEN_THE_APP_FIRST", "CANCELLED",
+                                   "CHANGED:APP_NOT_ALLOWED", "DENIED", []]
+
+
+@pytest.mark.parametrize("exe", ["cmd.exe", "PowerShell.exe", r"C:\Windows\regedit.exe"])
+def test_programs_that_run_commands_can_never_be_added(exe):
+    with pytest.raises(ValueError, match="may not control"):
+        desktop.allowed({"x": {"start": exe, "programs": ["notepad.exe"]}})
+
+
+def test_the_address_bar_of_explorer_is_closed():
+    """Typing a program name there and pressing Enter would start it."""
+    from deskpilot.core.broker.tools import Context
+    s = desktop.Screens()
+    s.windows["explorer"] = {"hwnd": 1, "pid": 1}
+    bar = {"n": 1, "id": [1], "role": "Edit", "name": "Address Bar", "auto": "TextBox",
+           "value": "", "state": [], "rect": [0, 0, 9, 9]}
+    file = {**bar, "n": 2, "id": [2], "role": "ListItem", "name": "tool"}
+    kind = {**bar, "n": 3, "id": [3], "name": "Type", "auto": "System.ItemTypeText",
+            "value": "Application"}
+    s.add("explorer", {"title": "Docs", "elements": [bar, file, kind]})
+    ctx = Context({}, [], screens=s)
+    typed = desktop.TypeText(app="explorer", screen=1, element=1, text="cmd")
+    assert desktop.still_the_same(typed, ctx, None) == "ADDRESS_BAR"
+    double = desktop.Click(app="explorer", screen=1, element=2, double=True)
+    assert desktop.cautions(double, ctx) == ("OPENS_OR_DELETES_A_FILE",)
+    kind["value"] = "File folder"
+    assert desktop.cautions(double, ctx) == ()
+    enter = desktop.Press(app="explorer", screen=1, keys=("Enter",))
+    assert desktop.cautions(enter, ctx) == ("OPENS_OR_DELETES_A_FILE",)

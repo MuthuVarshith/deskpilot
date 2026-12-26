@@ -10,7 +10,7 @@ import sys
 from pathlib import Path
 
 DESKTOP = Path(__file__).parents[2] / "desktop"
-KNOWN = {"provider", "model", "allowed_providers", "local_only", "folders", "apps"}
+KNOWN = {"provider", "model", "allowed_providers", "local_only", "folders", "apps", "desktop_apps"}
 
 
 def home() -> Path:

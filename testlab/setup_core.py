@@ -29,3 +29,8 @@ def register_web(core, base: str, search_reliable: bool = True) -> None:
                 "form": {"path": "/customers/new", "labels": LABELS, "button": "Save customer"},
                 "list": {"path": "/customers", "table": "Customers", "columns": COLUMNS,
                          "total": "Number of customers"}}}}}})
+
+
+def register_desktop(core) -> None:
+    from deskpilot.core.broker import desktop
+    desktop.register(core.registry)

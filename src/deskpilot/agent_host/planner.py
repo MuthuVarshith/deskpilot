@@ -44,6 +44,20 @@ Results:
 """
 
 
+DESKTOP_RULES = """
+Mouse and keyboard: the desktop tools work in real applications on the user's screen.
+- Start with desktop.open. You can only use windows that you opened yourself.
+- A result shows the window as a numbered list of elements, with a "screen" number. Give the
+  newest screen number and an element number from it. Every action returns the new screen. If a
+  result has none, use desktop.look.
+- desktop.press sends keys one after the other. In a calculator, use it for a whole sum at once,
+  such as ["1", "2", "*", "3", "Enter"].
+- When the work is done, use desktop.check with a text that is visible now and proves the result,
+  such as the number a calculator shows. It must not have been there at the start. Without this
+  check the task does not count as complete.
+"""
+
+
 class Planner:
     """`ask(messages)` returns the gateway's answer: {"action": {...}} or {"error": ...}."""
 
@@ -56,6 +70,7 @@ class Planner:
         self.start = [
             {"role": "system", "text": RULES + "\nTools:\n" + "\n".join(
                 json.dumps(t, ensure_ascii=False) for t in context["tools"])
+                + (DESKTOP_RULES if "desktop.open" in self.tools else "")
                 + "\nFolders you may use: " + json.dumps(context["folders"])},
             {"role": "user", "text": context["request"]}]
         self.steps: list[tuple[str, dict[str, Any]]] = []

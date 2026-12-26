@@ -148,6 +148,13 @@ def serve(sock: socket.socket, kind: str, control_path: str, test_drivers: bool 
         table = {"browser_table": web.table, "browser_about": web.about}
         if acting:
             table["browser_submit"] = lambda r: web.submit(r, lambda: may_send(r))
+    if kind.endswith("-desktop"):              # the only process with mouse and keyboard
+        from .desktop import Desktop
+        d = Desktop()
+        table = {"desktop_screen": d.screen, "desktop_exists": d.exists}
+        if acting:
+            table |= {f"desktop_{name}": lambda r, f=getattr(d, name): f(r, lambda: may_send(r))
+                      for name in ("open", "click", "type", "press")}
     if test_drivers:
         table["freeze"] = freeze
     while True:
