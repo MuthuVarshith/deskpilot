@@ -51,6 +51,9 @@ DESKTOP_RULES = """
 Mouse and keyboard: the desktop tools work in real applications on the user's screen.
 - Start with desktop.open. The apps you may open: APPS. You can only use windows that you
   opened yourself.
+- The request may be misspelt, or misheard by a speech model. A word close to one of these names, in
+  any language, means that app: use the exact name from this list. After "no_such_app", correct the
+  name once in the same way. If you cannot tell which app is meant, use "give_up" and say so.
 - A result shows the window as a numbered list of elements, with a "screen" number. Give the
   newest screen number and an element number from it. Every action returns the new screen. If a
   result has none, use desktop.look.
@@ -107,7 +110,9 @@ first time on the user's clock. If the user names no time, use "give_up" and say
 TAUGHT = "\n\nI told you this earlier, for tasks where it fits:\n"
 PLAN = """Do not do anything yet. First show me your plan. Answer once with
 {"action": "plan", "arguments": {"steps": ["...", "..."]}, "reason": "", "expected_effect": {}}
-with 1 to 8 short steps in plain words, in the language of my request. No tool names, no code."""
+with 1 to 8 short steps in plain words, in the language of my request. No tool names, no code.
+My words may have been misheard. So name each app by its real name, not by the word you got, and I
+can correct it. If you cannot tell what I mean, say so in the plan."""
 CHECK_FIRST = "Not finished yet. Use GROUP.check first, as the last GROUP action."
 
 
@@ -235,6 +240,9 @@ class Planner:
         """The plan is shown, never carried out as such: each step is still proposed alone."""
         for _ in range(2):
             a = self.ask([*self.start, {"role": "user", "text": PLAN}]).get("action") or {}
+            if a.get("action") == "give_up":
+                self.why = "GIVE_UP"
+                return False
             steps = a.get("arguments", {}).get("steps") if a.get("action") == "plan" else None
             if isinstance(steps, list) and steps and all(isinstance(s, str) for s in steps):
                 break
