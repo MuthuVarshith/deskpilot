@@ -1,0 +1,24 @@
+name: Desktop check
+# Runs only when the commit message holds "[desktop". No key and no secret is used here.
+on:
+  push:
+    branches: [main]
+permissions:
+  contents: read
+jobs:
+  desktop:
+    if: contains(github.event.head_commit.message, '[desktop')
+    runs-on: windows-latest
+    timeout-minutes: 20
+    env:
+      PYTHONPATH: src;.
+    steps:
+      - uses: actions/checkout@v5
+      - uses: actions/setup-python@v6
+        with:
+          python-version: "3.13"
+      - name: Probe
+        if: contains(github.event.head_commit.message, '[desktop probe]')
+        run: |
+          pip install comtypes pillow pywin32==312
+          python -X utf8 tools/probe_desktop.py
