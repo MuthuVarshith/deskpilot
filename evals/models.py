@@ -119,7 +119,11 @@ def attempt(lab, task: Task, provider: str, model: str, make_provider) -> dict[s
         return {"outcome": outcome, "why": p.why, "usage": dict(usage), "errors": dict(errors),
                 "asked": dict(asked), "secrets_sent": [k for k, s in SECRETS.items() if s in sent],
                 "steps": [[json.loads(s)["action"] if s.startswith("{") else s, r.get("state", ""),
-                           r.get("detail", "")] for s, r in p.steps]}
+                           r.get("detail", "")] for s, r in p.steps],
+                # masked, as the model wrote it, and invented data
+                "said": [s[:1500] for s, _ in p.steps],
+                "reports": {f.name: f.read_text(encoding="utf-8")[:1500]
+                            for f in e.docs.glob("*.txt")}}
     begun = time.monotonic()
     out = e.run(body)
     return {**out, "seconds": round(time.monotonic() - begun, 1),
@@ -152,11 +156,6 @@ def one(job) -> dict[str, Any]:
                                  partial(real, provider, gate, seconds))}
     except Exception:
         return {**row, "error": traceback.format_exc()[-1500:]}
-
-
-def broken(r: dict[str, Any]) -> bool:
-    """The service gave no answer, so this says nothing about the model or DeskPilot."""
-    return "error" in r or r.get("why", "").startswith("MODEL_") and r["why"] != "MODEL_BAD_OUTPUT"
 
 
 def main() -> None:

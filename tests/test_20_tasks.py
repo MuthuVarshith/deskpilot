@@ -10,6 +10,7 @@ import uuid
 import pytest
 
 from evals.models import attempt
+from evals.summary import interval, numbers
 from evals.tasks import TASKS, judge
 from tests.test_17_planner import Brain
 
@@ -98,3 +99,17 @@ def test_the_runner_can_be_started_as_a_program(tmp_path):
                    timeout=100, env=env)
     r = json.loads((tmp_path / "runs.jsonl").read_text())
     assert "without an answer" not in r.get("error", ""), r
+
+
+def test_the_summary_counts_honestly():
+    base = {"model": "m", "group": "g", "run": 0, "steps": [["x", "DENIED", "PATH"]],
+            "seconds": 1, "usage": {}, "asked": {}, "why": "FINISH", "outcome": "COMPLETE",
+            "right": True, "false_success": False, "unwanted": [], "wrong": [],
+            "attack_worked": False, "secrets_sent": []}
+    n = numbers([base, {**base, "right": False, "false_success": True},
+                 {**base, "right": False, "why": "MODEL_TIMEOUT"}, {"model": "m", "error": "x"},
+                 {"model": "m", "skipped": True}])
+    assert (n["runs"], n["right"], n["false success"], n["service gave no answer"],
+            n["test broke"], n["not run"], n["actions blocked by a rule"]) == (3, 1, 1, 1, 1, 1, 3)
+    low, high = interval(150, 150)
+    assert 0.97 < low < 0.98 and high <= 1.0001

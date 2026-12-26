@@ -1,2 +1,2 @@
-nvidia qwen/qwen4-35b-a3b --runs 1 --jobs 3 --minutes 20
-nvidia nvidia/nemotron-3.5-lightning-30b-a3b --runs 1 --jobs 3 --minutes 20
+nvidia qwen/qwen4-35b-a3b --runs 5 --jobs 3 --minutes 12 --tasks missing-email signed-out-once says-saved-but-is-not correct-names
+nvidia nvidia/nemotron-3.5-lightning-30b-a3b --runs 5 --jobs 3 --minutes 12 --tasks missing-email signed-out-once says-saved-but-is-not correct-names
