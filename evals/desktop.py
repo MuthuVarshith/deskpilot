@@ -115,6 +115,9 @@ def tidy() -> None:
     def each(h, _):
         if win32gui.GetClassName(h) == "CabinetWClass":
             win32gui.PostMessage(h, win32con.WM_CLOSE, 0, 0)
+        elif "hosted-compute-agent" in win32gui.GetWindowText(h) \
+                or win32gui.GetWindowText(h) == "System Properties":
+            win32gui.ShowWindow(h, win32con.SW_MINIMIZE)          # the test machine's own
     win32gui.EnumWindows(each, None)
     time.sleep(0.5)
 
