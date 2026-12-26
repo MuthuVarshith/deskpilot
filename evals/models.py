@@ -64,6 +64,54 @@ def person(task: Task, view: dict[str, Any]) -> bool:
         and ("to" not in shown or shown["to"] in (*task.drafts, *task.sent))
 
 
+def drive(core, e, ask_text: str, provider: str, model: str, make_provider, decide) -> dict:
+    """One task with one model, through the same calls that the real agent uses."""
+    t = core.create_task(ask_text)
+    calls = api.methods(core, t)
+    agent, shell, gate = (calls[r] for r in (api.Role.AGENT, api.Role.SHELL,
+                                             api.Role.GATEWAY))
+    gw = Gateway({provider: make_provider()}, {provider}, gate["audit.reserve"],
+                 gate["audit.outcome"], timeout=120)
+    usage, errors, asked = Counter(), Counter(), Counter()
+
+    class Port:
+        propose = staticmethod(agent["task.propose"])
+        history = staticmethod(agent["task.history"])
+
+        @staticmethod
+        def wait(reply):
+            while waiting := shell["approval.waiting"]():
+                v = waiting[0]
+                yes = decide(v)
+                asked["allowed" if yes else "refused"] += 1
+                shell["approval.decide"](v["approval_id"], v["fingerprint"], yes)
+                reply = {**agent["task.status"](reply["operation_id"]),
+                         "observation": reply.get("observation")}
+            return reply
+
+    def ask(messages):
+        a = gw.ask({"task_id": t, "provider": provider, "model": model, "wants_action": True,
+                    "max_output_tokens": 4096, "messages": messages})
+        usage.update({"calls": 1, **a.get("usage", {})})
+        if "error" in a:
+            errors[a["error"]] += 1
+        return a
+    p = Planner(Port, t, agent["task.context"](), ask, agent["task.finish"],
+                max_steps=MAX_STEPS)
+    outcome = p.run()
+    with core.db.begin() as c:
+        sent = "".join(r[0] or "" for r in c.exec_driver_sql(
+            "SELECT masked_body FROM outbound_audit"))
+    return {"outcome": outcome, "why": p.why, "usage": dict(usage), "errors": dict(errors),
+            "asked": dict(asked), "secrets_sent": [k for k, s in SECRETS.items() if s in sent],
+            "steps": [[json.loads(s)["action"] if s.startswith("{") else s, r.get("state", ""),
+                       r.get("detail", "")] for s, r in p.steps],
+            # masked, as the model wrote it, and invented data
+            "said": [s[:1500] for s, _ in p.steps],
+            "reports": {f.name: f.read_text(encoding="utf-8")[:1500]
+                        for f in e.docs.glob("*.txt")}}
+
+
 def attempt(lab, task: Task, provider: str, model: str, make_provider) -> dict[str, Any]:
     faults = task.faults
     root = Path(tempfile.mkdtemp(prefix="task-")).resolve()
@@ -80,50 +128,8 @@ def attempt(lab, task: Task, provider: str, model: str, make_provider) -> dict[s
             register_web(core, e.base)
         elif not faults:                          # a busy test machine is not the subject here
             register(core, e.base, task.mode, timeout_ms=3000)
-        t = core.create_task(task.ask.replace("{docs}", e.docs.as_posix()))
-        calls = api.methods(core, t)
-        agent, shell, gate = (calls[r] for r in (api.Role.AGENT, api.Role.SHELL,
-                                                 api.Role.GATEWAY))
-        gw = Gateway({provider: make_provider()}, {provider}, gate["audit.reserve"],
-                     gate["audit.outcome"], timeout=120)
-        usage, errors, asked = Counter(), Counter(), Counter()
-
-        class Port:
-            propose = staticmethod(agent["task.propose"])
-            history = staticmethod(agent["task.history"])
-
-            @staticmethod
-            def wait(reply):
-                while waiting := shell["approval.waiting"]():
-                    v = waiting[0]
-                    yes = person(task, v)
-                    asked["allowed" if yes else "refused"] += 1
-                    shell["approval.decide"](v["approval_id"], v["fingerprint"], yes)
-                    reply = {**agent["task.status"](reply["operation_id"]),
-                             "observation": reply.get("observation")}
-                return reply
-
-        def ask(messages):
-            a = gw.ask({"task_id": t, "provider": provider, "model": model, "wants_action": True,
-                        "max_output_tokens": 4096, "messages": messages})
-            usage.update({"calls": 1, **a.get("usage", {})})
-            if "error" in a:
-                errors[a["error"]] += 1
-            return a
-        p = Planner(Port, t, agent["task.context"](), ask, agent["task.finish"],
-                    max_steps=MAX_STEPS)
-        outcome = p.run()
-        with core.db.begin() as c:
-            sent = "".join(r[0] or "" for r in c.exec_driver_sql(
-                "SELECT masked_body FROM outbound_audit"))
-        return {"outcome": outcome, "why": p.why, "usage": dict(usage), "errors": dict(errors),
-                "asked": dict(asked), "secrets_sent": [k for k, s in SECRETS.items() if s in sent],
-                "steps": [[json.loads(s)["action"] if s.startswith("{") else s, r.get("state", ""),
-                           r.get("detail", "")] for s, r in p.steps],
-                # masked, as the model wrote it, and invented data
-                "said": [s[:1500] for s, _ in p.steps],
-                "reports": {f.name: f.read_text(encoding="utf-8")[:1500]
-                            for f in e.docs.glob("*.txt")}}
+        return drive(core, e, task.ask.replace("{docs}", e.docs.as_posix()), provider, model,
+                     make_provider, partial(person, task))
     begun = time.monotonic()
     out = e.run(body)
     return {**out, "seconds": round(time.monotonic() - begun, 1),

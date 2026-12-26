@@ -42,7 +42,7 @@ def test_calculator_by_mouse(lab, tmp_path):
         r, times = do("open", app="calculator"), []
         assert r.state == "VERIFIED", r
         print(r.observation)
-        for name in ("Clear", "1", "2", "Multiply", "3", "4", "Equals"):
+        for name in ("1", "2", "Multiply", "3", "4", "Equals"):
             begun = time.monotonic()
             r = do("click", app="calculator", element=find(r, name, "Button"))
             times.append(round(time.monotonic() - begun, 2))
@@ -142,13 +142,19 @@ def test_stop_ends_typing_and_leaves_notepad_open(lab, tmp_path):
         register_desktop(core)
         do = Hand(core, e)
         r = do("open", app="notepad")
-        return do("type", app="notepad", element=find(r, "Text Editor"), text="a" * 1500).state
+        r = do("type", app="notepad", element=find(r, "Text Editor"), text="a" * 1500)
+        return f"{r.state} {r.detail}"
 
     def during(supervisor):
-        time.sleep(9)
-        e.stop()
-    state, _ = e.run(inside, during=during)
+        time.sleep(8)
+        try:
+            e.stop()
+        except Exception as exc:                  # show below why it ended early
+            return repr(exc)
+    state, problem = e.run(inside, during=during)
+    assert not problem, (state, problem)
     import psutil
-    assert state in ("UNCERTAIN", "CANCELLED", "FAILED")
+    print(state)
+    assert state.split()[0] in ("UNCERTAIN", "CANCELLED", "FAILED")
     assert any((p.info["name"] or "").lower() == "notepad.exe"
                for p in psutil.process_iter(["name"]))

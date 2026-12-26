@@ -41,3 +41,18 @@ jobs:
           while read -r line; do
             echo "== $line"; python -X utf8 -m evals.models $line --out "out/$RANDOM" || true
           done < <(tr -d '\r' < evals/live_tasks.txt)
+      # "[live desktop]": real models with mouse and keyboard, evals/live_desktop.txt
+      - name: Desktop
+        if: contains(github.event.head_commit.message, '[live desktop]')
+        shell: bash
+        run: |
+          pip install pillow==12.0.0 imageio==2.37.2 imageio-ffmpeg==0.6.0 numpy
+          while read -r line; do
+            echo "== $line"; python -X utf8 -m evals.desktop $line --out desktop-out || true
+          done < <(tr -d '\r' < evals/live_desktop.txt)
+      - uses: actions/upload-artifact@v5
+        if: contains(github.event.head_commit.message, '[live desktop]')
+        with:
+          name: desktop
+          path: desktop-out
+          retention-days: 5

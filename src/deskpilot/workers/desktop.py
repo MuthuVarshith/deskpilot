@@ -19,6 +19,8 @@ import win32con
 import win32gui
 import win32process
 
+from .pointer import Pointer
+
 comtypes.client.GetModule("UIAutomationCore.dll")
 from comtypes.gen import UIAutomationClient as U  # noqa: E402
 
@@ -108,7 +110,7 @@ def program_of(pid: int) -> str:
 
 
 class Desktop:
-    def __init__(self) -> None:
+    def __init__(self, acting: bool = False) -> None:
         user32.SetProcessDpiAwarenessContext(ctypes.c_void_p(-4))       # real pixels
         self.uia = comtypes.client.CreateObject(U.CUIAutomation8, interface=U.IUIAutomation2)
         self.uia.AutoSetFocus = False
@@ -117,6 +119,7 @@ class Desktop:
         self.ids = {p: getattr(U, f"UIA_{p}PropertyId") for p in PROPS}
         for i in self.ids.values():
             self.cache.AddProperty(i)
+        self.ring = Pointer() if acting else None
 
     # -- windows -------------------------------------------------------------------
 
@@ -333,6 +336,7 @@ class Desktop:
             t = t * t * (3 - 2 * t)
             user32.SetCursorPos(round(x0 + (x - x0) * t), round(y0 + (y - y0) * t))
             last = pointer()
+            self.ring.at(*last)
             time.sleep(0.012)
 
     def _click(self, req: dict[str, Any], may_send, double: bool = False) -> list[int]:
@@ -369,6 +373,7 @@ class Desktop:
                 strokes = [key(KEYS[name]), key(KEYS[name], True)]
             else:
                 strokes = [letter(ord(name)), letter(ord(name), True)]
+            self.ring.at(*pointer())
             send(*(key(h) for h in held), *strokes, *(key(h, True) for h in reversed(held)))
             time.sleep(0.06)
 
@@ -411,6 +416,7 @@ class Desktop:
                     for i in range(0, len(data), 2):
                         unit = int.from_bytes(data[i:i + 2], "little")
                         send(letter(unit), letter(unit, True))
+                self.ring.at(*pointer())
                 time.sleep(0.012)
             time.sleep(0.1)
         return self._act(what)

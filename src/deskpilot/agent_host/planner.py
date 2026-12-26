@@ -50,6 +50,8 @@ Mouse and keyboard: the desktop tools work in real applications on the user's sc
 - A result shows the window as a numbered list of elements, with a "screen" number. Give the
   newest screen number and an element number from it. Every action returns the new screen. If a
   result has none, use desktop.look.
+- Do not click something that will change nothing you can see, such as Clear in a new calculator.
+  Its result cannot be proven.
 - desktop.press sends keys one after the other. In a calculator, use it for a whole sum at once,
   such as ["1", "2", "*", "3", "Enter"].
 - When the work is done, use desktop.check with a text that is visible now and proves the result,
