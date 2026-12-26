@@ -17,6 +17,7 @@ from typing import Any
 from .gateway import Action, ProviderError
 
 MAX_ANSWER = 2_000_000
+MAX_LOCAL = 2000                             # tokens, about four minutes on a laptop
 ACTION_SCHEMA = Action.model_json_schema()
 ERRORS = {401: "KEY_REFUSED", 403: "KEY_REFUSED", 408: "TIMEOUT", 429: "RATE_LIMITED", 500: "UNAVAILABLE", 502: "UNAVAILABLE",
           503: "UNAVAILABLE", 504: "TIMEOUT"}
@@ -195,13 +196,24 @@ def plain(host: str, timeout: float) -> http.client.HTTPConnection:
 class Local(Nvidia):
     """A model program on this computer that speaks the same format, such as llama.cpp's server.
     Nothing leaves the computer, there is no key, and the address cannot be changed to another
-    machine. Without a graphics card it is slow, so it gets more time."""
+    machine. Without a graphics card it is slow, so it gets more time, and an answer that never
+    ends is cut off earlier. llama.cpp turns the form into a grammar: the model cannot write a
+    word that does not fit. https://github.com/ggml-org/llama.cpp/blob/master/grammars/README.md
+    """
     hosted = False
+    constrains = True
     host = "127.0.0.1:8131"
     timeout = 300.0
 
     def __init__(self, connect: Connect = plain):
         super().__init__(lambda: "", connect)
+
+    def translate(self, req):
+        path, out = super().translate({**req, "max_tokens": min(req["max_tokens"], MAX_LOCAL)})
+        if req.get("form"):
+            out["response_format"] = {"type": "json_schema", "json_schema": {
+                "name": "action", "strict": True, "schema": req["form"]}}
+        return path, out
 
     def headers(self):
         return {}

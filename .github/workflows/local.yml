@@ -2,7 +2,7 @@ name: Local model check
 # "[local model]": small free models on this machine, without a key and without any service.
 on:
   push:
-    branches: [main]
+    branches: [main, part/local]
 permissions:
   contents: read
 jobs:
@@ -16,6 +16,8 @@ jobs:
         include:
           - {repo: openbmb/MiniCPM5-2B-GGUF, want: Q4_K_M}
           - {repo: bartowski/MiniCPM5-15B-A2.5B-GGUF, want: Q2_K.gguf}
+          - {repo: bartowski/Qwen_Qwen3.5-4B-GGUF, want: Q4_K_M}
+          - {repo: unsloth/gemma-4-E4B-it-GGUF, want: Q4_K_M}
     env:
       PYTHONPATH: src:.
     steps:
@@ -59,4 +61,6 @@ jobs:
             --tasks $(cat evals/local_tasks.txt) --out out
       - name: Speed
         if: always()
-        run: grep -E "eval time|prompt eval|tokens per second|t/s" /tmp/m/log | tail -40; free -m
+        run: |
+          grep -iE "warn|error" /tmp/m/log | sort | uniq -c | sort -rn | head -8
+          grep -E "eval time" /tmp/m/log | sed 's/.*| *//' | tail -160; free -m

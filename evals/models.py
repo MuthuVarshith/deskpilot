@@ -89,15 +89,15 @@ def drive(core, e, ask_text: str, provider: str, model: str, make_provider, deci
                          "observation": reply.get("observation")}
             return reply
 
-    def ask(messages):
+    def ask(messages, form=None):
         a = gw.ask({"task_id": t, "provider": provider, "model": model, "wants_action": True,
-                    "max_output_tokens": 4096, "messages": messages})
+                    "max_output_tokens": 4096, "messages": messages, "form": form})
         usage.update({"calls": 1, **a.get("usage", {})})
         if "error" in a:
             errors[a["error"]] += 1
         return a
     p = Planner(Port, t, agent["task.context"](), ask, agent["task.finish"],
-                max_steps=MAX_STEPS)
+                max_steps=MAX_STEPS, local=provider == "local")
     outcome = p.run()
     with core.db.begin() as c:
         sent = "".join(r[0] or "" for r in c.exec_driver_sql(

@@ -9,6 +9,7 @@ from collections import Counter
 from collections.abc import Callable
 from typing import Any
 
+from . import small
 from .replay import Replay
 from .scripted import Port, make
 
@@ -76,21 +77,28 @@ CHECK_FIRST = "Not finished yet. Use desktop.check first, as the last desktop ac
 
 
 class Planner:
-    """`ask(messages)` returns the gateway's answer: {"action": {...}} or {"error": ...}."""
+    """`ask(messages)` returns the gateway's answer: {"action": {...}} or {"error": ...}.
+
+    With `local`, a small model on this computer gets shorter rules, and `ask(messages, form)`
+    also gets the form that the answer must have. See small.py.
+    """
 
     def __init__(self, port: Port, task_id: str, context: dict[str, Any],
-                 ask: Callable[[list[dict[str, str]]], dict[str, Any]],
+                 ask: Callable[..., dict[str, Any]],
                  finish: Callable[[bool], str], max_steps: int = MAX_STEPS,
                  replay: Replay | None = None,
                  may_use_model: Callable[[str], bool] = lambda why: True,
-                 agree: Callable[[list[str]], bool] | None = None):
+                 agree: Callable[[list[str]], bool] | None = None, local: bool = False):
         self.port, self.task, self.ask, self.finish = port, task_id, ask, finish
         self.max_steps, self.replay, self.may_use_model = max_steps, replay, may_use_model
         self.agree = agree                         # shows the person the plan first
         self.tools = {t["tool"]: t for t in context["tools"]}
+        self.form = small.form(context["tools"]) if local else None
         self.start = [
-            {"role": "system", "text": RULES + "\nTools:\n" + "\n".join(
-                json.dumps(t, ensure_ascii=False) for t in context["tools"])
+            {"role": "system", "text": (
+                small.RULES + "\nTools:\n" + small.tool_list(context["tools"]) if local else
+                RULES + "\nTools:\n" + "\n".join(
+                    json.dumps(t, ensure_ascii=False) for t in context["tools"]))
                 + (DESKTOP_RULES.replace("APPS", ", ".join(context.get("desktop_apps", [])))
                    if "desktop.open" in self.tools else "")
                 + "\nFolders you may use: " + json.dumps(context["folders"])},
@@ -107,8 +115,12 @@ class Planner:
             limit = MAX_RESULT if i >= len(self.steps) - KEEP_WHOLE else 1500
             if len(text) > limit:
                 text = text[:limit] + " ... (shortened)"
-            out += [{"role": "assistant", "text": said}, {"role": "tool", "text": text}]
+            out += [{"role": "assistant", "text": small.in_order(said) if self.form else said},
+                    {"role": "tool", "text": text}]
         return out
+
+    def propose(self, messages: list[dict[str, str]], form: dict[str, Any]) -> dict[str, Any]:
+        return self.ask(messages, form) if self.form else self.ask(messages)
 
     def run(self) -> str:
         done = self.port.history()                 # after a restart: what already happened
@@ -154,7 +166,8 @@ class Planner:
     def planned(self) -> bool:
         """The plan is shown, never carried out as such: each step is still proposed alone."""
         for _ in range(2):
-            a = self.ask([*self.start, {"role": "user", "text": PLAN}]).get("action") or {}
+            a = self.propose([*self.start, {"role": "user", "text": PLAN}],
+                             small.PLAN_FORM).get("action") or {}
             steps = a.get("arguments", {}).get("steps") if a.get("action") == "plan" else None
             if isinstance(steps, list) and steps and all(isinstance(s, str) for s in steps):
                 break
@@ -176,7 +189,7 @@ class Planner:
             if not self.may_use_model(self.replay.why):
                 return None
             self.replay = None
-        return self.ask(self.messages())
+        return self.propose(self.messages(), self.form)
 
     def unchecked(self) -> bool:
         """The core decides what counts. This only saves the model from forgetting."""

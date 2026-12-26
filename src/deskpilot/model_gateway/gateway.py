@@ -9,14 +9,15 @@ import time
 import uuid
 from collections import Counter
 from collections.abc import Callable
-from typing import Any, Literal, Protocol
+from typing import Annotated, Any, Literal, Protocol
 
-from pydantic import JsonValue, ValidationError
+from pydantic import Field, JsonValue, ValidationError
 
 from ..core.contract.models import Sensitivity, Strict
 from ..core.privacy.detectors import Unclassifiable, normalise, scan
 
 MAX_BYTES = 200_000
+MAX_FORM = 60_000
 MAX_WAIT = 30                                 # seconds, also when a provider asks for more
 RETRYABLE = ("RATE_LIMITED", "TIMEOUT", "UNAVAILABLE")
 
@@ -33,6 +34,21 @@ class Message(Strict):
     labels: tuple[Label, ...] = ()
 
 
+class Form(Strict):
+    """The form an answer must have: the few words of JSON schema that we use, and no others.
+    No text patterns and no large counts, because they can keep a model program busy for long."""
+    type: Literal["object", "array", "string", "integer", "number", "boolean", "null"] | None = None
+    const: str | None = None
+    enum: tuple[JsonValue, ...] | None = None
+    properties: dict[str, "Form"] | None = None
+    required: tuple[str, ...] | None = None
+    items: "Form | None" = None
+    anyOf: tuple["Form", ...] | None = None
+    minItems: Annotated[int, Field(ge=0, le=1)] | None = None
+    maxItems: Annotated[int, Field(ge=1, le=100)] | None = None
+    maxLength: Annotated[int, Field(ge=1, le=300)] | None = None
+
+
 class Request(Strict):
     task_id: str
     provider: str
@@ -41,6 +57,7 @@ class Request(Strict):
     attachments: tuple[JsonValue, ...] = ()
     max_output_tokens: int = 1024
     wants_action: bool = False
+    form: Form | None = None                  # used only by a model on this computer
 
 
 class Action(Strict):
@@ -58,6 +75,7 @@ class ProviderError(Exception):
 
 class Provider(Protocol):
     hosted: bool
+    # `constrains = True`: it can force the form of the answer. Hosted providers do not get one.
     def probe(self, model: str) -> dict[str, Any]: ...
     def complete(self, body: bytes, timeout: float) -> dict[str, Any]: ...
     def count_tokens(self, body: bytes) -> int: ...
@@ -147,9 +165,17 @@ class Gateway:
                         raise Blocked("SPLIT_SECRET")
                 if any(h.sensitivity is Sensitivity.SECRET for h in scan(normalise(req.model))):
                     raise Blocked("SECRET_IN_MODEL_NAME")
+                form = {}
+                if req.form and getattr(provider, "constrains", False):
+                    form = {"form": req.form.model_dump(mode="json", exclude_none=True)}
+                    said = json.dumps(form, ensure_ascii=False)
+                    if len(said) > MAX_FORM:
+                        raise Blocked("FORM_TOO_LARGE")
+                    if any(h.sensitivity is Sensitivity.SECRET for h in scan(normalise(said))):
+                        raise Blocked("SECRET_IN_FORM")
                 body = json.dumps({
                     "model": req.model, "max_tokens": req.max_output_tokens,
-                    "wants_action": req.wants_action,
+                    "wants_action": req.wants_action, **form,
                     "messages": [{"role": m.role, "content": t}
                                  for m, t in zip(req.messages, texts, strict=True)]},
                     ensure_ascii=False).encode()

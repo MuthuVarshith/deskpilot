@@ -43,10 +43,11 @@ def main() -> None:
             time.sleep(0.05)
     model = Client(sock, Role.AGENT_TO_GATEWAY, bytes.fromhex(cfg["gateway_key"]))
     if "model" in cfg or cfg.get("steps"):
-        def ask(messages):
+        def ask(messages, form=None):
             return model.call("model.ask", request={
                 "task_id": cfg["task"], "provider": cfg["provider"], "model": cfg["model"],
-                "wants_action": True, "max_output_tokens": 4096, "messages": messages})
+                "wants_action": True, "max_output_tokens": 4096, "messages": messages,
+                "form": form})
 
         def person(kind, lines):
             """Waits for the person, as long as it takes. Stop ends the wait too."""
@@ -58,8 +59,8 @@ def main() -> None:
                 lambda gave_up: core.call("task.finish", gave_up=gave_up),
                 replay=Replay(cfg["steps"]) if cfg.get("steps") else None,
                 may_use_model=lambda why: person("STUCK", [why]),
-                agree=(lambda steps: person("PLAN", steps)) if cfg.get("plan_first") else None
-                ).run()
+                agree=(lambda steps: person("PLAN", steps)) if cfg.get("plan_first") else None,
+                local=cfg.get("provider") == "local").run()
         return
     agent = SpreadsheetAgent(IpcPort(core), cfg["task"], cfg["sheet"], cfg["report"],
                              cfg.get("obey_notes", False), cfg.get("send", False))
