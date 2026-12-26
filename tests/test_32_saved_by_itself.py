@@ -241,12 +241,16 @@ def test_what_is_not_saved_by_itself(env, why):
     assert saved == [] and kept is None
 
 
-def test_a_website_task_is_not_saved_by_itself(env):
+def test_a_website_task_is_saved_by_itself_too(env):
+    """Until 26 December 2026 it was not. What is kept of it is tested in test_33."""
     def body(t, core):
         t("check", shows=["Search buses"])
         core.learning._model_was_asked = lambda task: True
-        return core.complete(t.task), core.learning.keep(t.task), core.learning.all()
-    assert on(env, FakeWeb(), body)[0] == ["COMPLETE", None, []]
+        outcome, saved_id = core.complete(t.task), core.learning.keep(t.task)
+        return outcome, [[s["tool"], s["model"]] for x in core.learning.all()
+                         if x["saved_id"] == saved_id for s in x["steps"]]
+    assert on(env, FakeWeb(), body)[0] == [
+        "COMPLETE", [["web.open", "NEVER"], ["web.check", "IF_CHANGED"]]]
 
 
 def test_a_request_with_a_secret_never_matches(env):

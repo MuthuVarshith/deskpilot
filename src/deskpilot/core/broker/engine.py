@@ -25,7 +25,7 @@ from ..events.state import Operation, TaskState
 from ..events.types import E
 from ..policy import approval_view, rules
 from ..privacy.detectors import has_secret
-from ..learning.place import place
+from ..learning.place import place, spot
 from ..learning.saved import Learning
 from ..privacy.vault import PLACEHOLDER, Vault
 from ..schedule import Schedule
@@ -576,6 +576,10 @@ class Core:
         if tool.worker == "desktop" and hasattr(args, "screen"):
             self.touched[op_id] = place(self._screens(task_id).shown[args.app],
                                         getattr(args, "element", None))
+        if tool.worker == "web" and hasattr(args, "screen"):
+            seen = self._web(task_id).shown
+            if seen.get("screen") == args.screen:
+                self.touched[op_id] = spot(seen, getattr(args, "element", None))
         self.log.append(task_id, (E.DISPATCH_STARTED, op_id, T.DispatchStarted(
             worker=f"act-{tool.worker_for(op.route)}", stop_number=stop_number,
             approval_id=op.approval_id if op.needs_person else None)))
@@ -633,8 +637,11 @@ class Core:
             args = self._tool_args(op)[1]
         except Exception:                         # the data was deleted
             return None
-        return self._observe(op.task_id, tool, tool.after(
+        seen = self._observe(op.task_id, tool, tool.after(
             args, self._context(tool, op), reader or self._reader(tool)), "browser")
+        if tool.worker == "web" and "screen" in seen:
+            self._web(op.task_id).shown = seen
+        return seen
 
     def _show_screen(self, op: Operation, tool: Tool, reader: Callable | None = None) -> Any:
         """After every desktop action the agent sees the window again, masked."""

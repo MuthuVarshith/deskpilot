@@ -24,7 +24,7 @@ Also forbidden by their terms: Cleartrip, Air India, AbhiBus, Wyndham, Target. C
 
 ## Real shops that allow it
 
-They sell goods, not tickets. None has been tried. Which one, if any, is Varshith's choice. The clauses are read again right before a run, because each shop can change them.
+They sell goods, not tickets. Varshith Muthu chose Dick Smith on 26 December 2026. Its [robots.txt](https://www.dicksmith.com.au/robots.txt) lets programs search and open the cart, but not sort or filter, so the task forbids both. The commit tag is `[live shop]`; the run stops in the cart, before “Checkout”. Result: see PROGRESS.md. The clauses are read again right before a run, because each shop can change them.
 
 | Shop | What it says | A run could |
 | --- | --- | --- |

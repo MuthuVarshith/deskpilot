@@ -56,6 +56,11 @@ jobs:
         if: contains(github.event.head_commit.message, '[live sites]')
         shell: bash
         run: python -X utf8 -m evals.sites nvidia nvidia/nemotron-3.5-super-vl-120b-a12b --runs 2 --out sites-out
+      # "[live shop]": one real shop, search and cart, no order. Read its terms again first.
+      - name: One real shop
+        if: contains(github.event.head_commit.message, '[live shop]')
+        shell: bash
+        run: python -X utf8 -m evals.sites nvidia nvidia/nemotron-3.5-super-vl-120b-a12b --jobs shop --out sites-out
       - uses: actions/upload-artifact@v5
         if: contains(github.event.head_commit.message, '[live desktop]')
         with:

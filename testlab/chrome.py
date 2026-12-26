@@ -23,7 +23,8 @@ def program() -> str | None:
 class Chrome:
     def __init__(self, folder: Path, page: str = "about:blank", hosts: tuple[str, ...] = (),
                  log: Path | None = None, shown: bool = False):
-        """No real site can be reached, except `hosts`. `log`: Chrome's own list of requests.
+        """No real site can be reached, except `hosts`. ("*",) opens every site: only
+        for a run on a real shop that a person approved. `log`: Chrome's own list of requests.
         `shown`: with a window on the screen, for a film."""
         self.user_data = str(folder)
         reachable = "".join(f" , EXCLUDE {h}" for h in ("127.0.0.1", *hosts))
@@ -35,7 +36,8 @@ class Chrome:
              f"--user-data-dir={folder}",
              # No real site, ever. With a proxy the proxy would look the names up, so none is used.
              # The second name leads to the same test server, so its frames are of another site.
-             f"--host-resolver-rules=MAP {OTHER} 127.0.0.1 , MAP * ~NOTFOUND{reachable}",
+             *([] if hosts == ("*",) else [
+                 f"--host-resolver-rules=MAP {OTHER} 127.0.0.1 , MAP * ~NOTFOUND{reachable}"]),
              "--no-proxy-server", *([f"--log-net-log={log}"] if log else []),
              "--disable-component-update", "--disable-background-networking",
              *(["--no-sandbox"] if not WINDOWS and os.geteuid() == 0 else []), page],

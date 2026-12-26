@@ -141,7 +141,11 @@ class Trust:
 
     def _read(self, req):
         kind = "read-mcp" if req["driver"].startswith("mcp_") else "read-app"
-        return self.core.pool.call(kind, req, req["timeout"] + 1.0)
+        r = self.core.pool.call(kind, req, req["timeout"] + 1.0)
+        if r["outcome"] != "RESPONDED" and req["driver"] == "mcp_tools":
+            # Asking which tools there are changes nothing. The program may have ended meanwhile.
+            r = self.core.pool.call(kind, req, req["timeout"] + 1.0)
+        return r
 
     def sync(self, server: str) -> dict[str, str]:
         """Save new definitions. New and changed tools are UNREVIEWED; others keep their status."""

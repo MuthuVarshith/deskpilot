@@ -299,7 +299,7 @@ function Question({ q }: { q: NonNullable<View["question"]> }) {
 /** Tools of outside programs. Off until allowed here, and every use is still asked about. */
 function Tools({ failed }: { failed: (why: string) => void }) {
   const [found, setFound] = useState<ToolServer[] | null>(null);
-  const look = () => dp.tools().then(setFound).catch(() => failed(""));
+  const look = () => dp.tools().then(setFound).catch(() => { setFound([]); failed(""); });
   useEffect(() => { void look(); }, []);
   if (!found) return <p className="mt-3 text-sm text-soft">Looking for connected tools</p>;
   return <>{found.map((s) => (
@@ -307,7 +307,8 @@ function Tools({ failed }: { failed: (why: string) => void }) {
       <h2 className="text-xs font-semibold text-soft">Connected program: {s.server}</h2>
       {s.problem && <p className="text-sm text-red">
         {s.problem === "PROGRAM_NOT_FOUND" ? "The program was not found, or it is not allowed."
-          : "The program does not answer."}</p>}
+          : "The program does not answer."} <button type="button" className="underline"
+          onClick={() => { setFound(null); void look(); }}>Look again</button></p>}
       <ul className="divide-y divide-line">{s.tools.map((t) => (
         <li key={t.name} className="flex items-start gap-2 py-1.5 text-sm">
           <span className="min-w-0 flex-1">{words(t.name)}

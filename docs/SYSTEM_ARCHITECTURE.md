@@ -93,7 +93,7 @@ An MCP tool counts as an API route, with its lower evidence limit.
 
 ## 6. Learning cycle
 
-Owner of these rules. Code: `core/learning/saved.py` (what is saved, and which saved task fits a request), `core/learning/place.py` (how a place on the screen is known again) and `agent_host/replay.py` (the repeat).
+Owner of these rules. Code: `core/learning/saved.py` (what is saved, and which saved task fits a request), `core/learning/place.py` (how a place on the screen or on a website is known again) and `agent_host/replay.py` (the repeat).
 
 **A saved task is a list of proposals with slots for the user's own words.** Repeating it sends every step through the same gateway, approvals and verification as before. It needs no model while everything still fits.
 
@@ -104,7 +104,7 @@ Owner of these rules. Code: `core/learning/saved.py` (what is saved, and which s
 ### What is saved
 
 - Only from a task that is COMPLETE. The user can save any such task with the button.
-- **By itself** only if a model was asked in that run, the steps can be repeated, the first one needs no model, and the request holds no secret. So website tasks, a run that only repeated saved steps, and steps with a secret in them are not saved. An action that the user declined makes a task PARTIAL, so it is not saved either. An error while saving never changes the result of the task.
+- **By itself** only if a model was asked in that run, the steps can be repeated, the first one needs no model, and the request holds no secret. So a run that only repeated saved steps, and steps with a secret in them are not saved. An action that the user declined makes a task PARTIAL, so it is not saved either. An error while saving never changes the result of the task.
 - **Not by itself: requests with a condition**, such as "if", "unless", "until", "every" or "all" outside quotes. Saved steps cannot look at what is there this time (see Limits). Such a saved task also never answers a typed request; the user can still run it from the list. The list of words is in English, Hindi, Telugu and Kannada and is not complete.
 - The name is the request, shortened. A task with the same request gets a new version instead of a second entry, and only if its steps changed. The newest 5 versions are kept.
 - **Not by itself: what only the talk explains.** A task that got spoken words while it ran is not saved by itself, because its steps belong to no single sentence. A task that began after other talk is not saved by itself either. A sentence that points back, such as “do it again” or “write that there”, is not compared with saved tasks when there was talk before it. The list of such words is in four languages and is not complete.
@@ -112,7 +112,8 @@ Owner of these rules. Code: `core/learning/saved.py` (what is saved, and which s
 - The request, and the proven steps. Failed attempts and `desktop.look` are left out.
 - **Inputs**: text in quotes, words with a digit, dot, slash or @, and words of the request that appear in an argument. The user can write new ones for each repeat.
 - For a desktop step, the place: the element's role, its name, which of its equals it was, and how many windows were open. If there are equals, also its neighbours. For an answer such as "Yes" or "OK", also the question. For keys, which go to whatever is in front, all buttons, menus and fields of the window.
-- **Never saved**: an approval, a permission, a result, a picture, or a position on the screen. A task with a hidden secret in its request is not saved. If a step holds one, or an action may have changed something unproven, only the request is kept, and a model plans it again.
+- For a step on a website, see "Websites" below.
+- **Never saved**: an approval, a permission, a result, a picture, or a position on the screen. A task with a hidden secret in its request is not saved. If a step holds one, or an action may have changed something unproven, only the request is kept, and a model plans it again. Of a website task the steps before it are kept (see "Websites").
 
 ### Who decides each step
 
@@ -121,6 +122,21 @@ Owner of these rules. Code: `core/learning/saved.py` (what is saved, and which s
 | NEVER | The step repeats without a model | Everything in it came from the user, or it is a fixed command such as Ctrl+S or the button "Save" |
 | IF_CHANGED | It repeats only with the same inputs | The result that `desktop.check` looks for after a sum. With other numbers nobody knows it yet |
 | ALWAYS | A model decides again each time | Text, numbers, files or list entries that are not in the request, so they may have been read. In other applications, also what comes after reading data |
+
+### Websites
+
+Varshith Muthu asked for this on 26 December 2026; before that, website tasks were not saved. The rules above hold, with these differences.
+
+- **A proven beginning is enough.** The steps are kept up to the first one that is marked ALWAYS, holds a secret, or was not proven. There the model goes on. For applications on the desktop such a step still means that no steps are kept. If already the first step is of this kind, nothing is saved.
+- **The place** is the element's role, name, visible text, state (such as ticked), the site of its frame, the heading above it, the address of the page, and what only the person could do on that page. Parts of the address with a digit, and long ones without a dash, are replaced by `*`, and everything after `?` is left out, so that no token is kept.
+- **It must be the only one.** If two elements of the page have the same role and name, the step is not repeated, whatever stands around them. Nothing is chosen by its position. An equal in another part of a long page counts too.
+- **Commands repeat**: a button or link that begins with a word such as Search, Continue, Next, Send or Verify, if no other one on the page begins with the same word. The list is `COMMAND` in `saved.py`.
+- **Choices repeat only if the person named them**: the whole name stands in the request, or the name holds something that the person wrote in quotes or with capital letters ("Select seats on Night Star"), and no other element of that kind on the page holds it. A name with a number that is not in the request, such as a price, does not count, nor does a day alone, such as "15" in a calendar. A city that was typed into a field does not name a bus. Everything else that the model picked is ALWAYS: a bus, a seat, a price, a cookie choice.
+- **Typed text and list options** repeat if they are in the request. A date typed as 2027-01-15 also repeats if the same request says "15 January 2027". "Tomorrow" does not. A text that is added behind another one repeats only into an empty field.
+- **The address** repeats if it holds only the site, words, and values from the request. An address below the front page that was opened later in the task may come from a page, so it is ALWAYS.
+- **A sign-in code, a sign-in and a CAPTCHA** are kept only as "the person does this now", and the person is asked each time. The code is in no step. If the page asks for something else this time, the model goes on.
+- **What the last check looks for** may be a price or a number from the page. It repeats with the same request, and when it is not there, that is no success and the model goes on. With other words in the request, the model decides what to look for.
+- **Waiting.** The browser worker waits for a page as always. If the element is not there, the page is read once more, and then the model goes on.
 
 ### Which request is the same
 
@@ -134,7 +150,7 @@ A wrong "yes" would do the wrong thing, and a wrong "no" only asks the model. So
 
 ### When a repeat ends
 
-The next step is sent only if the last one was VERIFIED. A desktop step is sent only if its place on the new screen equals the saved one. If something was renamed, is missing, doubled, or stands in another row, nothing is pressed. The core then reads the window once more before it sends, as always.
+The next step is sent only if the last one was VERIFIED. A step on the desktop or on a website is sent only if its place on the new screen equals the saved one. If something was renamed, is missing, doubled, or stands in another row, nothing is pressed. The core then reads the window once more before it sends, as always.
 
 The reasons are STEP_NOT_PROVEN, SCREEN_LOOKS_DIFFERENT and NEEDS_A_DECISION. Who started it decides what comes next:
 
@@ -145,7 +161,7 @@ Without a yes, or without a model, the task ends as PARTIAL. If the run that was
 
 With "Show me the plan first", the saved steps are the plan. The lines are made by code, in English, without a model, and nothing starts before the yes.
 
-After a restart the rest of the steps is lost, and the user is asked in the same way. Risky actions ask for approval in every repeat. COMPLETE needs the same evidence as the first time, for desktop work a proven `desktop.check` as the last step.
+After a restart the rest of the steps is lost, and the user is asked in the same way. Risky actions ask for approval in every repeat. COMPLETE needs the same evidence as the first time, for desktop work a proven `desktop.check` as the last step, for websites a proven `web.check`.
 
 ### Corrections
 
@@ -160,6 +176,9 @@ After a restart the rest of the steps is lost, and the user is asked in the same
 - "Forget" does not stop DeskPilot from saving the same task again the next time. The switch does.
 - A number clicked digit by digit is ALWAYS decided again. The same number sent as keys can repeat.
 - A place with the same names but another meaning cannot be noticed.
+- On a website the words for commands are mostly English, so in other languages the model is asked more often. A heading that changes, such as "23 buses found", also ends the repeat.
+- After the model decided one step of a website task, it does the rest too. The saved steps are not taken up again in that run.
+- On a page with several parts, a new choice with the person's word in it is noticed only in the part that is read. An equal name is noticed in all parts.
 - A window that changes its buttons on its own is handed over more often than needed.
 
 ## 7. Tasks at a set time
