@@ -27,7 +27,7 @@ DeskPilot opens its panel without any setting, and says that no AI model is set 
 1. asks for the NVIDIA key. The typing is not shown. The key goes only into Windows Credential Manager, never into a file, an argument or a log;
 2. writes the model, the allowed provider and, if none was chosen before, the folder `Documents\DeskPilot` into `config.json`. Other settings stay;
 3. asks the model for one word and says whether it answered. Only fixed, invented text is sent;
-4. offers the speech model, if this version of DeskPilot has a download for it.
+4. offers the speech model (VOICE.md), about 500 MB.
 
 It can be run again at any time, for example to change the key. DeskPilot reads its settings when it starts.
 
@@ -41,7 +41,7 @@ It can be run again at any time, for example to change the key. DeskPilot reads 
 
 ## 4. Making it
 
-Push to `main` or `part/installer` with `[installer]` in the commit message. `.github/workflows/installer.yml` then makes the installer (`tools/build_installer.py`, `installer/deskpilot.iss`, Inno Setup 6), keeps it as an artifact for 7 days, and tries it (`tools/try_installer.py`): install with the administrator group switched off, look at the files and entries, start from the Start menu, press the buttons, set up an invented key in the console window, update, remove, and check what stayed. No secret is used. Python, SQLite and Inno Setup are fixed by version and SHA-256 or SHA3-256.
+Push to `main` with `[installer]` in the commit message. `.github/workflows/installer.yml` then makes the installer (`tools/build_installer.py`, `installer/deskpilot.iss`, Inno Setup 6), keeps it as an artifact for 7 days, and tries it (`tools/try_installer.py`): install with the administrator group switched off, look at the files and entries, start from the Start menu, press the buttons, set up an invented key in the console window, update, remove, and check what stayed. No secret is used. Python, SQLite and Inno Setup are fixed by version and SHA-256 or SHA3-256.
 
 Measured there on 26 December 2026 (Windows Server 2025, one run): installer 202 MB, 746 MB installed, installing takes about 30 seconds, the button is there 1.3 seconds after the click, and all idle processes together use 178 MB of memory.
 

@@ -1,0 +1,56 @@
+name: The whole of DeskPilot
+# Runs only when the commit message holds "[whole]". One test through every part, with the real
+# program, evals/whole.py. The key is a repository secret of Varshith Muthu. Invented data only.
+on:
+  push:
+    branches: [main]
+permissions:
+  contents: read
+jobs:
+  whole:
+    if: contains(github.event.head_commit.message, '[whole]')
+    runs-on: windows-latest
+    timeout-minutes: 30
+    env:
+      PYTHONPATH: src;.
+      PYTHONUTF8: "1"
+    steps:
+      - uses: actions/checkout@v5
+      - uses: actions/setup-python@v6
+        with:
+          python-version: "3.13"
+      - run: pip install --require-hashes -r requirements.lock
+      - run: python tools/get_sqlite.py
+      - uses: actions/setup-node@v5
+        with:
+          node-version: "22"
+      - name: Build the panel
+        working-directory: desktop
+        run: |
+          npm ci --ignore-scripts
+          npx --no-install install-electron
+          npm run build
+      - run: python -m deskpilot.setup_voice
+      - name: A made Telugu sentence, so that nobody's own voice is needed
+        shell: bash
+        run: python -m venv speaker && . speaker/Scripts/activate && pip install -q piper-tts && python -m evals.say said
+      - name: Four languages through DeskPilot's own voice process
+        if: always()
+        env:
+          DESKPILOT_VOICE_TEST: said
+        run: python -m pytest -s -q -o faulthandler_timeout=200 tests/test_27_real_voice.py
+      - name: Put the key into this machine's Credential Manager
+        if: always()
+        env:
+          NVIDIA_API_KEY: ${{ secrets.NVIDIA_API_KEY }}
+        run: python tools/ci_keys.py
+      - name: Everything together
+        if: always()
+        timeout-minutes: 12
+        run: python -m evals.whole said/te-notepad-maya.wav --out whole-out
+      - uses: actions/upload-artifact@v5
+        if: always()
+        with:
+          name: whole
+          path: whole-out
+          retention-days: 5

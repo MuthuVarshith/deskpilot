@@ -543,7 +543,7 @@ class Core:
             self._picture(op, tool, app, now, used and used["rect"])
         screens = self._screens(op.task_id)
         screens.shown[app] = self._observe(op.task_id, tool, desktop.for_model(
-            screens.add(app, now)), "app")
+            screens.add(app, now), self.vault(op.task_id)), "app")
         return screens.shown[app]
 
     def _picture(self, op: Operation, tool: Tool, app: str, now: dict[str, Any],

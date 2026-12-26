@@ -38,9 +38,11 @@ class Vault:
             hits = scan(t, self.known)
         except Unclassifiable:
             return self.placeholder("UNCHECKED", t)
+        hits = [h for h in hits if h.sensitivity is Sensitivity.SECRET]
+        if not hits:                               # Telugu and others need their joiners
+            return text
         for h in reversed(hits):
-            if h.sensitivity is Sensitivity.SECRET:
-                t = t[:h.start] + self.placeholder(h.kind, t[h.start:h.end]) + t[h.end:]
+            t = t[:h.start] + self.placeholder(h.kind, t[h.start:h.end]) + t[h.end:]
         return t
 
     def mask_all(self, value: Any) -> Any:
@@ -59,7 +61,7 @@ class Vault:
         """A bare number means nothing alone, so the column heading decides too."""
         if not rows:
             return []
-        hidden = {i for i, h in enumerate(rows[0]) if SENSITIVE_HEADER.search(str(h))}
+        hidden = {i for i, h in enumerate(rows[0]) if SENSITIVE_HEADER.search(normalise(str(h)))}
         out = [self.mask_all(rows[0])]
         for r in rows[1:]:
             out.append([self.placeholder("COLUMN", normalise(str(v))) if i in hidden and v != ""

@@ -52,7 +52,7 @@ Ordinary text in which every detector ran and found nothing is allowed. **It is 
 
 | Method | Finds |
 | --- | --- |
-| Field markers and labels | Password boxes, “Account number” |
+| Field markers and labels | Password boxes, “Account number”, and on the screen a short value in or beside a field such as “PIN” (SECURITY_MODEL.md section 8) |
 | Known formats with checksums | Cards, IBAN, some government IDs |
 | Key patterns | Common API key and token shapes |
 | Randomness score | Unusual long strings; can be wrong |

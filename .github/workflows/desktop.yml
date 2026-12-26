@@ -2,7 +2,7 @@ name: Desktop check
 # Runs only when the commit message holds "[desktop". No key and no secret is used here.
 on:
   push:
-    branches: [main, part/desktop]
+    branches: [main]
 permissions:
   contents: read
 jobs:

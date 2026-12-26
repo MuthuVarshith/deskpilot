@@ -12,7 +12,9 @@ from pydantic import BeforeValidator, Field, StringConstraints
 
 from ..contract.models import Risk, Sensitivity, Strict
 from ..learning.place import FIELDS
-from ..privacy.detectors import SENSITIVE_HEADER, Unclassifiable, has_secret, normalise, scan
+from ..privacy import on_screen
+from ..privacy.detectors import Unclassifiable, has_secret
+from ..privacy.on_screen import PRESSABLE
 from ..verify.grade import Finding
 from .tools import Context, Reader, Tool
 
@@ -30,7 +32,6 @@ RISKY = re.compile(
     r"uninstall|install|replace|overwrite|discard|don.t save|reset|sign out|log ?out|shut ?down|"
     r"restart|transfer|permanently|empty|run|accept|agree|allow)\b", re.I)
 AGREES = re.compile(r"^&?(ok|yes|yes to all|continue|confirm|next|finish)$", re.I)
-PRESSABLE = ("Button", "SplitButton", "MenuItem", "Hyperlink")
 SHOWN = ("n", "role", "name", "value", "state")
 
 APPS: dict[str, dict[str, Any]] = {       # what DeskPilot may open, until the user adds more
@@ -128,8 +129,10 @@ class Screens:
         return s
 
 
-def for_model(s: dict[str, Any]) -> dict[str, Any]:
-    """Without what is empty, and without positions and internal numbers."""
+def for_model(s: dict[str, Any], vault: Any) -> dict[str, Any]:
+    """Without what is empty, and without positions and internal numbers. Values that only their
+    place gives away, such as a PIN, are hidden here; the rest is masked with all other text."""
+    s = on_screen.for_model(s, vault.known, lambda text: vault.placeholder("FIELD", text))
     return {**s, "elements": [{k: e[k] for k in SHOWN if e.get(k)} for e in s["elements"]]}
 
 
@@ -159,23 +162,13 @@ def to_cover(s: dict[str, Any], known: frozenset[str]) -> list[list[int]] | None
     if max(len(s["elements"]), len(unlisted)) >= CUT_LIST or has_secret(s["title"], known):
         return None
     all_ = [*s["elements"], *unlisted]
-    hide = [e["rect"] for e in all_ if "password" in e["state"]
-            or len(e["name"]) >= CUT_NAME or len(e["value"]) >= CUT_VALUE
-            or e["value"] and SENSITIVE_HEADER.search(e["name"])
-            or any(has_secret(plain(t), known) for t in (e["name"], e["value"]) if t)]
-    # A card number in four boxes, or "Password:" beside its value: read as one line, too.
-    line, owner = "", []
-    for e in all_:
-        for t in (e["name"], e["value"]):
-            if t and e["role"] not in PRESSABLE and e["rect"] not in hide:
-                t = normalise(plain(t)) + " "
-                line, owner = line + t, owner + [e["rect"]] * len(t)
     try:
-        for h in scan(line, known):
-            if h.sensitivity is Sensitivity.SECRET:
-                hide += owner[h.start:h.end]
+        placed = on_screen.by_place(s, known)
     except Unclassifiable:
         return None
+    hide = [e["rect"] for e in all_ if "password" in e["state"]
+            or len(e["name"]) >= CUT_NAME or len(e["value"]) >= CUT_VALUE
+            or e in placed or on_screen.alone(e, known)]
     return [list(r) for r in dict.fromkeys(tuple(r) for r in hide)]
 
 
