@@ -30,4 +30,4 @@ jobs:
         run: |
           while read -r provider models; do
             echo "== $provider"; python -X utf8 -m evals.live $provider $models || true
-          done < evals/live_models.txt
+          done < <(tr -d '\r' < evals/live_models.txt)
