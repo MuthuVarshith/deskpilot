@@ -52,7 +52,7 @@ def plan(core, e, think, **kw):
     p = Planner(Port, e.task, agent["task.context"](),
                 lambda m: gw.ask({"task_id": e.task, "provider": "brain", "model": "m",
                                   "wants_action": True, "messages": m}),
-                agent["task.finish"], **{k: v for k, v in kw.items() if k in ("max_steps", "replay", "may_use_model")})
+                agent["task.finish"], news=agent["task.words"], **{k: v for k, v in kw.items() if k in ("max_steps", "replay", "may_use_model")})
     return {"outcome": p.run(), "why": p.why, "bodies": brain.bodies,
             "states": [[json.loads(s)["action"], r["state"]] for s, r in p.steps if "state" in r]}
 

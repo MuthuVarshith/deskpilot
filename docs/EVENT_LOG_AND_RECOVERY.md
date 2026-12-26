@@ -31,6 +31,7 @@ The state column shows what replay sets. “None” means the event is a record 
 | Event | State | Main payload |
 | --- | --- | --- |
 | TASK_CREATED | task: RUNNING | Request reference, limits |
+| WORDS_ADDED | None | Reference to what the user said while the task was running, masked like the request. Refused once the task has finished |
 | ACTION_PROPOSED | PROPOSED | The proposal, with personal values as references |
 | ACTION_VALIDATED* | VALIDATED or DENIED | Result, failed checks |
 | POLICY_EVALUATED | APPROVED, DENIED or None | ALLOW, DENY or ASK, risk, route, policy version |
@@ -117,6 +118,8 @@ Recovery finishes before any new action is accepted. The Stop number starts high
 | VERIFICATION_PENDING | Yes, or attempted | Reconcile first |
 | UNCERTAIN | Unknown | Reconcile once, then ask the user |
 | VERIFIED | Yes | Recheck if a later step depends on it, because someone may have changed it |
+
+Words the user added while the task ran (WORDS_ADDED) are part of the request. After a restart the agent gets all of them again.
 
 The task then compares its remaining plan with the real application before continuing.
 

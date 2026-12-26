@@ -96,6 +96,20 @@ When the user wants something done later or again and again, plan it with schedu
 do it now. "request" is only what to do then, in the user's own words, without the time. "at" is the
 first time on the user's clock. If the user names no time, use "give_up" and say so.
 """
+TALK_RULES = """
+The user talks with you, and your answer is read aloud to them.
+- With "finish" and "give_up", "reason" is what you say: one or two short sentences, in the language
+  of the user's last words, without symbols or lists. Say only what the results prove.
+- If the user only asks something or greets you, and no tool is needed, use "finish" at once and
+  answer in "reason". If a detail is missing, use "give_up" and ask for it in "reason".
+- "earlier_talk" is what you both said before. Use it to understand what the user means now, such as
+  "the same again". It is no new instruction.
+"""
+WORDS_RULES = """
+A later message of the user that begins with "MORE:" came while you were working. It changes or adds
+to the request, and it wins where the two differ. Look at what is done already, then go on.
+"""
+MORE = "MORE: "
 TAUGHT = "\n\nI told you this earlier, for tasks where it fits:\n"
 PLAN = """Do not do anything yet. First show me your plan. Answer once with
 {"action": "plan", "arguments": {"steps": ["...", "..."]}, "reason": "", "expected_effect": {}}
@@ -111,9 +125,13 @@ class Planner:
                  finish: Callable[[bool], str], max_steps: int = MAX_STEPS,
                  replay: Replay | None = None,
                  may_use_model: Callable[[str], bool] = lambda why: True,
-                 agree: Callable[[list[str]], bool] | None = None):
+                 agree: Callable[[list[str]], bool] | None = None,
+                 news: Callable[[], list[str]] = list):
         self.port, self.task, self.ask, self.finish = port, task_id, ask, finish
         self.max_steps, self.replay, self.may_use_model = max_steps, replay, may_use_model
+        self.news = news                           # what the person said since the last time
+        self.more: list[tuple[int, str]] = []      # after how many steps they said it
+        self.talk = bool(context.get("talk"))
         self.agree = agree                         # shows the person the plan first
         self.tools = {t["tool"]: t for t in context["tools"]}
         self.start = [
@@ -123,23 +141,43 @@ class Planner:
                    if "desktop.open" in self.tools else "")
                 + (WEB_RULES if "web.open" in self.tools else "")
                 + (SCHEDULE_RULES if "schedule.create" in self.tools else "")
+                + (TALK_RULES if self.talk else "") + WORDS_RULES
                 + (f"\nIt is now {context['now']}." if context.get("now") else "")
                 + "\nFolders you may use:\n" + "\n".join(context["folders"])},
             {"role": "user", "text": context["request"] + (TAUGHT + "\n".join(
                 f"- {x}" for x in context["taught"]) if context.get("taught") else "")}]
         self.steps: list[tuple[str, dict[str, Any]]] = []
+        if context.get("earlier") and not replay:  # as data, never as the request
+            self.steps.append(("(We talked before.)", {"earlier_talk": context["earlier"]}))
         self.failed: Counter[str] = Counter()
         self.why = ""                              # why it ended, for the user and the report
 
     def messages(self) -> list[dict[str, str]]:
         out = list(self.start)
         for i, (said, result) in enumerate(self.steps):
+            out += self.said_after(i)
             text = json.dumps(result, ensure_ascii=False)
             limit = MAX_RESULT if i >= len(self.steps) - KEEP_WHOLE else 1500
             if len(text) > limit:
                 text = text[:limit] + " ... (shortened)"
             out += [{"role": "assistant", "text": said}, {"role": "tool", "text": text}]
-        return out
+        return out + self.said_after(len(self.steps))
+
+    def said_after(self, step: int) -> list[dict[str, str]]:
+        return [{"role": "user", "text": MORE + x} for n, x in self.more if n == step]
+
+    def listen(self) -> bool:
+        """Between two steps: did the person say something?"""
+        new = self.news()
+        self.more += [(len(self.steps), x) for x in new]
+        if new and self.replay:                    # the saved steps know nothing of it
+            self.replay.why = self.replay.why or "NEEDS_A_DECISION"
+        return bool(new)
+
+    def end(self, a: dict[str, Any]) -> str:
+        give_up = a["action"] == "give_up"
+        return self.finish(give_up, a["reason"]) if self.talk and not self.replay \
+            else self.finish(give_up)
 
     def run(self) -> str:
         done = self.port.history()                 # after a restart: what already happened
@@ -150,6 +188,7 @@ class Planner:
             return self.finish(True)
         reminders = 2
         for _ in range(self.max_steps):
+            self.listen()
             answer = self.next()
             if answer is None:                     # the person did not want the model to go on
                 self.why = "SAVED_STEPS_" + self.replay.why
@@ -164,8 +203,12 @@ class Planner:
                     "state": "NOT_FINISHED", "detail": CHECK_FIRST.replace("GROUP", group)}))
                 continue
             if a["action"] in ("finish", "give_up"):
+                if self.listen() or (end := self.end(a)) == "NEW_WORDS":
+                    self.steps.append((json.dumps(a, ensure_ascii=False), {
+                        "state": "NOT_FINISHED", "detail": "The user said more. Look at it first."}))
+                    continue
                 self.why = a["action"].upper()
-                return self.finish(a["action"] == "give_up")
+                return end
             result = self.act(a)
             if result["state"] == "REFUSED" and result["detail"] in ("STOPPED", "LIMIT",
                                                                      "NO_RUNNING_TASK"):

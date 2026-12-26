@@ -1,0 +1,380 @@
+"""The spoken conversation: what the person said, and what DeskPilot says next.
+
+It exists only between talk.on and talk.off, in memory. Rules: docs/SYSTEM_ARCHITECTURE.md,
+section 8. A spoken word can start a task, add to it, stop it and agree to a plan. It can never
+answer an approval, a code or a payment: this file has no way to reach them.
+"""
+
+import re
+import time
+import unicodedata
+import uuid
+from typing import Any
+
+from .privacy.vault import PLACEHOLDER, Vault
+
+PIECE = 160                                       # characters spoken at once, at most
+LONGEST = 600                                     # characters of one answer or read-back
+LINES, LINE = 6, 300                              # the talk that is remembered, and shown
+SPEAK_LIMIT = 30.0                                # the first time, the voice is loaded too
+WISH_LIMIT = 60.0                                 # seconds to start what was read back
+
+# None of these sentences was checked by a native speaker yet (docs/PROGRESS.md).
+SAY: dict[str, dict[str, str]] = {
+    "en": {
+        "said": "You said: {}. I am starting.", "start": "Okay, I am starting.",
+        "again": "I did not understand that well. Please say it again.",
+        "ok": "Okay.", "dropped": "Okay, I will not start.",
+        "screen": "Please answer that on the screen.",
+        "needs": "I need your answer. Please look at the screen.",
+        "stopped": "Stopped. To go on, press Clear Stop on the screen.",
+        "COMPLETE": "Done. Every action was checked.",
+        "PARTIAL": "Only a part of it is done.", "BLOCKED": "I could not do this.",
+        "FAILED": "This did not work.",
+        "UNCERTAIN": "I am not sure that it worked. Please check the application.",
+        "answer": "Only an answer:", "pay": "Please check it and pay in the browser yourself.",
+        "plan": "This is my plan:", "ask": "Shall I start? Say yes or no.",
+        "late": "Your last words came too late. Please say them again.", "hidden": "hidden"},
+    "hi": {
+        "said": "आपने कहा: {}। मैं शुरू कर रहा हूँ।", "start": "ठीक है, मैं शुरू कर रहा हूँ।",
+        "again": "मुझे ठीक से समझ नहीं आया। कृपया फिर से कहिए।",
+        "ok": "ठीक है।", "dropped": "ठीक है, मैं शुरू नहीं करूँगा।",
+        "screen": "कृपया इसका जवाब स्क्रीन पर दीजिए।",
+        "needs": "मुझे आपका जवाब चाहिए। कृपया स्क्रीन देखिए।",
+        "stopped": "रोक दिया। आगे बढ़ने के लिए स्क्रीन पर Clear Stop दबाइए।",
+        "COMPLETE": "काम पूरा हुआ। हर कदम जाँचा गया।",
+        "PARTIAL": "काम का सिर्फ़ एक हिस्सा पूरा हुआ।", "BLOCKED": "मैं यह नहीं कर पाया।",
+        "FAILED": "यह काम नहीं हुआ।",
+        "UNCERTAIN": "मुझे पक्का नहीं पता कि काम हुआ या नहीं। कृपया ऐप में देखिए।",
+        "answer": "यह सिर्फ़ जवाब है:", "pay": "कृपया ब्राउज़र में जाँचकर भुगतान खुद कीजिए।",
+        "plan": "मेरी योजना यह है:", "ask": "क्या मैं शुरू करूँ? हाँ या नहीं कहिए।",
+        "late": "आपकी आख़िरी बात देर से आई। कृपया फिर से कहिए।", "hidden": "छिपी जानकारी"},
+    "te": {
+        "said": "మీరు చెప్పింది: {}. మొదలు పెడుతున్నాను.", "start": "సరే, మొదలు పెడుతున్నాను.",
+        "again": "నాకు సరిగ్గా అర్థం కాలేదు. దయచేసి మళ్లీ చెప్పండి.",
+        "ok": "సరే.", "dropped": "సరే, మొదలు పెట్టను.",
+        "screen": "దయచేసి దీనికి జవాబు స్క్రీన్ మీద ఇవ్వండి.",
+        "needs": "నాకు మీ జవాబు కావాలి. దయచేసి స్క్రీన్ చూడండి.",
+        "stopped": "ఆపేశాను. కొనసాగించడానికి స్క్రీన్ మీద Clear Stop నొక్కండి.",
+        "COMPLETE": "పని పూర్తయింది. ప్రతి దశను సరిచూశాను.",
+        "PARTIAL": "పని కొంత మాత్రమే పూర్తయింది.", "BLOCKED": "ఈ పని చేయలేకపోయాను.",
+        "FAILED": "ఈ పని జరగలేదు.",
+        "UNCERTAIN": "పని జరిగిందో లేదో నాకు ఖచ్చితంగా తెలియదు. దయచేసి యాప్‌లో చూడండి.",
+        "answer": "ఇది జవాబు మాత్రమే:", "pay": "దయచేసి బ్రౌజర్‌లో చూసి మీరే డబ్బు చెల్లించండి.",
+        "plan": "ఇది నా ప్రణాళిక:", "ask": "మొదలు పెట్టనా? అవును లేదా వద్దు అని చెప్పండి.",
+        "late": "మీ చివరి మాటలు ఆలస్యంగా వచ్చాయి. దయచేసి మళ్లీ చెప్పండి.",
+        "hidden": "దాచిన సమాచారం"},
+    "kn": {
+        "said": "ನೀವು ಹೇಳಿದ್ದು: {}. ಶುರು ಮಾಡುತ್ತಿದ್ದೇನೆ.", "start": "ಸರಿ, ಶುರು ಮಾಡುತ್ತಿದ್ದೇನೆ.",
+        "again": "ನನಗೆ ಸರಿಯಾಗಿ ಅರ್ಥವಾಗಲಿಲ್ಲ. ದಯವಿಟ್ಟು ಮತ್ತೆ ಹೇಳಿ.",
+        "ok": "ಸರಿ.", "dropped": "ಸರಿ, ಶುರು ಮಾಡುವುದಿಲ್ಲ.",
+        "screen": "ದಯವಿಟ್ಟು ಇದಕ್ಕೆ ಉತ್ತರವನ್ನು ಸ್ಕ್ರೀನ್ ಮೇಲೆ ಕೊಡಿ.",
+        "needs": "ನನಗೆ ನಿಮ್ಮ ಉತ್ತರ ಬೇಕು. ದಯವಿಟ್ಟು ಸ್ಕ್ರೀನ್ ನೋಡಿ.",
+        "stopped": "ನಿಲ್ಲಿಸಿದ್ದೇನೆ. ಮುಂದುವರಿಸಲು ಸ್ಕ್ರೀನ್ ಮೇಲೆ Clear Stop ಒತ್ತಿ.",
+        "COMPLETE": "ಕೆಲಸ ಮುಗಿದಿದೆ. ಪ್ರತಿ ಹಂತವನ್ನೂ ಪರಿಶೀಲಿಸಿದ್ದೇನೆ.",
+        "PARTIAL": "ಕೆಲಸ ಸ್ವಲ್ಪ ಮಾತ್ರ ಮುಗಿದಿದೆ.", "BLOCKED": "ಈ ಕೆಲಸ ಮಾಡಲು ಆಗಲಿಲ್ಲ.",
+        "FAILED": "ಈ ಕೆಲಸ ಆಗಲಿಲ್ಲ.",
+        "UNCERTAIN": "ಕೆಲಸ ಆಯಿತೋ ಇಲ್ಲವೋ ನನಗೆ ಖಚಿತವಿಲ್ಲ. ದಯವಿಟ್ಟು ಆ್ಯಪ್‌ನಲ್ಲಿ ನೋಡಿ.",
+        "answer": "ಇದು ಉತ್ತರ ಮಾತ್ರ:", "pay": "ದಯವಿಟ್ಟು ಬ್ರೌಸರ್‌ನಲ್ಲಿ ಪರಿಶೀಲಿಸಿ ನೀವೇ ಹಣ ಪಾವತಿಸಿ.",
+        "plan": "ಇದು ನನ್ನ ಯೋಜನೆ:", "ask": "ಶುರು ಮಾಡಲೇ? ಹೌದು ಅಥವಾ ಬೇಡ ಎಂದು ಹೇಳಿ.",
+        "late": "ನಿಮ್ಮ ಕೊನೆಯ ಮಾತುಗಳು ತಡವಾಗಿ ಬಂದವು. ದಯವಿಟ್ಟು ಮತ್ತೆ ಹೇಳಿ.",
+        "hidden": "ಮರೆಮಾಡಿದ ಮಾಹಿತಿ"},
+}
+SCRIPTS = {"hi": ("\u0900", "\u097f"), "te": ("\u0c00", "\u0c7f"), "kn": ("\u0c80", "\u0cff")}
+
+# Only when they are all that was said: "do not stop at the first one" stops nothing.
+WORDS = {
+    "STOP": """stop|stop it|stop now|stop please|please stop|stop that|halt
+        |रुको|रुक जाओ|रुकिए|रोको|रोक दो|बंद करो|स्टॉप
+        |ఆపు|ఆపండి|ఆపేయ్|ఆపేయండి|ఆగు|ఆగండి|స్టాప్
+        |ನಿಲ್ಲಿಸು|ನಿಲ್ಲಿಸಿ|ನಿಲ್ಲು|ನಿಲ್ಲಿ|ಸ್ಟಾಪ್""",
+    "NO": """no|nope|no no|wrong|that is wrong|that's wrong|cancel|cancel it|don't|do not
+        |do not start|don't start|not that
+        |नहीं|नही|मत करो|गलत|ग़लत|ना|रद्द करो|नो
+        |వద్దు|కాదు|తప్పు|లేదు|రద్దు చేయి|నో
+        |ಬೇಡ|ಅಲ್ಲ|ಇಲ್ಲ|ತಪ್ಪು|ರದ್ದು ಮಾಡು|ನೋ""",
+    "YES": """yes|yes please|yeah|yep|ok|okay|start|yes start|go ahead|do it
+        |हाँ|हां|हा|जी हाँ|जी हां|ठीक है|शुरू करो|यस|ओके
+        |అవును|సరే|మొదలు పెట్టు|మొదలుపెట్టు|ఎస్|ఓకే
+        |ಹೌದು|ಸರಿ|ಶುರು ಮಾಡು|ಯೆಸ್|ಓಕೆ""",
+}
+
+
+def plain(text: str) -> str:
+    """Small letters, without punctuation, joiners and repeats, for comparing whole answers."""
+    t = unicodedata.normalize("NFC", text).casefold().replace("’", "'")
+    words = "".join(c if c.isalnum() or c == "'" or unicodedata.category(c)[0] == "M" else
+                    "" if c in "\u200b\u200c\u200d" else " " for c in t).split()
+    words = [w for w in words if w != "deskpilot"]
+    return " ".join(w for i, w in enumerate(words) if i == 0 or w != words[i - 1])
+
+
+MEANS = {plain(w): what for what, line in WORDS.items() for w in line.split("|")}
+
+
+def language(text: str) -> str:
+    """By the letters. English words inside a sentence of another language do not decide."""
+    count = {k: sum(a <= c <= b for c in text) for k, (a, b) in SCRIPTS.items()}
+    best = max(count, key=lambda k: count[k])
+    return best if count[best] else "en"
+
+
+def cut(text: str, size: int = PIECE) -> list[str]:
+    """Pieces of whole sentences if possible, or of whole words."""
+    out, text = [], " ".join(text.split())
+    while len(text) > size:
+        ends = [m.end() for m in re.finditer(r"[.!?:;।](?=\s)", text[:size])]
+        at = ends[-1] if ends else text.rfind(" ", 1, size)
+        at = at if at > 0 else size
+        out.append(text[:at].strip())
+        text = text[at:].strip()
+    return [*out, text] if text else out
+
+
+def shorter(text: str, size: int) -> str:
+    text = " ".join(text.split())
+    return text if len(text) <= size else (cut(text, size - 1)[0] + "…")
+
+
+class Talk:
+    """`program` gives the lock, the ear, the workers and the start of a task. Every method that
+    does not say otherwise is called with the lock held."""
+
+    def __init__(self, program: Any) -> None:
+        self.p, self.on = program, False
+        self.lang = "en"
+        self._forget()
+
+    def _forget(self) -> None:
+        self.lines: list[dict[str, str]] = []
+        self.queue: list[dict[str, Any]] = []
+        self.delivered: set[str] = set()          # sentences the panel was given as sound
+        self.wish: dict[str, Any] | None = None
+        self.plan: dict[str, str] | None = None   # the question that was read aloud
+        self.told: set[str] = set()               # what the person was already called for
+        self.stopped = False
+        self.knows: dict[str, list[dict[str, str]]] = {}     # task: the talk before it
+        self.turn = getattr(self, "turn", 0) + 1
+
+    # -- on and off -----------------------------------------------------------------------
+
+    def folder(self, what: str):
+        return self.p.data.parent / what
+
+    def switch_on(self) -> dict[str, Any]:
+        if not (self.folder("speech") / "tokens.txt").exists():
+            return {"refused": "NO_SPEECH_MODEL"}
+        if next(self.folder("voices").rglob("*.onnx"), None) is None:
+            return {"refused": "NO_VOICE_MODEL"}
+        if not self.on:
+            self._forget()
+            self.stopped = self.p.core.pool.control.stopped       # nothing new to tell
+            self.on = True
+        return {}
+
+    def switch_off(self) -> dict[str, Any]:
+        self.on = False
+        self._forget()
+        return {}
+
+    def view(self) -> dict[str, Any]:
+        return {"on": self.on, "waiting": len(self.queue), "lines": self.lines[-LINES:]}
+
+    # -- speaking ---------------------------------------------------------------------------
+
+    def _safe(self, text: str, task_id: str | None = None) -> str:
+        """A secret is neither spoken nor shown, and no placeholder is read aloud."""
+        vault = self.p.core.vault(task_id) if task_id else Vault()
+        text = "".join(c if c.isprintable() or c in "\u200c\u200d" else " " for c in text)
+        return PLACEHOLDER.sub(SAY[self.lang]["hidden"], Vault().mask(vault.mask(text)))
+
+    def _say(self, text: str) -> str:
+        """Puts it at the end of the queue. The answer is the id of its last piece."""
+        self._line("DESKPILOT", text)
+        last = ""
+        for piece in cut(text):
+            last = str(uuid.uuid4())
+            self.queue.append({"id": last, "text": piece, "lang": language(piece)
+                               if language(piece) != "en" else language(text), "starts": False})
+        return last
+
+    def say(self, *names: str) -> str:
+        return self._say(" ".join(SAY[self.lang][n] for n in names))
+
+    def _line(self, who: str, text: str) -> None:
+        self.lines = [*self.lines, {"who": who, "text": shorter(text, LINE)}][-LINES:]
+
+    def _quiet(self) -> None:
+        self.queue.clear()
+        self.turn += 1
+
+    def next(self) -> dict[str, Any] | None:
+        """Called WITHOUT the lock, which is not held while the voice works."""
+        with self.p.lock:
+            if not self.on or not self.queue:
+                return None
+            item, turn = self.queue.pop(0), self.turn
+        r = self.p.core.pool.call("read-speak", {
+            "driver": "speak", "text": item["text"], "lang": item["lang"],
+            "folder": str(self.folder("voices"))}, SPEAK_LIMIT)
+        with self.p.lock:
+            if not self.on or turn != self.turn:  # the person spoke meanwhile
+                return None
+            if r["outcome"] != "RESPONDED":       # what was never heard can start nothing
+                return {"refused": r["detail_code"]}
+            self.delivered.add(item["id"])
+            if self.wish and self.wish["id"] == item["id"]:
+                self.wish["until"] = time.monotonic() + WISH_LIMIT
+            return {"id": item["id"], "text": item["text"], "pcm": r["body"]["pcm"],
+                    "rate": r["body"]["rate"], "starts": item["starts"]}
+
+    # -- hearing ----------------------------------------------------------------------------
+
+    def heard(self, pcm: str, more: bool) -> dict[str, Any]:
+        """Called WITHOUT the lock."""
+        if not self.on:
+            return {"refused": "TALK_IS_OFF"}
+        r = self.p.hear(pcm, more, live=True)
+        if "text" not in r:
+            return r
+        with self.p.lock:
+            if not self.on:
+                return {"refused": "TALK_IS_OFF"}
+            return {**r, "stop": True} if self.understood(r["text"], r["doubtful"]) else r
+
+    def understood(self, text: str, doubtful: bool) -> bool:
+        """What the words mean now. True: the panel must press the real Stop."""
+        core, means, running = self.p.core, MEANS.get(plain(text)), self.p.busy()
+        if doubtful and means is None:
+            self.wish = None
+            self._quiet()
+            self.say("again")
+            return False
+        if means is None or language(text) != "en":        # "stop" keeps the language
+            self.lang = language(text)
+        self._quiet()
+        if means == "STOP" and running:
+            self.wish = None
+            return True
+        if core.pool.control.stopped:
+            self.wish = None
+            self.say("stopped")
+            return False
+        if running:
+            self._while_working(text, means)
+            return False
+        before = list(self.lines)
+        self._line("YOU", self._safe(text))
+        if means in ("STOP", "NO"):
+            if self.wish:
+                self.wish = None
+                self.say("dropped")
+        elif means == "YES":
+            if self.wish and self.wish["id"] in self.delivered:
+                self._offer(self.wish, "start")
+            elif self.wish:
+                self._offer(self.wish, "said")
+        else:
+            self._offer({"text": text, "earlier": before}, "said")
+        return False
+
+    def _offer(self, wish: dict[str, Any], how: str) -> None:
+        """Read back what will start. Only the last piece starts it, once it was given out."""
+        shown = shorter(self._safe(wish["text"]), LONGEST).rstrip(" .।")
+        id = self._say(SAY[self.lang][how].format(shown))
+        self.queue[-1]["starts"] = True
+        self.wish = {**wish, "id": id, "until": 0.0}
+
+    def _while_working(self, text: str, means: str | None) -> None:
+        task_id, q = self.p.current, self.p.question
+        if self._screen_only(task_id):            # not even kept: it may be a code
+            self.say("screen")
+            return
+        self._line("YOU", self._safe(text, task_id))
+        if q and (q["task_id"], q["kind"], q["answer"]) == (task_id, "PLAN", "WAIT"):
+            heard = self.plan and self.plan["task"] == task_id \
+                and self.plan["id"] in self.delivered
+            if means == "NO" or means == "YES" and heard:
+                self.p.go_on(task_id, "PLAN", means == "YES")
+                if means == "YES":
+                    self.say("ok")
+            else:
+                self.plan = {"task": task_id, "id": self.say("ask")}
+        elif self.p.core.add_words(task_id, text):
+            self.say("ok")
+        else:
+            self.say("late")
+
+    def _screen_only(self, task_id: str) -> bool:
+        q = self.p.question
+        return any(o.state.value == "AWAITING_APPROVAL"
+                   for o in self.p.core.log.tasks[task_id].operations.values()) \
+            or bool(q and (q["task_id"], q["kind"], q["answer"]) == (task_id, "STUCK", "WAIT"))
+
+    def go(self, id: str) -> dict[str, Any]:
+        """The read-back was played and nobody objected."""
+        w = self.wish
+        if not self.on or w is None or w["id"] != id or id not in self.delivered \
+                or time.monotonic() > w["until"]:
+            return {"refused": "NOT_WANTED_ANY_MORE"}
+        self.wish = None
+        r = self.p.start_task(w["text"], earlier=w["earlier"])
+        return {k: v for k, v in r.items() if k == "refused"}
+
+    # -- what happens in the work ----------------------------------------------------------
+
+    def about(self, task_id: str) -> dict[str, Any]:
+        """For the planner: does the person listen, and what was said before this task?"""
+        if not self.on:
+            return {}
+        return {"talk": True, "earlier": self.p.core.vault(task_id).mask_all(
+            self.knows.setdefault(task_id, []))}
+
+    def look(self, waiting: list[dict[str, Any]], question: dict[str, Any] | None) -> None:
+        """From each view of the panel: call the person once for each thing on the screen."""
+        if not self.on:
+            return
+        stopped = self.p.core.pool.control.stopped
+        if stopped and not self.stopped:
+            self._quiet()
+            self.wish = None
+            self.say("stopped")
+        self.stopped = stopped
+        if stopped:
+            return
+        for a in waiting:
+            if a["fingerprint"] not in self.told:          # asked again after its time: said once
+                self.told.add(a["fingerprint"])
+                self.say("needs")
+        if question and (key := question["task_id"] + question["kind"]) not in self.told:
+            self.told.add(key)
+            if question["kind"] != "PLAN":
+                self.say("needs")
+                return
+            lines = [self._safe(x, question["task_id"]) for x in question["lines"]]
+            self._say(" ".join([SAY[self.lang]["plan"], *(
+                x if x[-1:] in ".!?।" else x + "." for x in lines)]))
+            self.plan = {"task": question["task_id"], "id": self.say("ask")}
+
+    def ended(self, task_id: str, outcome: str, gave_up: bool, says: Any) -> None:
+        """The evidence decides what is claimed. The model's words come after that."""
+        t = self.p.core.log.tasks[task_id]
+        if not self.on or t.status == "RUNNING" or self.p.core.pool.control.stopped:
+            return
+        q = self.p.question
+        if q and (q["task_id"], q["answer"]) == (task_id, "NO"):
+            self.say("dropped" if q["kind"] == "PLAN" else outcome)
+            return
+        words = shorter(self._safe(says, task_id), LONGEST) \
+            if isinstance(says, str) and task_id in self.knows else ""
+        fixed = SAY[self.lang]
+        if outcome == "COMPLETE":
+            self._say(words or fixed["COMPLETE"])
+            if self.p.core.your_turn(task_id) == "PAYMENT":
+                self.say("pay")
+        elif words and not gave_up and not t.operations and not t.refused:
+            self._say(f"{fixed['answer']} {words}")
+        else:                                     # only a reason for not doing it is passed on
+            self._say(f"{fixed[outcome]} {words if gave_up else ''}")
+        if self.p.core.unread(task_id):
+            self.say("late")

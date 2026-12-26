@@ -18,12 +18,14 @@ from .ipc.auth import Role, role_key
 from .learning.saved import NotSaved
 from .mcp_trust.trust import NotAllowed, Trust
 from .schedule import NotPlanned
+from .talk import Talk
 
 SHELL_RESTARTS = 3
 SHELL_START = 45.0                                # seconds for the panel to connect
 NO_PANEL = 3                                      # exit code: the panel does not stay open
 AGENT_START = 30.0
 LOOK_EVERY = 5.0                                  # seconds between looks at the planned tasks
+WITHOUT_LOCK = frozenset({"voice.hear", "talk.heard", "talk.next"})        # speech takes seconds
 HEAR_LIMIT = 45.0                                 # the first time, the speech model is loaded too
 
 
@@ -55,6 +57,7 @@ class Program:
         self.films: dict[str, str] = {}           # task: where its film is
         self.restarts = self.shells = 0
         self.failed = False
+        self.talk = Talk(self)
 
     # -- processes ---------------------------------------------------------------
 
@@ -65,7 +68,7 @@ class Program:
         self.server, secret = api.serve(
             self.data, "core", {Role.SHELL: {**table[Role.SHELL], **self.shell_calls()},
                                 Role.GATEWAY: table[Role.GATEWAY]},
-            lock=self.lock, gone=self.left)
+            lock=self.lock, gone=self.left, free=WITHOUT_LOCK)
         self.shell_key = role_key(secret, Role.SHELL).hex()
         self.gateway_address = api.new_address(self.data, "gateway")
         self.gateway_key = secrets.token_hex(32)
@@ -160,7 +163,9 @@ class Program:
             self.data, "agent", {Role.AGENT: {
                 **api.methods(core, task_id)[Role.AGENT],
                 "task.ask": lambda kind, lines: self.ask_person(task_id, kind, lines),
-                "task.finish": lambda gave_up=False: self.finished(task_id, gave_up)}},
+                "task.context": lambda: {**core.context(task_id), **self.talk.about(task_id)},
+                "task.finish": lambda gave_up=False, says="": self.finished(
+                    task_id, gave_up, says)}},
             lock=self.lock, connections=1, gone=lambda role: self.agent_left(task_id, server))
         core.pool.start_process("deskpilot.agent_host.main", {
             "core": str(server.path), "core_key": role_key(secret, Role.AGENT).hex(),
@@ -204,7 +209,9 @@ class Program:
     def shell_calls(self) -> dict[str, Any]:
         return {"task.start": lambda request, plan=False, film=False: self.start_task(
                     request, plan, film), "app.view": self.view, "app.quit": self.quit.set,
-                "voice.hear": self.hear, "saved.save": self.save, "saved.run": self.run_saved,
+                "voice.hear": self.hear, "talk.on": self.talk.switch_on,
+                "talk.off": self.talk.switch_off, "talk.heard": self.talk.heard,
+                "talk.next": self.talk.next, "talk.go": self.talk.go, "saved.save": self.save, "saved.run": self.run_saved,
                 "saved.forget": self.core.learning.forget, "saved.go_on": self.go_on,
                 "schedule.add": self.plan_task, "schedule.forget": self.forget_planned,
                 "schedule.run_now": self.run_missed,
@@ -258,7 +265,7 @@ class Program:
             return {"refused": str(why)}
         return {}
 
-    def finished(self, task_id: str, gave_up: bool = False) -> str:
+    def finished(self, task_id: str, gave_up: bool = False, says: str = "") -> str:
         outcome = self.core.complete(task_id, gave_up)
         if task_id in self.core.filming and self.core.log.tasks[task_id].status != "RUNNING":
             self.films[task_id] = ""
@@ -267,6 +274,7 @@ class Program:
                     "driver": "film_save", "folder": str(self.data.parent / "recordings")}, 60.0)
                 if r["outcome"] == "RESPONDED":
                     self.films[task_id] = r["body"]["path"]
+        self.talk.ended(task_id, outcome, gave_up is not False, says)
         return outcome
 
     def run_saved(self, saved_id: str, values: list[str], film: bool = False) -> dict[str, Any]:
@@ -276,13 +284,13 @@ class Program:
             return {"refused": str(why)}
         return self.start_task(s["request"], film=film, saved_id=saved_id, steps=s["steps"])
 
-    def hear(self, pcm: str, more: bool) -> dict[str, Any]:
+    def hear(self, pcm: str, more: bool, live: bool = False) -> dict[str, Any]:
         """The person's own voice from the panel, as text for the panel. It starts nothing, and
-        neither the sound nor the text is logged."""
+        neither the sound nor the text is logged. `live`: sound without speech is expected."""
         if not isinstance(pcm, str) or not isinstance(more, bool):
             return {"refused": "BAD_SOUND"}
         r = self.core.pool.call("read-voice", {
-            "driver": "hear", "pcm": pcm, "more": more,
+            "driver": "hear", "pcm": pcm, "more": more, **({"live": True} if live else {}),
             "folder": str(self.data.parent / "speech")}, HEAR_LIMIT)
         if r["outcome"] != "RESPONDED":
             return {"refused": r["detail_code"]}
@@ -291,7 +299,8 @@ class Program:
 
     def start_task(self, request: str, plan: bool = False, film: bool = False,
                    saved_id: str | None = None,
-                   steps: list[dict[str, Any]] | None = None) -> dict[str, Any]:
+                   steps: list[dict[str, Any]] | None = None,
+                   earlier: list[dict[str, str]] | None = None) -> dict[str, Any]:
         if not isinstance(request, str) or not request.strip() or len(request) > 10_000:
             return {"refused": "EMPTY_OR_TOO_LONG"}
         if self.core.pool.control.stopped:
@@ -302,6 +311,8 @@ class Program:
             return {"refused": "NO_MODEL"}
         self.current = self.core.create_task(request.strip(), saved_id=saved_id)
         hide = self.core.vault(self.current).mask_all            # as in every other proposal
+        if earlier is not None:
+            self.talk.knows[self.current] = earlier
         if film is True:
             self.core.filming[self.current] = True
         self.start_agent(self.current, hide(steps) if steps else None, plan is True)
@@ -335,6 +346,8 @@ class Program:
             if q and (q["task_id"], q["answer"]) == (t.task_id, "WAIT") and t.status == "RUNNING":
                 out["question"] = {k: q[k] for k in ("task_id", "kind", "lines")}
             out["waiting"] = api.methods(core, None)[Role.SHELL]["approval.waiting"]()
+        self.talk.look(out["waiting"], out["question"])
+        out["talk"] = self.talk.view()
         return out
 
 

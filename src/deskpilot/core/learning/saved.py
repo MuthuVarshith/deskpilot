@@ -99,7 +99,7 @@ def learn(core, task_id: str) -> dict[str, Any]:
     t = core.log.tasks.get(task_id)
     if t is None or t.status != "COMPLETE":
         raise NotSaved("NOT_PROVEN")
-    request = json.loads(core.log.value(t.request_ref) or '""')
+    request = core.asked(task_id)                  # with what the person added while it ran
     if not request or PLACEHOLDER.search(request) or OPEN in request:
         raise NotSaved("HOLDS_A_SECRET")
     kept, sound, data = [], True, False
