@@ -75,8 +75,8 @@ def test_a_client_that_ignores_the_server_proof_still_fails(server):
     framing.send(sock, {"role": "SHELL", "nonce": "0" * 64})
     framing.recv(sock)
     framing.send(sock, {"proof": "0" * 64})
-    framing.send(sock, {"n": 1, "method": "approval.decide", "params": {"approve": True}})
-    with pytest.raises(framing.Closed):
+    with pytest.raises(framing.Closed):           # the server may have hung up already
+        framing.send(sock, {"n": 1, "method": "approval.decide", "params": {"approve": True}})
         framing.recv(sock)
     assert server.calls == []
 
