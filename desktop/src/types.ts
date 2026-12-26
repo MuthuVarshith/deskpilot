@@ -20,6 +20,8 @@ export type Bridge = {
   setOpen(open: boolean): void;
   setSize(width: number, height: number): void;
   start(request: string): Promise<{ task_id?: string; refused?: string }>;
+  listen(on: boolean): Promise<unknown>;          // the microphone is refused at all other times
+  hear(pcm: string, more: boolean): Promise<{ text?: string; refused?: string }>;
   decide(approvalId: string, fingerprint: string, approve: boolean): Promise<unknown>;
   stop(): Promise<boolean>;
   clearStop(): Promise<unknown>;

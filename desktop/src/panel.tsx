@@ -35,6 +35,10 @@ const REFUSED: Record<string, string> = {
   STOPPED: "DeskPilot is stopped. Clear Stop first.",
   BUSY: "Another task is still running.",
   NO_MODEL: "No AI model is set up yet.",
+  NO_SPEECH_MODEL: "Voice is not set up on this computer yet.",
+  NOTHING_HEARD: "Nothing was heard. Try again, a little closer to the microphone.",
+  TOO_LONG: "That was longer than 30 seconds. Say it in a shorter way.",
+  NO_MICROPHONE: "No microphone could be used. Check the Windows microphone setting.",
   EMPTY_OR_TOO_LONG: "Write between 1 and 10,000 characters.",
 };
 const WARNINGS: Record<string, string> = {
@@ -160,6 +164,90 @@ const stopNow = async (failed: (why: string) => void) => {
     failed("Stop did not get through. Press the shortcut, or quit.");
 };
 
+const LISTEN_LIMIT = 30_000, PIECE = 480_000;             // bytes; one message is limited to 1 MB
+
+/** Records until `stop` is called. The sound stays in this page's memory. */
+async function record(): Promise<{ stop: () => Promise<Uint8Array> }> {
+  const mic = await navigator.mediaDevices.getUserMedia({ audio: { channelCount: 1 } });
+  const parts: Blob[] = [], r = new MediaRecorder(mic);
+  r.ondataavailable = (e) => parts.push(e.data);
+  const ended = new Promise<void>((done) => { r.onstop = () => done(); });
+  r.start();
+  return { stop: async () => {
+    if (r.state !== "inactive") r.stop();
+    await ended;
+    mic.getTracks().forEach((t) => t.stop());               // the microphone light goes out here
+    const raw = await new Blob(parts).arrayBuffer();
+    const sound = (await new OfflineAudioContext(1, 1, 16000).decodeAudioData(raw))
+      .getChannelData(0);
+    const pcm = new DataView(new ArrayBuffer(sound.length * 2));
+    sound.forEach((x, i) => pcm.setInt16(i * 2, Math.max(-1, Math.min(1, x)) * 32767, true));
+    return new Uint8Array(pcm.buffer);
+  } };
+}
+
+const base64 = (b: Uint8Array) => {
+  let s = "";
+  for (let i = 0; i < b.length; i += 8192) s += String.fromCharCode(...b.subarray(i, i + 8192));
+  return btoa(s);
+};
+
+async function understand(pcm: Uint8Array): Promise<{ text?: string; refused?: string }> {
+  for (let i = 0; ; i += PIECE) {
+    const more = i + PIECE < pcm.length;
+    const r = await dp.hear(base64(pcm.subarray(i, i + PIECE)), more);
+    if (!more || r.refused !== undefined) return r;
+  }
+}
+
+/** Press, speak, press again. What was heard goes into the line above. It starts nothing. */
+function Microphone({ heard, failed }: { heard: (t: string) => void; failed: (w: string) => void }) {
+  const [state, setState] = useState<"off" | "on" | "writing">("off");
+  const now = useRef<{ stop: () => Promise<Uint8Array> } | null>(null);
+  const timer = useRef<number | undefined>(undefined);
+  const finish = async () => {
+    const r = now.current;
+    if (!r) return;
+    now.current = null;
+    clearTimeout(timer.current);
+    setState("writing");
+    try {
+      const pcm = await r.stop();
+      await dp.listen(false);
+      const a = await understand(pcm);
+      if (a.text) heard(a.text); else failed(a.refused ?? "NOTHING_HEARD");
+    } catch { failed(""); }
+    setState("off");
+  };
+  useEffect(() => () => {                                    // the panel closed: forget the sound
+    clearTimeout(timer.current);
+    void now.current?.stop().catch(() => undefined);
+    void dp.listen(false);
+  }, []);
+  const press = async () => {
+    if (state === "on") return finish();
+    failed("-");
+    await dp.listen(true);
+    try { now.current = await record(); } catch {
+      await dp.listen(false);
+      return failed("NO_MICROPHONE");
+    }
+    setState("on");
+    timer.current = window.setTimeout(() => void finish(), LISTEN_LIMIT);
+  };
+  const label = { off: "Speak", on: "Finish speaking", writing: "Writing it down" }[state];
+  return (
+    <button type="button" aria-label={label} title={label} aria-pressed={state === "on"}
+      disabled={state === "writing"} onClick={() => void press()}
+      className={`grid size-9 shrink-0 place-items-center rounded-full disabled:opacity-45 ${
+        state === "on" ? "bg-red text-card" : "bg-well text-ink"}`}>
+      <svg width="18" height="18" viewBox="0 0 24 24" fill="none" stroke="currentColor"
+        strokeWidth="2" strokeLinecap="round" aria-hidden>
+        <rect x="9" y="3" width="6" height="11" rx="3" fill="currentColor" />
+        <path d="M5.5 11.5a6.5 6.5 0 0 0 13 0M12 18v3" /></svg>
+    </button>);
+}
+
 function Panel({ v }: { v: View | null }) {
   const [text, setText] = useState("");
   const [problem, setProblem] = useState("");
@@ -212,6 +300,10 @@ function Panel({ v }: { v: View | null }) {
             if (e.key === "Escape") dp.setOpen(false); }}
           className="min-w-0 flex-1 bg-transparent py-1.5 text-[15px] outline-none
             placeholder:text-soft" />
+        <Microphone heard={(t) => { setText((old) => (old.trim() ? `${old.trim()} ` : "") + t);
+            box.current?.focus(); }}
+          failed={(w) => setProblem(w === "-" ? "" : REFUSED[w]
+            ?? "The voice part did not work. Type it instead.")} />
         <Button kind="main" disabled={!text.trim()} onClick={() => void send()}>Start</Button>
       </div>}
       <div className="flex items-center gap-3 px-1 pt-1 text-xs">

@@ -36,6 +36,8 @@ if (!app.commandLine.hasSwitch("no-sandbox")) app.enableSandbox();
 let win: BrowserWindow;
 let core: CoreClient;
 let open = false;
+let listening = false;               // true only between the person's two presses of the microphone
+const LISTEN_LIMIT = 30_000;
 
 /** The page is as large as what it shows. The bottom right corner stays where it is. */
 function resize(width: unknown, height: unknown): void {
@@ -79,8 +81,14 @@ async function refresh(): Promise<void> {
 }
 
 async function start(): Promise<void> {
-  session.defaultSession.setPermissionRequestHandler((_w, _p, done) => done(false));
-  session.defaultSession.setPermissionCheckHandler(() => false);
+  // Only sound, only for our own page, and only while the person has the microphone switched on.
+  session.defaultSession.setPermissionRequestHandler((w, permission, done, details) => {
+    const kinds = (details as { mediaTypes?: string[] }).mediaTypes ?? [];
+    done(listening && w === win.webContents && w.getURL() === PAGE && permission === "media"
+      && kinds.length === 1 && kinds[0] === "audio");
+  });
+  session.defaultSession.setPermissionCheckHandler((w, permission, _origin, details) =>
+    listening && w === win.webContents && permission === "media" && details.mediaType === "audio");
   app.on("web-contents-created", (_e, c) => {
     c.on("will-navigate", (e) => e.preventDefault());
     c.on("will-attach-webview", (e) => e.preventDefault());
@@ -103,6 +111,13 @@ async function start(): Promise<void> {
   ipcMain.on("open", (e, wanted: unknown) => { if (ours(e)) place(wanted === true); });
   ipcMain.on("size", (e, w: unknown, h: unknown) => { if (ours(e)) resize(w, h); });
   answer("start", (request) => core.call("task.start", { request }));
+  let limit: NodeJS.Timeout | undefined;
+  answer("listen", async (on) => {
+    listening = on === true;
+    clearTimeout(limit);
+    if (listening) limit = setTimeout(() => { listening = false; }, LISTEN_LIMIT + 2000);
+  });
+  answer("hear", (pcm, more) => core.call("voice.hear", { pcm, more: more === true }));
   answer("decide", (approval_id, fingerprint, approve) =>
     core.call("approval.decide", { approval_id, fingerprint, approve: approve === true }));
   answer("stop", () => pressStop(config.stop));      // straight to the supervisor

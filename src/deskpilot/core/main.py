@@ -17,6 +17,7 @@ from .ipc.auth import Role, role_key
 
 SHELL_RESTARTS = 3
 AGENT_START = 30.0
+HEAR_LIMIT = 45.0                                 # the first time, the speech model is loaded too
 
 
 class Program:
@@ -115,7 +116,20 @@ class Program:
     # -- what the shell may ask ----------------------------------------------------
 
     def shell_calls(self) -> dict[str, Any]:
-        return {"task.start": self.start_task, "app.view": self.view, "app.quit": self.quit.set}
+        return {"task.start": self.start_task, "app.view": self.view, "app.quit": self.quit.set,
+                "voice.hear": self.hear}
+
+    def hear(self, pcm: str, more: bool) -> dict[str, Any]:
+        """The person's own voice from the panel, as text for the panel. It starts nothing, and
+        neither the sound nor the text is logged."""
+        if not isinstance(pcm, str) or not isinstance(more, bool):
+            return {"refused": "BAD_SOUND"}
+        r = self.core.pool.call("read-voice", {
+            "driver": "hear", "pcm": pcm, "more": more,
+            "folder": str(self.data.parent / "speech")}, HEAR_LIMIT)
+        if r["outcome"] != "RESPONDED":
+            return {"refused": r["detail_code"]}
+        return {"text": r["body"]["text"]} if r["body"] else {}
 
     def start_task(self, request: str) -> dict[str, Any]:
         if not isinstance(request, str) or not request.strip() or len(request) > 10_000:

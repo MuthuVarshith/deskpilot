@@ -51,6 +51,26 @@ def browser_tool():
         yield p
 
 
+def hears(real):
+    """In place of the speech model: the text says how much sound arrived."""
+    import base64
+    got = []
+
+    def call(kind, req, timeout):
+        if kind != "read-voice":
+            return real(kind, req, timeout)
+        got.append(base64.b64decode(req["pcm"]))
+        if req["more"]:
+            return {"outcome": "RESPONDED", "detail_code": "OK", "body": None}
+        sound = b"".join(got)
+        got.clear()
+        loud = max(abs(int.from_bytes(sound[i:i + 2], "little", signed=True))
+                   for i in range(0, len(sound), 2))
+        return {"outcome": "RESPONDED", "detail_code": "OK", "body": {
+            "text": f"నోట్‌ప్యాడ్ {len(sound) // 32000} {loud > 1000}"}}
+    return call
+
+
 class Running:
     """DeskPilot as a person sees it: a page to look at and press."""
 
@@ -63,9 +83,11 @@ class Running:
             p = Program(sup, data, {"folders": [docs]}, agent=agent,
                         gateway={"sink": sink})
             register(p.core, base, mode)
+            p.core.pool.call = hears(p.core.pool.call)
             p.run()
             os._exit(0)
-        shell = [str(ELECTRON), str(DESKTOP), "--remote-debugging-port=0"]
+        shell = [str(ELECTRON), str(DESKTOP), "--remote-debugging-port=0",
+                 "--use-fake-device-for-media-stream"]        # a beeping microphone
         if not WINDOWS:
             shell.append("--no-sandbox")          # Linux tests run as root. Never on Windows
         begun = time.monotonic()
@@ -176,6 +198,30 @@ def test_a_task_from_the_button_to_the_proof(desk):
     d.page.get_by_role("button", name="Close").click()
     d.until(lambda: d.page.evaluate("innerWidth") == 72)
     d.open()
+    d.quit()
+
+
+MICROPHONE = """async () => { try { (await navigator.mediaDevices.getUserMedia({audio: true}))
+    .getTracks().forEach(t => t.stop()); return "open" } catch (e) { return e.name } }"""
+
+
+def test_speaking_fills_the_line_and_starts_nothing(desk):
+    d = desk()
+    d.open()
+    assert d.page.evaluate(MICROPHONE) == "NotAllowedError"       # not pressed: no microphone
+    d.page.get_by_role("button", name="Speak").click()
+    done = d.page.get_by_role("button", name="Finish speaking")
+    done.wait_for()
+    d.shot("listening")
+    time.sleep(2.4)
+    done.click()
+    line = d.page.get_by_label("What should DeskPilot do?")
+    text = d.until(line.input_value)
+    assert text in ("నోట్‌ప్యాడ్ 2 True", "నోట్‌ప్యాడ్ 3 True"), text
+    d.page.get_by_role("button", name="Speak").wait_for()
+    assert d.page.evaluate(MICROPHONE) == "NotAllowedError"       # and closed again
+    time.sleep(1)
+    assert d.page.get_by_text("Ready").count() == 1               # no task was started
     d.quit()
 
 

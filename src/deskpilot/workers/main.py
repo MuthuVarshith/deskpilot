@@ -155,6 +155,9 @@ def serve(sock: socket.socket, kind: str, control_path: str, test_drivers: bool 
         if acting:
             table |= {f"desktop_{name}": lambda r, f=getattr(d, name): f(r, lambda: may_send(r))
                       for name in ("open", "click", "type", "press")}
+    if kind == "read-voice":                   # hears, and can do nothing else
+        from .voice import Ear
+        table = {"hear": Ear().hear}
     if test_drivers:
         table["freeze"] = freeze
     while True:
