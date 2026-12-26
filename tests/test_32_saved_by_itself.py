@@ -162,6 +162,23 @@ def test_the_second_time_no_model_is_asked(env):
         [[1, 1, ["notes.txt", "Milk"]]], "Milk\nMilk\nRice", "list.txt"]
 
 
+def test_a_check_that_came_too_early_is_left_out(env):
+    fake = FakeDesktop(files=True)
+
+    def body(d, e):
+        check = ("check", {"app": "notepad", "shows": ["Milk"]})
+        r = d.ask(NOTE, does(("open", {"app": "notepad", "path": str(e.docs / "notes.txt")}),
+                             ("type", {"app": "notepad", "element": "Text Editor", "text": "Milk",
+                                       "new_line": True}), check, ("look", {"app": "notepad"}),
+                             ("press", {"app": "notepad", "keys": ["Ctrl+S"]}), check))
+        steps = [x["tool"] for x in d.core.learning.all()[0]["steps"]]
+        again = d.ask(NOTE)
+        return [x for _, x in r["states"]], r["outcome"], steps, again["outcome"], again["calls"]
+    assert run(env, body, fake) == [
+        ["VERIFIED", "VERIFIED", "FAILED", "VERIFIED", "VERIFIED", "VERIFIED"], "COMPLETE",
+        ["desktop.open", "desktop.type", "desktop.press", "desktop.check"], "COMPLETE", 0]
+
+
 @pytest.mark.parametrize("other", [
     'Open "notes.txt", add the line "Milk" and save, then delete report.txt',
     'Open "notes.txt", add the line "Milk" and close', NOTE.replace("Open", "Look at")])
