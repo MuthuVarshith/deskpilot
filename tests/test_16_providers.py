@@ -12,7 +12,7 @@ import pytest
 
 from deskpilot.model_gateway import keys
 from deskpilot.model_gateway.gateway import Gateway, ProviderError
-from deskpilot.model_gateway.providers import PROVIDERS, tls
+from deskpilot.model_gateway.providers import PROVIDERS, Local, plain, tls
 
 KEY = "nvapi-Q7hT2kLm9XwPz4RbN8vYc3JdF6sGaE1u"          # invented
 ACTION = json.dumps({"action": "demo.echo", "arguments": {"word": "blue"}, "reason": "a test",
@@ -26,6 +26,8 @@ ANSWER = {
             {"type": "thought", "summary": []},
             {"type": "model_output", "content": [{"type": "text", "text": text}]}],
         "usage": {"total_input_tokens": 7, "total_output_tokens": 3}}}
+
+ANSWER["local"] = ANSWER["nvidia"]                       # the same format
 
 
 class StandIn:
@@ -212,3 +214,38 @@ def test_a_damaged_key_is_refused_without_being_quoted(name, extra):
     with pytest.raises(ProviderError) as e:
         PROVIDERS[name](lambda: KEY + extra, never).models()
     assert e.value.kind == "BAD_KEY" and KEY not in repr(e.getrepr())
+
+
+@pytest.fixture
+def local():
+    s = StandIn("nvidia")
+    s.name, s.provider = "local", Local(s.connect)
+    yield s
+    s.server.shutdown()
+    s.server.server_close()
+
+
+def test_a_local_model_gets_no_key_and_still_no_secret(local):
+    local.script = [(200, {}, ACTION)]
+    card = "4111 1111 1111 1111"
+    a = local.ask(("user", f"Card {card}"), wants_action=True,
+                  gateway=local.gateway(local_only=True))
+    assert a["action"]["arguments"] == {"word": "blue"}
+    _, headers, body = local.seen[0]
+    assert card.encode() not in body and b"[" in body
+    assert not {"authorization", "x-goog-api-key"} & {h.lower() for h in headers}
+
+
+def test_a_local_model_is_only_on_this_computer(local):
+    local.ask(("user", "Hello"))
+    assert local.hosts == ["127.0.0.1:8131"]
+    assert plain(Local.host, 1).host == "127.0.0.1" and "local" not in PROVIDERS
+
+
+def test_a_local_model_that_is_not_running_is_said_so():
+    def closed(host, timeout):
+        return http.client.HTTPConnection("127.0.0.1", 9, timeout=1)
+    gw = Gateway({"local": Local(closed)}, {"local"}, lambda r: True, lambda i, o: None,
+                 sleep=lambda s: None)
+    assert gw.ask({"task_id": "t", "provider": "local", "model": "m", "messages": [
+        {"role": "user", "text": "Hello"}]}) == {"error": "UNAVAILABLE"}

@@ -176,7 +176,8 @@ class Gateway:
             return {"error": "BLOCKED_LOCALLY", "detail": why or "AUDIT_NOT_SAVED"}
         for attempt in range(4):
             try:
-                answer = provider.complete(body, self.timeout)
+                answer = provider.complete(
+                    body, getattr(provider, "timeout", None) or self.timeout)
                 break
             except ProviderError as exc:
                 if exc.kind not in RETRYABLE or attempt == 3:

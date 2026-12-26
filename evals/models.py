@@ -166,7 +166,7 @@ def one(job) -> dict[str, Any]:
 
 def main() -> None:
     a = argparse.ArgumentParser()
-    a.add_argument("provider", choices=("nvidia", "gemini"))
+    a.add_argument("provider", choices=("nvidia", "gemini", "local"))
     a.add_argument("model")
     a.add_argument("--runs", type=int, default=5)
     a.add_argument("--jobs", type=int, default=3)

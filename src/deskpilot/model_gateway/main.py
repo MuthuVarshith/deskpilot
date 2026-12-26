@@ -9,7 +9,7 @@ from ..core.ipc.auth import Client, Role
 from ..core.ipc.server import Server, connect
 from .fake import FakeProvider
 from .gateway import Gateway
-from .providers import PROVIDERS
+from .providers import PROVIDERS, Local
 
 
 def main() -> None:
@@ -20,6 +20,7 @@ def main() -> None:
     else:
         from . import keys
         providers = {n: P(partial(keys.read, n)) for n, P in PROVIDERS.items()}
+        providers["local"] = Local()
         allowed = set(cfg["allowed"])          # chosen by the user, never by the agent
     gw = Gateway(providers, allowed,
                  lambda row: core.call("audit.reserve", row=row),

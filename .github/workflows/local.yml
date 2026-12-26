@@ -1,0 +1,55 @@
+name: Local model check
+# "[local model]": small free models on this machine, without a key and without any service.
+on:
+  push:
+    branches: [main]
+permissions:
+  contents: read
+jobs:
+  local:
+    if: contains(github.event.head_commit.message, '[local model]')
+    runs-on: ubuntu-latest
+    timeout-minutes: 45
+    strategy:
+      fail-fast: false
+      matrix:
+        include:
+          - {repo: openbmb/MiniCPM5-2B-GGUF, want: Q4_K_M}
+          - {repo: bartowski/MiniCPM5-15B-A2.5B-GGUF, want: Q2_K.gguf}
+    env:
+      PYTHONPATH: src:.
+    steps:
+      - uses: actions/checkout@v5
+      - uses: actions/setup-python@v6
+        with:
+          python-version: "3.13"
+      - run: nproc; free -m; lscpu | grep "Model name"; df -h . /mnt || true
+      - run: pip install --require-hashes -r requirements.lock
+      - run: python tools/get_sqlite.py
+      - name: Get the model and the program that runs it
+        env:
+          GH_TOKEN: ${{ github.token }}
+        run: |
+          mkdir -p /tmp/m && cd /tmp/m
+          url=$(gh api 'repos/ggml-org/llama.cpp/releases?per_page=15' --jq '[.[].assets[]|select(.name|test("bin-ubuntu-x64\\.(tar\\.gz|zip)$"))][0].browser_download_url')
+          echo "$url"; curl -fsSL -o l "$url"; case "$url" in *.zip) unzip -q l;; *) tar xzf l;; esac
+          file=$(curl -fsSL "https://huggingface.co/api/models/${{ matrix.repo }}" | python -c "import json,sys; print([s['rfilename'] for s in json.load(sys.stdin)['siblings'] if s['rfilename'].endswith('.gguf') and '${{ matrix.want }}' in s['rfilename']][0])")
+          echo "FILE ${{ matrix.repo }} $file"
+          time curl -fsSL -o model.gguf "https://huggingface.co/${{ matrix.repo }}/resolve/main/$file"
+          ls -l model.gguf; sha256sum model.gguf
+      - name: Start it
+        run: |
+          server=$(find /tmp/m -name llama-server -type f | head -1)
+          LD_LIBRARY_PATH=$(dirname "$server") nohup "$server" -m /tmp/m/model.gguf --host 127.0.0.1 --port 8131 \
+            -c 16384 --parallel 1 -t "$(nproc)" --jinja --reasoning-budget 0 --temp 0.2 --min-p 0 \
+            --chat-template-kwargs '{"enable_thinking": false}' > /tmp/m/log 2>&1 &
+          for i in $(seq 150); do curl -fs http://127.0.0.1:8131/health && break; sleep 2; done
+          curl -fs http://127.0.0.1:8131/health || { tail -40 /tmp/m/log; exit 1; }
+          curl -s http://127.0.0.1:8131/v1/chat/completions -d '{"max_tokens":60,"messages":[{"role":"user","content":"Reply with the single word: ready"}]}'; free -m
+      - name: Tasks
+        run: |
+          python -m evals.models local "$(basename ${{ matrix.repo }})" --runs 1 --jobs 1 --per-minute 1000 --minutes 25 \
+            --tasks $(cat evals/local_tasks.txt) --out out
+      - name: Speed
+        if: always()
+        run: grep -E "eval time|prompt eval|tokens per second|t/s" /tmp/m/log | tail -40; free -m

@@ -31,11 +31,25 @@ Windows versions of Stop and local communication are written in 1.2. They count 
 | 2. First real agent | NVIDIA and Gemini, Playwright, floating button | Phase 1 gate, model probes, W-5, W-6 |
 | 3. Evaluation | 30 scenarios with real models | Phase 2 |
 | 4. Windows applications | Chosen driver, first use of vision | W-3, W-4, W-8, screenshot tests |
+| Voice (right after the first mouse and keyboard version) | Speak a task in English, Telugu, Kannada or Hindi, see section 2a | The panel |
 | 5. Learning cycle | Teaching, versions, corrections | Phase 4 for desktop workflows |
 | 6. Open harness | MCP client and server | Phase 1 trust rules |
 | 7. Release | Installer, replay viewer, documentation | W-7 and all gates |
 
 **Order changed by Varshith Muthu on 26 December 2026.** Mouse and keyboard control was moved forward, before the repeated model tests of Phase 3. The first round of those tests is done (90 runs, three models); five runs for each task are still open.
+
+### 2a. Voice
+
+Varshith Muthu asked for this on 26 December 2026: DeskPilot must listen to them, in English, Telugu, Kannada and Hindi.
+
+| Step | Builds | Proves before moving on |
+| --- | --- | --- |
+| V-1 | A speech program that runs on the computer, compared on short recordings in the chosen languages. First candidate: Whisper (MIT licence, many languages). Faster ones such as Parakeet cover mostly European languages | Words right for each language, seconds on a normal processor, memory |
+| V-2 | A microphone button and a shortcut in the panel. It listens only while it is held or switched on, and shows that it does | No sound is recorded at any other time, saved, or sent away |
+| V-3 | The heard text appears in the input line and can be corrected before it starts | A misheard word never starts a task unseen |
+| V-4 | Spoken answers, and starting without looking at the text | Decide after V-3 |
+
+Proposed limits, until Varshith Muthu says otherwise: a spoken “yes” does not approve a risky action, because another voice or a video could say it. “Stop” may be spoken. The spoken text is hidden from outside models by the same rules as typed text.
 
 ## 3. Open questions
 
@@ -47,6 +61,7 @@ Windows versions of Stop and local communication are written in 1.2. They count 
 | Q-4 | Do injected events keep DeskPilot's marker in raw input? | Foreground mode | W-3 |
 | Q-5 | How often do real applications accept background actions? | Phase 4 | W-8. This decides how invisible DeskPilot can be |
 | Q-6 | Which free models support tool calling well enough today? | Phase 2 | Live probe with Varshith Muthu's own keys |
+| Q-8 | Which languages will be spoken? | Answered | English, Telugu, Kannada and Hindi (Varshith Muthu, 26 December 2026) |
 | Q-7 | Can the agent host run in a restricted token or AppContainer? | Before release | A hardening experiment |
 
 ## 4. Risk register

@@ -1,4 +1,4 @@
-"""NVIDIA and Gemini. They turn a checked, masked request into the provider's own format.
+"""NVIDIA, Gemini, and a model on this computer. They turn a checked, masked request into the provider's own format.
 
 Used only by gateway.py, which has already masked and audited the body. An error never carries
 the provider's words, because they can repeat what we sent. Sources, read December 2026:
@@ -31,6 +31,7 @@ def tls(host: str, timeout: float) -> http.client.HTTPConnection:
 class HttpProvider:
     hosted = True
     host: str
+    timeout: float | None = None                  # None: the gateway's own limit
 
     def __init__(self, key: Callable[[], str], connect: Connect = tls):
         self.key, self.connect = key, connect
@@ -185,6 +186,25 @@ class Gemini(HttpProvider):
     def models(self) -> list[str]:
         found = self.request("GET", "/v1beta/models?pageSize=1000", None, 30)["models"]
         return sorted(m["name"].removeprefix("models/") for m in found)
+
+
+def plain(host: str, timeout: float) -> http.client.HTTPConnection:
+    return http.client.HTTPConnection(host, timeout=timeout)
+
+
+class Local(Nvidia):
+    """A model program on this computer that speaks the same format, such as llama.cpp's server.
+    Nothing leaves the computer, there is no key, and the address cannot be changed to another
+    machine. Without a graphics card it is slow, so it gets more time."""
+    hosted = False
+    host = "127.0.0.1:8131"
+    timeout = 300.0
+
+    def __init__(self, connect: Connect = plain):
+        super().__init__(lambda: "", connect)
+
+    def headers(self):
+        return {}
 
 
 def as_text(m: dict[str, str]) -> str:

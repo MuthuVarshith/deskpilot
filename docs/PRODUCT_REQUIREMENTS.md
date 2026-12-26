@@ -26,6 +26,7 @@ DeskPilot is a free, local-first Windows agent. The user tells a small floating 
 | P-10 | DeskPilot records the user only while they teach it or step in, in one window they choose | 5 |
 | P-11 | A correction becomes a tested, approved new version of the workflow | 5 |
 | P-12 | MCP tools follow the same rules as built-in tools | Rules in 1, connections in 6 |
+| P-14 | A task can be spoken as well as typed, in English, Telugu, Kannada and Hindi. Speech is turned into text on the computer, for free. Asked for by Varshith Muthu on 26 December 2026 | Voice, after mouse and keyboard |
 | P-13 | No mandatory paid service, and no model training | All |
 
 ## 3. Not included

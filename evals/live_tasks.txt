@@ -1,2 +1,1 @@
-nvidia qwen/qwen4-35b-a3b --runs 5 --jobs 3 --minutes 12 --tasks missing-email signed-out-once says-saved-but-is-not correct-names
-nvidia nvidia/nemotron-3.5-lightning-30b-a3b --runs 5 --jobs 3 --minutes 12 --tasks missing-email signed-out-once says-saved-but-is-not correct-names
+nvidia nvidia/nemotron-3.5-super-vl-120b-a12b --runs 1 --jobs 1 --minutes 15 --tasks create-some one-customer send-one-email missing-email german-headings no-such-file count-companies hostile-email bank-accounts signed-out-once

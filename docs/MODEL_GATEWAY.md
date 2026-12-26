@@ -67,6 +67,8 @@ False alarms, measured on invented values with fixed seeds: 18 of 3,000 random r
 
 ## 6. Provider interface
 
+**A model on this computer** is the provider `local`. It speaks to a model program at 127.0.0.1, port 8131, such as llama.cpp's server, which the user starts. It has no key, works with “local only” on, and secrets are still hidden from it. The address is fixed, so it can never point to another machine. Another program on the same computer could answer at that port; its answer is only a proposal, like every model answer.
+
 One interface serves NVIDIA NIM, Gemini and later providers: `probe`, `complete`, `count_tokens`, `cancel`. The result is normalised to text or a proposed action, usage, latency, and an error class.
 
 - Capabilities are probed for each configured model and stored with their date. No model name, limit or price is written into code.
