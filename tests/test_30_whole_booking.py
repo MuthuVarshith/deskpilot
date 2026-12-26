@@ -167,11 +167,11 @@ def test_the_person_gives_the_code_in_the_panel(screen, desk, chrome):  # noqa: 
     page.get_by_role("button", name="Send code").click()
     page.get_by_text("Done, every action proven").wait_for(timeout=30_000)
     assert d.e.truth("CODE_TRIED")[0]["ok"] is True
+    d.quit()                                       # Windows locks the files until then
     for f in d.e.data.parent.rglob("*"):
         if f.is_file() and f.name != "truth.jsonl" and "chrome" not in f.relative_to(
                 d.e.data.parent).parts:
             assert not re.search(code.encode(), f.read_bytes()), f
-    d.quit()
 
 
 @needs_panel
