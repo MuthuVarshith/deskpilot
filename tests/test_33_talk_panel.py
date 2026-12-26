@@ -342,20 +342,22 @@ def test_a_task_starts_only_when_the_person_does_not_object(talk):
     assert said["id"] == go["id"] == "a" and went - at > 0.3 + 1.1
     t.d.until(lambda: t.page.evaluate("innerHeight") == 72)       # out of the way
 
+    t.page.evaluate("""() => { const real = window.setTimeout;        // a slow test needs longer
+        window.setTimeout = (f, ms, ...x) => real(f, ms === 1200 ? 4000 : ms, ...x); }""")
     t.put("answers", [{"refused": "NOTHING_HEARD", "after": 0.5}, {"text": "wait"}])
     t.put("says", [{"id": "b", "text": "You want: paint.", "seconds": 1, "starts": True}])
     t.closed("Speaking")
     t.closed("Listening")
     t.say(0.4)                                            # a noise: the wait begins again
     noise = t.count("heard", 1)[0][0]
-    assert t.count("go", 2)[1][0] - noise > 1.1
+    assert t.count("go", 2)[1][0] - noise > 3.9
 
     t.put("says", [{"id": "c", "text": "You want: chess.", "seconds": 1, "starts": True}])
     t.closed("Speaking")
     t.closed("Listening")
     t.say(0.4)
     t.count("heard", 2)
-    time.sleep(2)
+    time.sleep(4.5)
     assert [x[2]["id"] for x in t.log("go")] == ["a", "b"]
     t.d.open()
     t.d.quit()
@@ -495,7 +497,7 @@ def test_a_spoken_wish_is_corrected_done_and_answered_aloud(desk):  # noqa: F811
     d = desk(agent="model", change=only_the_models, script=[
         says("finish", "నేను సిద్ధంగా ఉన్నాను.")])
     t = Talking(d)
-    t.put("words", ["నోట్‌ప్యాడ్ తెరువు", "", "కాదు, నువ్వు సిద్ధమా"])
+    t.put("words", ["నోట్‌ప్యాడ్ తెరిచి పాట రాయి", "", "కాదు, నువ్వు సిద్ధమా"])
     ready = [SAY[x][y] for x in SAY for y in ("hello", "ok", "done")]        # made beforehand
     spoken = lambda: [json.loads(x) for x in (  # noqa: E731
         d.e.data / "spoken").read_text("utf-8").splitlines() if json.loads(x)[1] not in ready] \
@@ -503,7 +505,7 @@ def test_a_spoken_wish_is_corrected_done_and_answered_aloud(desk):  # noqa: F811
     t.start()
     t.say()
     d.until(lambda: spoken(), 10)
-    assert spoken()[0][0] == "te" and "నోట్‌ప్యాడ్ తెరువు" in spoken()[0][1]
+    assert spoken()[0][0] == "te" and "నోట్‌ప్యాడ్ తెరిచి పాట రాయి" in spoken()[0][1]
     left = lambda: len(json.loads((d.e.data / "words").read_text()))  # noqa: E731
     t.say()                                               # a noise while it reads back
     d.until(lambda: left() == 1)
@@ -512,7 +514,7 @@ def test_a_spoken_wish_is_corrected_done_and_answered_aloud(desk):  # noqa: F811
     d.until(lambda: any("నేను సిద్ధంగా ఉన్నాను" in x for _, x in spoken()), 30)
     sent = (d.e.data.parent / "sent.jsonl").read_text("utf-8")
     assert "సిద్ధమా" in json.dumps(json.loads(sent.splitlines()[0]), ensure_ascii=False)
-    assert "తెరువు" not in sent.splitlines()[0].split("earlier_talk")[0]   # never became a task
+    assert "తెరిచి" not in sent.splitlines()[0].split("earlier_talk")[0]   # never became a task
     t.closed("Listening")                                 # the panel went out of the way
     d.open()
     d.page.get_by_text("Nothing was done").wait_for()

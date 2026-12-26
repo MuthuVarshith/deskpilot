@@ -11,7 +11,7 @@ from typing import Any
 
 from ..core.learning.place import found, place, spot, spotted
 
-FINISH = {"action": "finish", "arguments": {}, "reason": "All saved steps are proven",
+FINISH = {"action": "finish", "arguments": {}, "reason": "",
           "expected_effect": {}}
 
 
