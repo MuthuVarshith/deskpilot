@@ -40,7 +40,8 @@ class Desk:
         p.agent_config = {"provider": "brain", "model": "m"} if model else {}
         p.servers, p.leaning, p.lock = {}, set(), threading.Lock()
         p.talk = Talk(p)
-        p.start_agent = lambda task, steps=None, plan=False: setattr(self, "begun", (steps, plan))
+        p.start_agent = lambda task, steps=None, plan=False, quick=None: setattr(
+            self, "begun", (steps, plan))          # exact commands: see test_33_fewer_questions.py
 
     def go(self, started, think=never, approve=True, agree=True):
         """What agent_host/main.py does."""

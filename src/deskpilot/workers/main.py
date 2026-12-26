@@ -151,10 +151,12 @@ def serve(sock: socket.socket, kind: str, control_path: str, test_drivers: bool 
     if kind.endswith("-desktop"):              # the only process with mouse and keyboard
         from .desktop import Desktop
         d = Desktop(acting)
-        table = {"desktop_screen": d.screen, "desktop_exists": d.exists}
+        table = {"desktop_screen": d.screen, "desktop_exists": d.exists,
+                 "desktop_front": d.front}
         if acting:
             table |= {f"desktop_{name}": lambda r, f=getattr(d, name): f(r, lambda: may_send(r))
-                      for name in ("open", "click", "type", "press")}
+                      for name in ("open", "click", "type", "press", "scroll", "place", "tab",
+                                   "site")}
     if kind.endswith("-web"):                  # the person's own browser, in a tab of its own
         from .web import Web
         w = Web(acting)

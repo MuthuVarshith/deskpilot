@@ -119,6 +119,7 @@ class Screens:
         self.last: dict[str, dict[str, Any]] = {}         # app: the newest screen, unmasked
         self.shown: dict[str, dict[str, Any]] = {}        # app: the same as the agent saw it
         self.first: dict[str, list[str]] = {}             # app: every text on its first screen
+        self.front: dict[str, Any] | None = None          # front.py: a window we did not open
 
     def add(self, app: str, body: dict[str, Any]) -> dict[str, Any]:
         self.count += 1

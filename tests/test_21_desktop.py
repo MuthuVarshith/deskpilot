@@ -473,7 +473,8 @@ def test_a_pin_on_the_screen_is_nowhere_in_what_the_agent_gets(env):
         a = do("open", app="notepad")
         b = do("type", app="notepad", element=1, text="hello")
         c = do("look", app="notepad")
-        return str([a, b, c]), b.state, c.state
+        # Without the random numbers of the steps, which can hold these digits by chance.
+        return str([(x.detail, x.observation) for x in (a, b, c)]), b.state, c.state
     seen, typed_, looked = on(env, body, fake)
     assert "471" not in seen and [typed_, looked] == ["VERIFIED", "VERIFIED"]
 

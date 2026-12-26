@@ -7,7 +7,9 @@ to the front. It has no way to run a command.
 
 import ctypes
 import ctypes.wintypes as wt
+import hashlib
 import os
+import re
 import time
 from collections.abc import Callable
 from pathlib import Path
@@ -15,10 +17,12 @@ from typing import Any
 
 import comtypes
 import comtypes.client
+import win32api
 import win32con
 import win32gui
 import win32process
 
+from ..core.learning.quick import SITES
 from .pointer import Pointer
 
 comtypes.client.GetModule("UIAutomationCore.dll")
@@ -39,7 +43,7 @@ WINDOW_BUTTONS = {"Minimize", "Maximize", "Restore", "UpButton", "DownButton", "
 KEYS = {"Enter": 0x0D, "Tab": 0x09, "Esc": 0x1B, "Space": 0x20, "Backspace": 0x08, "Delete": 0x2E,
         "Up": 0x26, "Down": 0x28, "Left": 0x25, "Right": 0x27, "Home": 0x24, "End": 0x23,
         "PageUp": 0x21, "PageDown": 0x22, "F2": 0x71, "F5": 0x74,
-        **{c: ord(c) for c in "ASZNF"}}
+        **{c: ord(c) for c in "ASZNFT"}}
 EXTENDED = {0x2E, 0x26, 0x28, 0x25, 0x27, 0x24, 0x23, 0x21, 0x22}
 PROPS = ("RuntimeId", "ControlType", "Name", "AutomationId", "BoundingRectangle", "IsEnabled",
          "IsOffscreen", "IsPassword", "HasKeyboardFocus", "ValueValue", "ToggleToggleState",
@@ -48,6 +52,16 @@ PROPS = ("RuntimeId", "ControlType", "Name", "AutomationId", "BoundingRectangle"
 
 def done(outcome: str, code: str, **kw: Any) -> dict[str, Any]:
     return {"outcome": outcome, "detail_code": code, **kw}
+
+
+NOT_WINDOWS = {"Progman", "WorkerW", "Shell_TrayWnd", "Shell_SecondaryTrayWnd"}
+BROWSER_NAME = re.compile(r" [-—–] (Google Chrome|Microsoft\W+Edge|Mozilla Firefox|Brave)$")
+SALT = os.urandom(16)
+
+
+def digest(text: str) -> str:
+    """Tells whether two texts are the same, for as long as this process runs."""
+    return hashlib.blake2b(text.encode("utf-8", "replace"), key=SALT, digest_size=8).hexdigest()
 
 
 class NotSent(Exception):
@@ -253,12 +267,150 @@ class Desktop:
             last = now
             time.sleep(0.12)
 
+    # -- the window in front, for a command such as "scroll down" -------------------------
+
+    def front(self, req: dict[str, Any]) -> dict[str, Any]:
+        """The first window from the front that a person would mean. Its texts leave this process
+        only as digests, good for one comparison."""
+        found: list[int] = []
+
+        def each(h, _):
+            if found or not win32gui.IsWindowVisible(h) or not (t := win32gui.GetWindowText(h)):
+                return
+            cloaked = wt.DWORD()
+            ctypes.windll.dwmapi.DwmGetWindowAttribute(h, 14, ctypes.byref(cloaked), 4)
+            if cloaked.value or t == "DeskPilot" or win32gui.GetClassName(h) in NOT_WINDOWS \
+                    or win32gui.GetWindowLong(h, win32con.GWL_EXSTYLE) & win32con.WS_EX_TOOLWINDOW:
+                return
+            if req["programs"] is None and win32gui.IsIconic(h):
+                return
+            if req["programs"] is None or self._program(h) in req["programs"]:
+                found.append(h)
+        if req["hwnd"]:
+            found = [req["hwnd"]] if win32gui.IsWindow(req["hwnd"]) else []
+        else:
+            win32gui.EnumWindows(each, None)
+        if not found:
+            return done("UNKNOWN", "NO_WINDOW")
+        try:
+            return done("RESPONDED", "OK", body=self._about(found[0], req))
+        except (comtypes.COMError, win32gui.error):
+            return done("UNKNOWN", "WINDOW_IS_GONE")
+
+    @staticmethod
+    def _program(h: int) -> str:
+        return Path(program_of(win32process.GetWindowThreadProcessId(h)[1])).name.lower()
+
+    def _about(self, h: int, req: dict[str, Any]) -> dict[str, Any]:
+        title = BROWSER_NAME.sub("", win32gui.GetWindowText(h))
+        r = wt.RECT()                             # what is drawn, without the invisible border
+        ctypes.windll.dwmapi.DwmGetWindowAttribute(h, 9, ctypes.byref(r), ctypes.sizeof(r))
+        x, y, x2, y2 = win32api.GetMonitorInfo(win32api.MonitorFromWindow(h, 2))["Work"]
+        bars, marks = self._marks(h) if req["marks"] else ([], [])
+        return {"hwnd": h, "pid": win32process.GetWindowThreadProcessId(h)[1],
+                "program": self._program(h), "title": digest(title), "reader": digest(""),
+                "has_word": bool(req["word"]) and req["word"].lower() in title.lower(),
+                "state": "minimized" if win32gui.IsIconic(h) else "maximized"
+                if user32.IsZoomed(h) else "normal",
+                "rect": [r.left, r.top, r.right - r.left, r.bottom - r.top],
+                "area": [x, y, x2 - x, y2 - y], "bars": bars, "marks": marks}
+
+    def _marks(self, h: int) -> tuple[list[float], list[list[Any]]]:
+        """Where each scroll bar stands, and how high each text that is there only once."""
+        cache = self.uia.CreateCacheRequest()
+        for i in (*self.ids.values(), U.UIA_ScrollVerticalScrollPercentPropertyId,
+                  U.UIA_RangeValueValuePropertyId, U.UIA_OrientationPropertyId):
+            cache.AddProperty(i)
+        all_ = self.uia.ElementFromHandle(h).FindAllBuildCache(
+            U.TreeScope_Subtree, self.uia.ControlViewCondition, cache)
+        bars, tops = [], {}
+        for i in range(min(all_.Length, 3000)):
+            el = all_.GetElement(i)
+            role = ROLES.get(el.CachedControlType)
+            at = el.GetCachedPropertyValue(U.UIA_ScrollVerticalScrollPercentPropertyId)
+            if role == "ScrollBar" and el.GetCachedPropertyValue(U.UIA_OrientationPropertyId) == 2:
+                at = el.GetCachedPropertyValue(U.UIA_RangeValueValuePropertyId)
+            if isinstance(at, (int, float)) and (at > 0 or role == "ScrollBar"
+                                                 or role in ("Document", "List", "Pane") and at == 0):
+                bars.append(round(float(at), 3))
+            name = el.CachedName or ""
+            if name and role in ("Text", "Hyperlink", "ListItem", "Button", "DataItem"):
+                tops.setdefault(digest(name), []).append(int(el.CachedBoundingRectangle.top))
+        return bars, [[k, v[0]] for k, v in tops.items() if len(v) == 1][:400]
+
+    def scroll(self, req: dict[str, Any], may_send: Callable[[], bool]) -> dict[str, Any]:
+        """The wheel, with the pointer over the middle of the window."""
+        def what():
+            if not self.owns(req):
+                raise NotSent("WINDOW_IS_GONE")
+            r = win32gui.GetWindowRect(req["hwnd"])
+            x, y = (r[0] + r[2]) // 2, (r[1] + r[3]) // 2
+            self._move(x, y, may_send)
+            under = win32gui.GetAncestor(win32gui.WindowFromPoint((x, y)), win32con.GA_ROOT)
+            if under != req["hwnd"]:
+                raise NotSent("SOMETHING_COVERS_IT")
+            for i in range(abs(req["notches"])):
+                if not may_send() or pointer() != (x, y):
+                    raise (Interrupted if i else NotSent)("STOPPED")
+                turn = 120 if req["notches"] > 0 else -120
+                send(INPUT(type=0, mi=MOUSEINPUT(0, 0, turn & 0xFFFFFFFF, 0x0800, 0, MARK)))
+                time.sleep(0.04)
+            time.sleep(0.25)                      # many pages glide
+        return self._act(what)
+
+    def place(self, req: dict[str, Any], may_send: Callable[[], bool]) -> dict[str, Any]:
+        def what():
+            h = req["hwnd"]
+            if not self.owns(req):
+                raise NotSent("WINDOW_IS_GONE")
+            if not may_send():
+                raise NotSent("STOPPED")
+            if req["do"] in ("minimize", "maximize", "restore"):
+                user32.ShowWindowAsync(h, {"minimize": 6, "maximize": 3, "restore": 9}[req["do"]])
+                return
+            user32.ShowWindowAsync(h, 9)
+            time.sleep(0.3)
+            outer, seen = win32gui.GetWindowRect(h), self._about(h, {"marks": False, "word": ""})
+            (x, y, w, tall), (l, t, sw, sh) = seen["area"], seen["rect"]
+            left, top = l - outer[0], t - outer[1]           # the invisible border on each side
+            right, bottom = outer[2] - l - sw, outer[3] - t - sh
+            x += w // 2 if req["do"] == "right" else 0
+            win32gui.SetWindowPos(h, 0, x - left, y - top, w // 2 + left + right,
+                                  tall + top + bottom, win32con.SWP_NOZORDER
+                                  | win32con.SWP_NOACTIVATE | win32con.SWP_ASYNCWINDOWPOS)
+        return self._act(what)
+
+    def tab(self, req: dict[str, Any], may_send: Callable[[], bool]) -> dict[str, Any]:
+        keys = {"new": "Ctrl+T", "next": "Ctrl+Tab", "previous": "Ctrl+Shift+Tab"}[req["do"]]
+        return self.press({**req, "keys": [keys]}, may_send)
+
+    def site(self, req: dict[str, Any], may_send: Callable[[], bool]) -> dict[str, Any]:
+        """Only an address from the fixed list, in the person's own standard browser."""
+        if req["url"] not in {url for url, _ in SITES.values()}:
+            return done("NOT_SENT", "NOT_ON_THE_LIST")
+        import pythoncom
+        if not may_send():
+            return done("NOT_SENT", "STOPPED")
+        try:
+            self._shell().ShellExecute(req["url"], "", "", "open", 1)
+        except (pythoncom.com_error, AttributeError):
+            return done("UNKNOWN", "START_FAILED")
+        time.sleep(1.5)
+        return done("RESPONDED", "OK", body={"sent": True})
+
     # -- opening ---------------------------------------------------------------------------
+
+    @staticmethod
+    def _shell():
+        import pythoncom
+        import win32com.client
+        windows = win32com.client.Dispatch("{9BA05972-F6A8-11CF-A442-00A0C90A8F39}")
+        empty = win32com.client.VARIANT(pythoncom.VT_EMPTY, None)
+        return windows.FindWindowSW(0, empty, 8, 0, 1).Document.Application
 
     def open(self, req: dict[str, Any], may_send: Callable[[], bool]) -> dict[str, Any]:
         """Windows Explorer starts the program, so it is the user's and outlives this worker."""
         import pythoncom
-        import win32com.client
 
         def ours() -> dict[int, int]:
             found = {}
@@ -282,9 +434,7 @@ class Desktop:
             return done("NOT_SENT", "PATH_NOT_FOUND")
         before = ours()
         try:
-            windows = win32com.client.Dispatch("{9BA05972-F6A8-11CF-A442-00A0C90A8F39}")
-            empty = win32com.client.VARIANT(pythoncom.VT_EMPTY, None)
-            shell = windows.FindWindowSW(0, empty, 8, 0, 1).Document.Application
+            shell = self._shell()
         except (pythoncom.com_error, AttributeError):
             return done("NOT_SENT", "NO_DESKTOP")
         if not may_send():

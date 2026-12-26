@@ -130,6 +130,8 @@ def learn(core, task_id: str) -> dict[str, Any]:
     request = core.asked(task_id)                  # with what the person added while it ran
     if not request or PLACEHOLDER.search(request) or OPEN in request:
         raise NotSaved("HOLDS_A_SECRET")
+    if any(op.tool.startswith("command.") for op in t.operations.values()):
+        raise NotSaved("KNOWN_ALREADY")            # such a command never needs a model
     kept, sound, data, cut = [], True, False, False
     site = any(op.tool.startswith("web.") for op in t.operations.values())
     for op in t.operations.values():

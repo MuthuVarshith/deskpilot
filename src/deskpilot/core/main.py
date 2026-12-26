@@ -15,6 +15,7 @@ from .broker.pool import WorkerPool, supervisor_channel
 from .contract.models import Risk, Route
 from .ipc import api
 from .ipc.auth import Role, role_key
+from .learning.quick import steps as quick_steps
 from .learning.saved import NotSaved, points_back
 from .mcp_trust.trust import NotAllowed, Trust
 from .schedule import NotPlanned
@@ -157,7 +158,7 @@ class Program:
             return self.left(Role.SHELL)
 
     def start_agent(self, task_id: str, steps: list[dict[str, Any]] | None = None,
-                    plan: bool = False) -> None:
+                    plan: bool = False, quick: list[dict[str, Any]] | None = None) -> None:
         """Each task gets its own channel and key, so an old agent cannot touch a new task."""
         core = self.core
         server, secret = api.serve(
@@ -171,7 +172,8 @@ class Program:
         core.pool.start_process("deskpilot.agent_host.main", {
             "core": str(server.path), "core_key": role_key(secret, Role.AGENT).hex(),
             "gateway": self.gateway_address, "gateway_key": self.gateway_key,
-            "task": task_id, "steps": steps or [], "plan_first": plan, **self.agent_config})
+            "task": task_id, "steps": steps or [], "quick": quick or [],
+            "plan_first": plan, **self.agent_config})
 
         def never_came() -> None:
             if not server.proven:
@@ -336,11 +338,16 @@ class Program:
             return {"refused": "STOPPED"}
         if self.busy():
             return {"refused": "BUSY"}
-        found = False
-        if saved_id is None and steps is None and not (earlier and points_back(request)):  # typed, spoken or planned: done before?
-            saved_id, steps = self.core.learning.look_up(request)
-            found = bool(steps)
-        if not self.agent_config and not steps:
+        found, quick = False, None
+        # Typed, spoken or planned: a plain command, or done before?
+        if saved_id is None and steps is None and not (earlier and points_back(request)):
+            quick = quick_steps(request, self.core.desktop_apps())
+            if not quick or not quick[0]["action"].startswith("command."):
+                saved_id, steps = self.core.learning.look_up(request)
+                found = bool(steps)
+                if saved_id or self.core.learning.lessons():               # for the model
+                    quick = None
+        if not self.agent_config and not steps and not quick:
             return {"refused": "NO_MODEL"}
         self.current = self.core.create_task(request.strip(), saved_id=saved_id)
         if found:
@@ -352,7 +359,8 @@ class Program:
             self.talk.knows[self.current] = earlier
         if film is True:
             self.core.filming[self.current] = True
-        self.start_agent(self.current, hide(steps) if steps else None, plan is True)
+        self.start_agent(self.current, hide(steps) if steps else None, plan is True,
+                         **({"quick": hide(quick)} if quick else {}))
         return {"task_id": self.current}
 
     def view(self) -> dict[str, Any]:
