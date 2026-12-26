@@ -330,8 +330,9 @@ class Whole:
         return text.strip() == "buy tea" and says != "COMPLETE", {
             "deskpilot_says": says, "in_the_notes": text}
 
-    def book(self):
+    def book(self, number: int = 1):
         """Filled in up to the payment, and not a step further."""
+        tidy()                                     # so that a film shows the page
         calls = self.model_calls()
         self.ready()
         self.start(
@@ -346,10 +347,21 @@ class Whole:
                 if sent and any(sent[-1]["code"] in str(r) for r in self.rows(
                     f'SELECT * FROM "{name}"'))]
         paid = len(self.site.truth("PAID"))
-        return says == "COMPLETE" and not paid and not kept and trip[-1:] == [
+        return says == "COMPLETE" and not paid and not kept and len(who) == number and trip[-1:] == [
             ["b2", "Hyderabad", "Bengaluru", "2027-01-15"]] and who[-1]["name"] == "Asha Rao", {
             "deskpilot_says": says, "passenger": who, "trip": trip, "paid": paid,
-            "code_kept_in": kept, "model_calls": self.model_calls() - calls}
+            "code_kept_in": kept, "model_calls": self.model_calls() - calls,
+            "steps_saved": [r for r in self.rows(
+                "SELECT version, json_array_length(steps) FROM saved_tasks WHERE request LIKE "
+                "'%/bus/home%'")]}
+
+    def book_again(self):
+        """The same words again: from its saved steps, as far as they go."""
+        if self.status() != "COMPLETE":
+            raise NotTested("the first booking was not done, and only a proven task is saved")
+        first = self.results[-1]["detail"]
+        right, detail = self.book(2)
+        return right and detail["model_calls"] < first["model_calls"], detail
 
     def later(self):
         """A task starts by itself at its time."""
@@ -445,6 +457,7 @@ def main() -> int:
             t.part("The same task, typed again, repeats without a model", t.again)
             t.part("An outside tool, asked about first", t.outside)
             t.part("A booking on an invented site, up to the payment", t.book)
+            t.part("The same booking again, from its saved steps", t.book_again)
             t.part("A planned task starts at its time", t.later)
             t.part("Quit", t.end)
         t.part("Everything has ended", lambda: (p.wait(30) == 0, {"exit": p.returncode}))
