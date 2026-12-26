@@ -74,7 +74,7 @@ def make_setup(app: Path, version: str) -> Path:
     (BUILD / "inno.exe").write_bytes(fetch(*INNO))
     subprocess.run([str(BUILD / "inno.exe"), "/VERYSILENT", "/SUPPRESSMSGBOXES", "/NORESTART",
                     "/CURRENTUSER", "/NOICONS", f"/DIR={inno}"], check=True, timeout=300)
-    subprocess.run([str(inno / "ISCC.exe"), "/Qp", f"/DVersion={version}", f"/DApp={app}",
+    subprocess.run([str(inno / "ISCC.exe"), "/Q", f"/DVersion={version}", f"/DApp={app}",
                     f"/O{BUILD}", str(ROOT / "installer/deskpilot.iss")], check=True)
     return BUILD / f"DeskPilot-Setup-{version}.exe"
 

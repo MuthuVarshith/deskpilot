@@ -91,7 +91,7 @@ def main() -> None:
             try:
                 step()
             except SystemExit as why:                     # its text is for the person
-                if why.code:
+                if isinstance(why.code, str):
                     print(why.code)
         print("\nReady. If DeskPilot is running, quit it and start it again.")
     except (keys.NoSafeStore, keyring.errors.KeyringError, ProviderError, OSError) as exc:

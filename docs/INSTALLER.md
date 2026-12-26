@@ -43,6 +43,8 @@ It can be run again at any time, for example to change the key. DeskPilot reads 
 
 Push to `main` or `part/installer` with `[installer]` in the commit message. `.github/workflows/installer.yml` then makes the installer (`tools/build_installer.py`, `installer/deskpilot.iss`, Inno Setup 6), keeps it as an artifact for 7 days, and tries it (`tools/try_installer.py`): install with the administrator group switched off, look at the files and entries, start from the Start menu, press the buttons, set up an invented key in the console window, update, remove, and check what stayed. No secret is used. Python, SQLite and Inno Setup are fixed by version and SHA-256 or SHA3-256.
 
+Measured there on 26 December 2026 (Windows Server 2025, one run): installer 202 MB, 746 MB installed, installing takes about 30 seconds, the button is there 1.3 seconds after the click, and all idle processes together use 178 MB of memory.
+
 ## 5. What it does not do
 
 - **It is not signed.** Windows SmartScreen warns about an unknown publisher (“More info”, then “Run anyway”), and some companies block such files. The SHA-256 is printed by the workflow, so a copy can be compared.
@@ -51,4 +53,4 @@ Push to `main` or `part/installer` with `[installer]` in the commit message. `.g
 - It does not support ARM or 32-bit Windows, or Windows before 10.
 - Everything in the program folder can be changed by programs of the same user, as with every installation without administrator rights.
 
-NOT TESTED: a normal laptop, Windows 10 and 11, an account that is not an administrator, SmartScreen, a virus scanner that objects, and a real key typed into the setup window.
+NOT TESTED: a normal laptop, Windows 10 and 11, a real account without administrator rights, SmartScreen, a virus scanner that objects, the installer's own pages (the test installs quietly), and a real key typed or pasted into the setup window.
