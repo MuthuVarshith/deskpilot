@@ -96,7 +96,7 @@ Each capability is `CONFIRMED`, `FAILED`, `NOT_REPORTED` or `UNTESTED`. Only CON
 | W-2 | Named pipe access list, first-instance flag and remote refusal | Phase 1 gate 10 on Windows |
 | W-3 | Real and injected input told apart, with a hook and with raw input, mouse and precision touchpad | Foreground mode |
 | W-4 | Held keys released after a worker is ended while typing | Foreground mode |
-| W-5 | Button and pointer never take focus, and stay out of screenshots | Phase 2 interface |
+| W-5 | Button and pointer never take focus, and stay out of screenshots | Phase 2 interface. Button: PASS on Windows Server 2025 (GitHub Actions). Windows confirms the “exclude from capture” setting; no screenshot was taken to compare. Pointer: NOT TESTED, it comes with desktop control |
 | W-6 | Credential Manager storage | Phase 2. PASS on Windows Server 2025 (GitHub Actions) |
 | W-7 | Installer size, start-up time and idle memory | Phase 7, measured early |
 | W-8 | The driver comparison above | Phase 4 |
