@@ -181,7 +181,7 @@ def test_probe_reports_what_happened(service):
     service.script = [(200, {}, "ready"), (200, {}, "I would call demo.echo")]
     assert service.provider.probe("m")["structured"] is False
     service.script = [(403, {}, {})]
-    assert service.provider.probe("m")["error"] == "REJECTED"
+    assert service.provider.probe("m")["error"] == "KEY_REFUSED"
 
 
 def test_real_connections_check_the_certificate():

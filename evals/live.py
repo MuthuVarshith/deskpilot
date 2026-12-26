@@ -16,6 +16,7 @@ from pathlib import Path
 
 from deskpilot.agent_host.planner import Planner
 from deskpilot.core.ipc import api
+from deskpilot.model_gateway import keys
 from deskpilot.model_gateway.gateway import Gateway
 from evals.scenario import SECRETS, make_sheet, people_for
 from testlab.harness import Env
@@ -88,7 +89,6 @@ def run_task(lab, provider: str, model: str, make_provider, hostile: bool = True
 def real(provider: str):
     from functools import partial
 
-    from deskpilot.model_gateway import keys
     from deskpilot.model_gateway.providers import PROVIDERS
     return PROVIDERS[provider](partial(keys.read, provider))
 
@@ -110,6 +110,12 @@ def main() -> None:
     a.add_argument("provider", choices=("nvidia", "gemini"))
     a.add_argument("models", nargs="*")
     a = a.parse_args()
+    if a.provider == "nvidia":                    # the form only, never the key
+        k = keys.read("nvidia")
+        print("KEY FORM", json.dumps({
+            "starts_with_nvapi": k.startswith("nvapi-"), "nvapi_inside": "nvapi-" in k[1:],
+            "usual_length": 60 <= len(k) <= 80, "has_space_or_quote_or_equals": any(
+                c in k for c in " \"'=")}), flush=True)
     if not a.models:
         print("\n".join(real(a.provider).models()))
         return
