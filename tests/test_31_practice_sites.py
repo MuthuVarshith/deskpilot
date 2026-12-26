@@ -3,6 +3,7 @@ The real sites and models are only used by hand, see docs/WEBSITES.md."""
 
 import dataclasses
 import http.server
+import re
 import threading
 
 import pytest
@@ -96,3 +97,19 @@ def test_the_person_never_agrees_to_the_last_button(value, yes):
     view = {"action": "web.click", "values": [{"value": "blazedemo.com"}, {"value": value}]}
     assert sites.says(sites.JOBS[0], view) is yes
     assert not sites.says(sites.JOBS[0], {**view, "action": "web.accept_site"})
+
+
+def test_the_real_shop_has_to_be_named_and_stops_in_the_cart():
+    shop = next(j for j in sites.JOBS if j.real)
+    assert [j.id for j in sites.JOBS if not j.real] == ["flight", "room"]
+
+    def may(value, action="web.click"):
+        return sites.says(shop, {"action": action, "values": [
+            {"value": "dicksmith.com.au"}, {"value": value}]})
+    assert may("Add to cart") and may("Cart")
+    assert not any(map(may, ("Checkout", "Check out", "Buy now", "Sign in", "Subscribe",
+                             "Place order", "Pay with PayPal")))
+    assert not may("Add to cart", "web.accept_site") and not may("482913", "web.your_turn")
+    closed = lambda u: re.search(shop.closed, "https://www.dicksmith.com.au" + u)
+    assert closed("/da/shop/?q=cable&page=2") and closed("/da/shop/?order_by=price")
+    assert not closed("/da/shop/?q=usb") and not closed("/da/cart/")

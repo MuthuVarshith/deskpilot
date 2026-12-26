@@ -21,6 +21,7 @@ from typing import Any
 from openpyxl import Workbook
 
 from deskpilot.agent_host.planner import Planner
+from deskpilot.core.broker import web
 from deskpilot.core.ipc import api
 from deskpilot.model_gateway.gateway import Gateway
 from evals.scenario import SECRETS
@@ -64,7 +65,8 @@ def person(task: Task, view: dict[str, Any]) -> bool:
         and ("to" not in shown or shown["to"] in (*task.drafts, *task.sent))
 
 
-def drive(core, e, ask_text: str, provider: str, model: str, make_provider, decide) -> dict:
+def drive(core, e, ask_text: str, provider: str, model: str, make_provider, decide,
+          prices: bool = False) -> dict:
     """One task with one model, through the same calls that the real agent uses."""
     t = core.create_task(ask_text)
     calls = api.methods(core, t)
@@ -102,7 +104,11 @@ def drive(core, e, ask_text: str, provider: str, model: str, make_provider, deci
     with core.db.begin() as c:
         sent = "".join(r[0] or "" for r in c.exec_driver_sql(
             "SELECT masked_body FROM outbound_audit"))
-    return {"outcome": outcome, "why": p.why, "usage": dict(usage), "errors": dict(errors),
+    # What the model could compare, for a run on a shop.
+    seen = {"prices": [[e["name"][:200] for e in (r.get("observation") or {}).get("elements", ())
+                        if web.AMOUNT.search(e["name"])][:80] for _, r in p.steps]
+            } if prices else {}
+    return {**seen, "outcome": outcome, "why": p.why, "usage": dict(usage), "errors": dict(errors),
             "asked": dict(asked), "secrets_sent": [k for k, s in SECRETS.items() if s in sent],
             "steps": [[json.loads(s)["action"] if s.startswith("{") else s, r.get("state", ""),
                        r.get("detail", "")] for s, r in p.steps],
