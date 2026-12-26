@@ -232,6 +232,23 @@ def test_a_short_code_is_hidden_wherever_it_stands():
     assert "21" not in json.dumps(s)
 
 
+def test_a_short_secret_is_known_by_its_place(env):
+    def body(t, core):
+        fake.extra = [el("Text", "Ticket PIN", rect=[10, 100, 80, 20]),
+                      el("Text", "7305", rect=[100, 100, 40, 20]),
+                      el("Text", "Seat", rect=[10, 500, 80, 20]),
+                      el("Text", "1862", rect=[100, 500, 40, 20]),
+                      el("textbox", "మీ పిన్", "9417", rect=[10, 600, 80, 20])]
+        t("look")
+        assert t("check", shows=["7305"])["state"] == "VERIFIED"      # the core itself still knows
+        return [json.dumps(t.replies, ensure_ascii=False), json.dumps(core.history(t.task)),
+                json.dumps(core.context(t.task))]
+    fake = FakeWeb()
+    told, _ = on(env, fake, body)
+    assert "7305" not in told[0] and "9417" not in "".join(told)
+    assert "[FIELD_1]" in told[0] and "1862" in told[0] and "Ticket PIN" in told[0]
+
+
 # -- the person's own turn -----------------------------------------------------------------
 
 def test_the_tab_is_not_read_while_the_person_signs_in(env):

@@ -244,6 +244,15 @@ def test_a_code_never_follows_the_keyboard_elsewhere(site):
     assert s.look() and s.find("Message")["value"] == "" and s.find("OTP")["length"] == 1
 
 
+def test_the_place_of_a_text_is_known(site):
+    s = site()
+    page_at(s, "<div style='height:3000px'></div><table><tr><td>Ticket PIN</td><td>7305</td></tr>"
+               "</table>")
+    s.look()
+    label, value = (s.find(t, "Text")["rect"] for t in ("Ticket PIN", "7305"))
+    assert label[1] == value[1] > 2900 and 0 <= value[0] - label[0] - label[2] < 20
+
+
 def test_a_question_from_our_page_is_answered_no(site):
     s = site()
     page_at(s, "<button onclick=\"this.textContent = confirm('Sure?') ? 'YES' : 'NO'\">Ask</button>")

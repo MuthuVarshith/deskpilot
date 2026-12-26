@@ -15,6 +15,7 @@ from pydantic import Field, StringConstraints
 
 from ..contract.models import Risk, Route, Strict
 from ..policy.approval_view import visible
+from ..privacy import on_screen
 from ..privacy.detectors import normalise
 from ..verify.grade import Finding
 from .desktop import RISKY
@@ -27,6 +28,9 @@ PART = 200                               # elements in one part of a screen
 SHOWN = ("role", "name", "value", "state", "text", "kind")
 FIELD_KINDS = {"PASSWORD": "PASSWORD_FIELD", "CODE": "CODE_FIELD", "CARD": "CARD_FIELD"}
 PICKED = ("radio", "checkbox", "option", "tab", "switch", "menuitemradio", "menuitemcheckbox")
+AS_IN_WINDOWS = {**dict.fromkeys(PICKED, "ListItem"), "textbox": "Edit", "searchbox": "Edit",
+                 "spinbutton": "Edit", "combobox": "Edit", "button": "Button", "link": "Hyperlink"}
+NOWHERE = [-10_000, -10_000, 0, 0]
 NOT_TYPED = ("button", "link", "text", "heading", *PICKED)
 CURRENCY = r"(?:₹|\brs\.?|\binr\b|[$€£]|\busd\b|\beur\b)"
 AMOUNT = re.compile(rf"{CURRENCY}\s*\d[\d.,]*|\d[\d.,]*\s*(?:₹|€|\brupees\b|\binr\b|/-)", re.I)
@@ -126,8 +130,8 @@ def named(host: str, request: str) -> bool:
 class Web:
     """Lives in memory only. After a restart DeskPilot no longer owns any tab."""
 
-    def __init__(self, request: str = "", local: tuple[str, ...] = ()) -> None:
-        self.request, self.local = request, local
+    def __init__(self, request: str = "", local: tuple[str, ...] = (), vault: Any = None) -> None:
+        self.request, self.local, self.vault = request, local, vault
         self.tabs: list[str] = []                         # the newest one is in use
         self.count, self.part = 0, 1
         self.last: dict[str, Any] | None = None           # the newest numbered screen
@@ -259,6 +263,21 @@ def needs(s: dict[str, Any]) -> str | None:
                             for e in s["elements"]) else None
 
 
+def without_secrets(s: dict[str, Any], vault: Any) -> list[dict[str, Any]]:
+    """Short secrets that only their place gives away are hidden by the same rule as in other
+    applications. The rest is masked with all other text."""
+    seen = on_screen.for_model({"elements": [
+        {"n": e["n"], "role": AS_IN_WINDOWS.get(e["role"].lower(), e["role"]), "name": e["name"],
+         "value": e.get("value") or "", "rect": e.get("rect") or NOWHERE}
+        for e in s["elements"]]}, vault.known, lambda text: vault.placeholder("FIELD", text))
+    out = []
+    for e, x in zip(s["elements"], seen["elements"], strict=True):
+        if (x["name"], x["value"]) != (e["name"], e.get("value") or ""):
+            e = {**e, "name": x["name"], "value": x["value"], "text": ""}
+        out.append(e)
+    return out
+
+
 def for_model(w: Web) -> dict[str, Any]:
     s = w.last
     host = host_of(s["url"])
@@ -276,7 +295,7 @@ def for_model(w: Web) -> dict[str, Any]:
     out["elements"] = [
         {"n": e["n"], **{k: e[k] for k in SHOWN if e.get(k)},
          **({"options": e["options"][:60]} if e.get("options") else {})}
-        for e in s["elements"][(part - 1) * PART:part * PART]]
+        for e in without_secrets(s, w.vault)[(part - 1) * PART:part * PART]]
     if s.get("cut"):
         out["cut"] = True
     return out

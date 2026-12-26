@@ -60,7 +60,7 @@ Quick tests run on every change. The slow Windows runs are for larger steps (put
 Proposed order of the rounds. Varshith Muthu decides:
 
 1. Use on a normal laptop by a person, with their own voice. Everything so far ran on test machines.
-2. Booking on websites and tasks at a set time (its own thread, joined when ready). The person solves CAPTCHAs and types codes.
+2. Booking on websites and tasks at a set time. The first version is built and works on an invented bus site (PROGRESS.md). Next: one real site whose terms allow it, up to the payment, with a real model. Parts of a page inside a frame of another site are not read yet.
 3. More applications, the new Notepad with tabs, and several screens.
 4. The score over all tasks five times each, with time for each task beside it.
 5. Saved tasks with a loop, such as “for each row in the sheet”.

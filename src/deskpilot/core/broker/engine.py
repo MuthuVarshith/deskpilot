@@ -469,7 +469,7 @@ class Core:
             route = self.registry.routes("web").get(Route.BROWSER_DOM, {})
             self.webs[task_id] = web.Web(
                 json.loads(self.log.value(self.log.tasks[task_id].request_ref) or '""'),
-                tuple(route.get("detail", {}).get("local_sites", ())))
+                tuple(route.get("detail", {}).get("local_sites", ())), self.vault(task_id))
         return self.webs[task_id]
 
     def your_turn(self, task_id: str) -> str | None:

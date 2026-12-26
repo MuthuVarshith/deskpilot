@@ -19,6 +19,8 @@
 | One outside tool (MCP) | Built for programs on this computer, see MCP_TRUST_MODEL.md. Tested with a small test server only |
 | Installer | Built, see INSTALLER.md. Not signed. NOT TESTED on a normal laptop |
 | Success score | SCORE.md, made from the result files |
+| Websites in the user's own Chrome | Built. Tested on Linux with a real Chrome and an invented bus site: everything filled in, a stop before payment, a sign-in code from the panel, a CAPTCHA solved by the person. The rules are in SECURITY_MODEL.md section 10. NOT TESTED: real websites, a real model, and Chrome's switch and questions in a normal profile |
+| Tasks at a set time | Built. A task can be planned in the panel or by the model, once, every day or every week, see SYSTEM_ARCHITECTURE.md section 7. The computer must be on and DeskPilot running. NOT TESTED on a normal laptop |
 
 One known weakness, seen once: with ten test files running at the same time on the Windows machine, a page read took longer than its limit and a real success was called UNCERTAIN. That is the safe answer, and the browser tests now run alone.
 

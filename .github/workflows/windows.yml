@@ -45,7 +45,7 @@ jobs:
         timeout-minutes: 12
         shell: bash
         run: |                        # a test that hangs prints where, and ends its file's run
-          for f in $(ls tests/test_*.py | grep -vE 'test_(18|19|22)'); do
+          for f in $(ls tests/test_*.py | grep -vE 'test_(18|19|22|27_web|30)'); do
             python -X utf8 -m pytest -v -rs --tb=short --durations=5 -o faulthandler_timeout=60 \
               -o faulthandler_exit_on_timeout=true $f > $(basename $f).log 2>&1 &
             pids="$pids $!"
@@ -55,7 +55,7 @@ jobs:
       - name: Browser, button and panel, one at a time because they need a calm machine and the front window
         if: always()
         timeout-minutes: 12
-        run: python -X utf8 -m pytest -v -s -rs --tb=short -o faulthandler_timeout=90 tests/test_18_browser.py tests/test_19_panel.py
+        run: python -X utf8 -m pytest -v -s -rs --tb=short -o faulthandler_timeout=90 tests/test_18_browser.py tests/test_19_panel.py tests/test_27_web_driver.py tests/test_30_whole_booking.py
   # Slow, so only when the commit message asks for it.
   sweep:
     if: contains(github.event.head_commit.message, '[sweep]')

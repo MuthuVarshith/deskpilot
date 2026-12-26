@@ -147,7 +147,7 @@ Playwright must control its browser through a pipe, not an open debugging port. 
 
 **As built in Phase 2.** The supervisor starts the shell and gives it one line on standard input: the core's address, the SHELL key and the Stop address. The shell checks the core's proof before it sends anything. Each task gets its own channel and AGENT key, so an old agent cannot touch a new task. If the shell ends, the core starts it again, up to three times, and then everything ends, because a person must always be able to see and stop the work. “Allow once” cannot be pressed for the first 0.7 seconds, so a click meant for something else cannot approve. The panel is asked to stay out of screenshots.
 
-The shell's calls include `app.view`, `app.quit`, `task.start`, `task.outcome`, `approval.waiting`, `approval.decide`, `code.give`, `stop.clear`, `uncertain.reconcile` and `uncertain.acknowledge`.
+The shell's calls include `app.view`, `app.quit`, `task.start`, `task.outcome`, `approval.waiting`, `approval.decide`, `code.give`, `schedule.add`, `schedule.forget`, `schedule.run_now`, `stop.clear`, `uncertain.reconcile` and `uncertain.acknowledge`.
 
 One known gap: Node opens a named pipe without limiting what the other end may learn about the caller's Windows identity. The name is random and only the core's own user can create it, so this needs a hostile program already running as the same user.
 
@@ -266,7 +266,7 @@ Owner of these rules. Code: `core/broker/web.py` and `workers/web.py`. On Window
 - **Passwords and card numbers.** DeskPilot never types them, and their values never leave the browser worker. The user signs in in the tab. DeskPilot does not read the tab between the question and the answer.
 - **A sign-in code** is typed or spoken into the panel, or typed into the tab by the user. From the panel it goes through the core to the acting browser worker and into a field that the browser worker recognised as a code field. It is kept in memory only, never in the log, the database, a file or a model request. If a page shows it again, the agent sees `[CODE]`. A code on a payment page is refused, because it confirms a payment.
 - **CAPTCHA.** The user solves it in the tab, and DeskPilot goes on afterwards.
-- **Page text is data.** It is masked like everything else, and the part of an address after `?` is not shown to the agent.
+- **Page text is data.** It is masked like everything else, short secrets by their place on the page too, with the same rule as in section 8, and the part of an address after `?` is not shown to the agent.
 
 ### The door to Chrome
 

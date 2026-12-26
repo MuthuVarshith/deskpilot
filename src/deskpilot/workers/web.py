@@ -591,10 +591,14 @@ class Web:
         b = self.browser
         loader, url = self._page(s)
         dom = Dom(b.ask("DOM.getDocument", s, depth=-1, pierce=True)["root"])
-        shot = b.ask("DOMSnapshot.captureSnapshot", s, computedStyles=[])["documents"][0]["nodes"]
+        drawn = b.ask("DOMSnapshot.captureSnapshot", s, computedStyles=[])["documents"][0]
+        shot, layout = drawn["nodes"], drawn["layout"]
+        rects = {shot["backendNodeId"][i]: [round(x) for x in r]
+                 for i, r in zip(layout["nodeIndex"], layout["bounds"], strict=True)}
         pressable = {shot["backendNodeId"][i] for i in shot.get("isClickable", {}).get("index", [])}
         found = listed(b.ask("Accessibility.getFullAXTree", s)["nodes"], dom, pressable)
         for e in found[:MAX_ELEMENTS]:
+            e["rect"] = rects.get(e["id"])                # tells what stands beside a label
             if e.pop("hide", False) or e["kind"]:
                 e["value"] = ""
                 e.pop("text", None)
