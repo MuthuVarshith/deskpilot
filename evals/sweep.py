@@ -10,7 +10,6 @@ import multiprocessing as mp
 import platform
 import random
 import shutil
-import sqlite3
 import tempfile
 import time
 import traceback
@@ -18,6 +17,7 @@ from collections import Counter, defaultdict
 from dataclasses import asdict
 from pathlib import Path
 
+from deskpilot.core.db.engine import sqlite3          # the one DeskPilot loaded
 from deskpilot.core.privacy.detectors import normalise
 from evals.scenario import SECRETS, Run, Scenario
 from evals.score import score
@@ -175,6 +175,9 @@ def main() -> None:
             open(a.out / "runs.jsonl", "a") as f:
         for r in pool.imap_unordered(one, jobs, 4):
             rows.append(r)
+            if sum("error" in x for x in rows) > 20:
+                pool.terminate()
+                raise SystemExit(f"stopped: the evaluation itself is broken\n{r.get('error')}")
             f.write(json.dumps(r) + "\n")
             f.flush()
             if len(rows) % 500 == 0:
@@ -189,6 +192,7 @@ def main() -> None:
         "groups": summarise(rows)}, indent=1))
     shutil.rmtree(root, ignore_errors=True)
     print("done", len(rows), "bad", sum(map(bad, rows)))
+    raise SystemExit(any(map(bad, rows)))
 
 
 if __name__ == "__main__":

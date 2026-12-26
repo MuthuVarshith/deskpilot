@@ -65,8 +65,7 @@ jobs:
         shell: bash
         run: |
           code=0; python -X utf8 -m evals.sweep --seeds 1 --modes ${{ matrix.mode }} --out sweep-out || code=$?
-          echo "SUMMARY ${{ matrix.mode }} $(python -c "import json;print(json.dumps(json.load(open('sweep-out/summary.json'))))")"
-          grep -v '"error": null' sweep-out/runs.jsonl | grep '"error"' | head -3 | cut -c1-3000 || true
+          python -X utf8 -m evals.show_bad sweep-out
           exit $code
   measure:
     if: contains(github.event.head_commit.message, '[sweep]')
