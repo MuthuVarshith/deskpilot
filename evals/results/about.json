@@ -1,0 +1,22 @@
+{
+ "office_tasks_round_1.jsonl": {
+  "date": "26 December 2026", "machine": "GitHub Windows Server 2025, model at NVIDIA",
+  "note": "Older code: three faults of DeskPilot that this round found were fixed afterwards. One of the wrong successes was the scorer being too strict; the count here is the original one."},
+ "desktop_round_1.jsonl": {
+  "date": "26 December 2026", "machine": "GitHub Windows Server 2025, model at NVIDIA",
+  "note": "Older code."},
+ "desktop_round_2.jsonl": {
+  "date": "26 December 2026", "machine": "GitHub Windows Server 2025, model at NVIDIA",
+  "note": "Older code."},
+ "desktop_round_3.jsonl": {
+  "date": "26 December 2026", "machine": "GitHub Windows Server 2025, model at NVIDIA",
+  "note": "Older code. Its one wrong success was fixed before round 4."},
+ "desktop_round_4.jsonl": {
+  "date": "26 December 2026", "machine": "GitHub Windows Server 2025, model at NVIDIA",
+  "note": "After the fixes of rounds 1 to 3."},
+ "local_models_round_1.jsonl": {
+  "date": "26 December 2026",
+  "machine": "GitHub Linux, 2 processors, no graphics card, model on the same machine",
+  "machines": {"nvidia/": "GitHub Windows Server 2025, model at NVIDIA"},
+  "note": "Before local models were held to a form. That change does not touch hosted models."}
+}

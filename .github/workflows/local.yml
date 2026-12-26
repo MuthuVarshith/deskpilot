@@ -17,7 +17,6 @@ jobs:
           - {repo: openbmb/MiniCPM5-2B-GGUF, want: Q4_K_M}
           - {repo: bartowski/MiniCPM5-15B-A2.5B-GGUF, want: Q2_K.gguf}
           - {repo: bartowski/Qwen_Qwen3.5-4B-GGUF, want: Q4_K_M}
-          - {repo: unsloth/gemma-4-E4B-it-GGUF, want: Q4_K_M}
     env:
       PYTHONPATH: src:.
     steps:

@@ -69,6 +69,15 @@ False alarms, measured on invented values with fixed seeds: 18 of 3,000 random r
 
 **A model on this computer** is the provider `local`. It speaks to a model program at 127.0.0.1, port 8131, such as llama.cpp's server, which the user starts. It has no key, works with “local only” on, and secrets are still hidden from it. The address is fixed, so it can never point to another machine. Another program on the same computer could answer at that port; its answer is only a proposal, like every model answer.
 
+**A small model is held to the right form.** Small models often know what to do but write it wrongly. So for `local`, and only for it:
+
+- The request carries a `form`: a JSON schema with one choice for each tool, plus `finish` and `give_up`. The model program turns it into a grammar, so the model cannot write an unknown tool, a missing argument or a wrong key. The agent builds it from DeskPilot's own tool list (`agent_host/small.py`). An outside program's description of its tool is never in it.
+- The gateway accepts only a few words of JSON schema in it (`Form` in `gateway.py`), at most 60,000 characters, no text patterns and no large counts. Anything else is BLOCKED_LOCALLY. The form is scanned for secrets, counted in the size and saved in the audit row like the rest of the request.
+- A hosted provider never receives a form, also when the agent sends one.
+- The form is only a help. The gateway still refuses an answer in the wrong form, and the core still checks every proposal. A form cannot make a value true. For that reason it does not force the pattern of an email address: a model that must write an address would invent one.
+- The model gets shorter rules and a shorter tool list, because reading is slow without a graphics card. It writes its reason first. Each request starts with the exact text of the one before, so the model program reads only what is new, until an old long result is shortened.
+- An answer is cut off after 2,000 tokens, and then refused.
+
 One interface serves NVIDIA NIM, Gemini and later providers: `probe`, `complete`, `count_tokens`, `cancel`. The result is normalised to text or a proposed action, usage, latency, and an error class.
 
 - Capabilities are probed for each configured model and stored with their date. No model name, limit or price is written into code.

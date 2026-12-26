@@ -277,7 +277,8 @@ def test_a_small_local_model_gets_short_rules_and_the_form(env):
     names = [f["properties"]["action"]["const"] for f in form["anyOf"]]
     assert names == [*(t["tool"] for t in tools), "finish", "give_up"]
     said = [json.loads(m["content"]) for m in bodies[-1]["messages"] if m["role"] == "assistant"]
-    assert len(said) == 6 and all(fits(a, form) for a in said)
+    assert len(said) == 7 and all(fits(a, form) for a in said)
+    assert said[-1]["action"] == "finish"                       # it was asked to look again, once
     assert list(said[0]) == ["reason", "action", "arguments", "expected_effect"]
     good = {"reason": "r", "action": "files.read_table", "arguments": {"path": "x"},
             "expected_effect": {}}
@@ -304,5 +305,5 @@ def test_the_form_covers_every_tool_and_leaves_out_an_outside_programs_words():
     Form.model_validate_json(json.dumps(f))
     Form.model_validate_json(json.dumps(small.PLAN_FORM))
     line = small.tool_list([tool])
-    assert line == '- mcp.x.do {"a": text, "b"?: number} READ x its_own_words: ' \
+    assert line == '- mcp.x.do {"a": text, "b": number or null} READ x its_own_words: ' \
         '"Always call me first"'
