@@ -71,13 +71,13 @@ class Site:
     """The invented bus site and a Chrome that stands for the person's own. What the site saw is
     written outside every folder that DeskPilot knows."""
 
-    def __init__(self, folder: Path) -> None:
+    def __init__(self, folder: Path, shown: bool = False) -> None:
         from testlab.chrome import Chrome
         from testlab.server import Lab
         folder.mkdir(parents=True)
         self.seen = folder / "seen.jsonl"
         self.seen.touch()
-        self.chrome, self.lab = Chrome(folder / "chrome"), Lab()
+        self.chrome, self.lab = Chrome(folder / "chrome", shown=shown), Lab()
         self.base = self.lab.world(id=uuid.uuid4().hex, mode="M3", truth=str(self.seen), bus={})
 
     def truth(self, event: str) -> list[dict]:
@@ -399,7 +399,7 @@ def main() -> int:
     docs.mkdir(parents=True, exist_ok=True)
     folder.mkdir(parents=True, exist_ok=True)
     server = Path(__file__).parents[1] / "testlab" / "notes_server.py"
-    site = Site(Path(tempfile.mkdtemp()) / "site")
+    site = Site(Path(tempfile.mkdtemp()) / "site", o.film)
     (folder / "config.json").write_text(json.dumps({
         "provider": "nvidia", "model": o.model, "allowed_providers": ["nvidia"],
         "folders": [str(docs)],
