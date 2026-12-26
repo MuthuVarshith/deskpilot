@@ -2,6 +2,7 @@
 invented desktop. The real applications are in test_22."""
 
 import json
+import re
 from types import SimpleNamespace
 
 import pytest
@@ -225,7 +226,9 @@ def test_a_secret_in_the_new_words_is_never_typed(env):
         fake.pressed = []
         r = again(core, e, got["saved_id"], ["notes.txt", CARD])
         rows = json.dumps([dict(x) for x in core.log.rows(e.task)], default=str)
-        return r["outcome"], [p[0] for p in fake.pressed], "4111" in rows, "4111" in fake.text
+        card = r"4111\D{0,3}1111"                  # "4111" alone is also in some random numbers
+        return (r["outcome"], [p[0] for p in fake.pressed], bool(re.search(card, rows)),
+                "4111" in fake.text)
     assert env().run(body) == ["PARTIAL", ["open"], False, False]
 
 

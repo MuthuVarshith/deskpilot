@@ -14,6 +14,7 @@ from pathlib import Path
 
 import psutil
 import pytest
+from playwright.sync_api import Error as Closed
 from playwright.sync_api import sync_playwright
 
 from deskpilot.core.main import Program
@@ -93,7 +94,12 @@ class Running:
         begun = time.monotonic()
         self.supervisor, self.wait = launch.start(data, core_main, panel=shell)
         self.tool = tool
-        self.look(self.until(self._port, 30))
+        first = self.until(self._port, 30)
+        try:
+            self.look(first)
+        except Closed:       # seen once on Windows, at its very first start: the core starts another
+            print("THE PANEL ENDED AT ITS START AND WAS STARTED AGAIN")
+            self.look(self.until(lambda: p if (p := self._port()) != first else None, 30))
         self.start_up = time.monotonic() - begun
 
     def look(self, port):
@@ -164,16 +170,17 @@ def desk(env, browser_tool):
         make_sheet(e.docs / "in.xlsx", people_for(1, count))
         what = {"sheet": str(e.docs / "in.xlsx"), "report": str(e.docs / "out.csv"),
                 "send": agent == "send"}
-        d = Running(e, browser_tool, {
+        d = Running.__new__(Running)
+        made.append(d)                             # also ended when its start goes wrong
+        d.__init__(e, browser_tool, {
             "dies": {"test": 1}, "none": {}, "model": {"provider": "fake", "model": "fake-1"}
             }.get(agent, what), script, settings)
-        made.append(d)
         return d
     yield new
     for d in made:
         try:
             os.kill(d.supervisor, 9)
-        except OSError:
+        except (AttributeError, OSError):
             pass
 
 

@@ -32,7 +32,7 @@ SraVaani was chosen for the fewest wrong words in Telugu, Kannada and Hindi and 
 - **It leaves out words.** In a made Telugu sentence “open the calculator, count twelve plus seven”, “twelve plus” was missing for two of three voices. So the text must be read before Start is pressed. This is the main reason why hearing starts nothing.
 - English is its weakest language of the four for names: “invoices” became “inwayses” with one voice, and “Notepad” became “note ped”.
 - It writes no capital letters and no full stops.
-- **It sometimes writes a word in the letters of a fifth language.** One made Telugu voice's “తెరిచి” (open) became the Tamil “தெரு” (street), and the model then typed the wrong words. So when letters appear that none of the four languages uses, DeskPilot listens to the same sound again, with a little more or less silence around it. If that does not help, the panel says that some words were not understood well.
+- **It sometimes writes a word in the letters of a fifth language.** One made Telugu voice's “తెరిచి” (open) became the Tamil “தெரு” (street), and the model then typed the wrong words. So when letters appear that none of the four languages uses, DeskPilot listens to the same sound again, with a little more or less silence around it. If that does not help, the panel says that some words were not understood well. The rule itself is tested. That it helps with real sound is NOT TESTED: the made voices say a sentence a little differently each time, and the mistake did not come back in the next proof.
 - Nothing is corrected automatically, because a guess could change what was asked.
 
 ## 4. What was tested
