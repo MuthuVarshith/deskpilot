@@ -11,7 +11,7 @@ from pathlib import Path
 
 DESKTOP = Path(__file__).parents[2] / "desktop"
 KNOWN = {"provider", "model", "allowed_providers", "local_only", "folders", "apps", "desktop_apps",
-         "tool_servers"}
+         "tool_servers", "web"}
 
 
 def home() -> Path:

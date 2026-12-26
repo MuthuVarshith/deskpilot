@@ -8,7 +8,7 @@ import threading
 from pathlib import Path
 from typing import Any
 
-from .broker import desktop
+from .broker import desktop, web
 from .broker.engine import Config, Core
 from .broker.pool import WorkerPool, supervisor_channel
 from .contract.models import Risk, Route
@@ -16,9 +16,11 @@ from .ipc import api
 from .ipc.auth import Role, role_key
 from .learning.saved import NotSaved
 from .mcp_trust.trust import NotAllowed, Trust
+from .schedule import NotPlanned
 
 SHELL_RESTARTS = 3
 AGENT_START = 30.0
+LOOK_EVERY = 5.0                                  # seconds between looks at the planned tasks
 HEAR_LIMIT = 45.0                                 # the first time, the speech model is loaded too
 
 
@@ -34,6 +36,10 @@ class Program:
                 Route(r): v for r, v in a["routes"].items()})
         if sys.platform == "win32" or "desktop_apps" in config:
             desktop.register(self.core.registry, config.get("desktop_apps"))
+        if "web" in config:
+            web.register(self.core.registry, config["web"])
+        self.core.schedule.register(self.core.registry)
+        self.look_every = LOOK_EVERY
         self.trust = Trust(self.core)
         self.servers = {n: self.trust.approve_program(n, c["command"])
                         for n, c in config.get("tool_servers", {}).items()}
@@ -71,7 +77,48 @@ class Program:
                     if not core.pool.control.stopped:
                         self.start_agent(t.task_id)
                     break
+        threading.Thread(target=self.watch_clock, daemon=True).start()
         self.quit.wait()
+
+    def watch_clock(self) -> None:
+        while not self.quit.wait(self.look_every):
+            with self.lock:
+                try:
+                    self.start_due()
+                except OSError as exc:            # such as a full disk; nothing was started
+                    print("planned tasks:", type(exc).__name__, file=sys.stderr, flush=True)
+
+    def start_due(self) -> None:
+        """A due task starts as if the person had typed it now. Every approval is still asked."""
+        due = self.core.schedule.take(free=not self.core.pool.control.stopped and not self.busy())
+        if due and "refused" not in self.start_task(due[1].request):
+            self.core.schedule.started(*due)
+
+    def busy(self) -> bool:
+        return bool(self.current) and self.core.log.tasks[self.current].status == "RUNNING"
+
+    def plan_task(self, request: str, at: str, repeat: str = "ONCE") -> dict[str, Any]:
+        try:
+            return {"id": self.core.schedule.add(request, at, repeat)}
+        except NotPlanned as why:
+            return {"refused": str(why)}
+
+    def run_missed(self, id: str) -> dict[str, Any]:
+        try:
+            p = self.core.schedule.missed(id)
+        except NotPlanned as why:
+            return {"refused": str(why)}
+        r = self.start_task(p.request)
+        if "refused" not in r:
+            self.core.schedule.started(id, p)
+        return r
+
+    def forget_planned(self, id: str) -> dict[str, Any]:
+        try:
+            self.core.schedule.forget(id)
+        except NotPlanned as why:
+            return {"refused": str(why)}
+        return {}
 
     def start_shell(self) -> None:
         self.core.pool.start_shell({"core": str(self.server.path), "key": self.shell_key,
@@ -131,6 +178,8 @@ class Program:
                     request, plan, film), "app.view": self.view, "app.quit": self.quit.set,
                 "voice.hear": self.hear, "saved.save": self.save, "saved.run": self.run_saved,
                 "saved.forget": self.core.learning.forget, "saved.go_on": self.go_on,
+                "schedule.add": self.plan_task, "schedule.forget": self.forget_planned,
+                "schedule.run_now": self.run_missed,
                 "tools.view": self.view_tools, "tools.allow": self.allow_tool,
                 "tools.block": self.trust.block, "lesson.add": self.teach, "lesson.forget": self.core.learning.unteach}
 
@@ -215,7 +264,7 @@ class Program:
             return {"refused": "EMPTY_OR_TOO_LONG"}
         if self.core.pool.control.stopped:
             return {"refused": "STOPPED"}
-        if self.current and self.core.log.tasks[self.current].status == "RUNNING":
+        if self.busy():
             return {"refused": "BUSY"}
         if not self.agent_config and not steps:
             return {"refused": "NO_MODEL"}
@@ -232,6 +281,7 @@ class Program:
         core.handle_stops()
         out: dict[str, Any] = {"stopped": core.pool.control.stopped, "task": None,
                                "model": self.agent_config.get("model"), "waiting": [],
+                               "planned": core.schedule.all(),
                                "question": None, "tool_servers": len(self.servers), "saved": [
             {**{k: s[k] for k in ("saved_id", "name", "request", "inputs")},
              "steps": len(s["steps"]), "needs_model": not s["steps"] or any(
@@ -242,6 +292,7 @@ class Program:
             out["task"] = {
                 "task_id": t.task_id, "status": t.status, "saved_id": t.saved_id,
                 "film": self.films.get(t.task_id),
+                "your_turn": None if t.status == "RUNNING" else core.your_turn(t.task_id),
                 "declined": bool(self.question and self.question["task_id"] == t.task_id
                                  and self.question["answer"] == "NO"),
                 "request": json.loads(core.log.value(t.request_ref) or '""'),

@@ -55,13 +55,22 @@ Reading is treated in the same way. A read is VERIFIED when the answer is well f
 | `tasks.create` | Tasks API create | Read by ID and by customer; exactly one match | A | UNCERTAIN |
 | `email.create_draft` | Email API create | Read the draft; compare recipients, subject, body and attachments | A | UNCERTAIN |
 | `email.send` | Email API send, always approved | Read the Sent folder by message ID | A, for “accepted by the mail system” only | UNCERTAIN, never sent again |
+| `schedule.create` | Writes one small file for the planned task, always approved | Another worker compares the file's hash with the plan. This proves that it is planned, not that it will run | A | UNCERTAIN |
 | `desktop.open` | Windows Explorer starts a listed program | Another process finds the new window and its program | B | UNCERTAIN |
 | `desktop.look` | Reads the window through UI Automation | A second process reads it again; both must agree | B | UNCERTAIN |
 | `desktop.click`, `desktop.press` | Real mouse or keyboard input | Another process reads the window again; it must look different. This proves only that the application reacted | B | UNCERTAIN |
 | `desktop.type` | Real keyboard input | Another process reads the field; it must hold the old text plus exactly the typed text. With `new_line`, DeskPilot itself adds a line break if the field needs one | B | UNCERTAIN |
 | `desktop.check` | Reads the window | Named texts must be on the screen now, and at least one must be new since the window was opened | B | UNCERTAIN |
+| `web.open` | Opens or changes DeskPilot's own tab | Another worker reads the tab; it must be a newly loaded page. If it ended on another site, the detail says OTHER_SITE | B | UNCERTAIN |
+| `web.look` | Reads the tab | A second worker reads it again: the same loaded page, and at least nine in ten of its buttons, links and fields the same. Running clocks are ignored | B | UNCERTAIN |
+| `web.click`, `web.back` | Real mouse input in the tab | Another worker reads the page again; it must look different from just before. This proves only that the page reacted. An advertisement that changes by itself can look like that too | B | UNCERTAIN |
+| `web.type`, `web.choose` | Real keyboard input, or the chosen option | Another worker reads the field. Only spaces, dashes, brackets and capitals may differ. If the site hides the value, only its length is compared | B | UNCERTAIN |
+| `web.accept_site` | The person agrees to the site that the tab is on | Another worker reads which site it is | B | UNCERTAIN |
+| `web.your_turn`, sign-in or CAPTCHA | The person does it in the tab | No password field, or no unsolved CAPTCHA, is left. Otherwise FAILED with STILL_THERE, and it can be asked again | B | UNCERTAIN |
+| `web.your_turn`, code | DeskPilot types the code that the person gave | Only the number of characters is compared, or the page has moved on. It does not prove that the site accepted the code | B | UNCERTAIN |
+| `web.check` | Reads the tab | Named texts must be on the page now. After a click or typing, at least one must be new since the page was opened | B | UNCERTAIN |
 
-**A click proves little, so a task with desktop actions is COMPLETE only when a VERIFIED `desktop.check` is its last desktop step.** That check also settles earlier attempts that never reached the application. It never settles an UNCERTAIN one. If the driver says that it pressed nothing, and the window also looks as before, the action is FAILED with the driver's reason, and may be tried again on a new screen.
+**A click proves little, so a task with desktop actions is COMPLETE only when a VERIFIED `desktop.check` is its last desktop step.** The same holds for website actions and `web.check`. A booking that is COMPLETE is filled in and ready for the person to pay. It is not booked. That check also settles earlier attempts that never reached the application. It never settles an UNCERTAIN one. If the driver says that it pressed nothing, and the window or page also looks as before, the action is FAILED with the driver's reason, and may be tried again on a new screen.
 
 Verification of `email.send` does not show that the message was delivered or read. Reports say “sent”, never “delivered”.
 

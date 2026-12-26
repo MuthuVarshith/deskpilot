@@ -25,6 +25,8 @@ class Context:
     idempotency_key: str = ""
     route: Route = Route.API
     screens: Any = None              # desktop only: what this task's windows look like
+    web: Any = None                  # websites only: what this task's tab looks like
+    operation_id: str = ""
 
 
 @dataclass(frozen=True)
@@ -53,15 +55,18 @@ class Tool:
     expects: tuple[str, ...] = ()            # what a planner may name in expected_effect
     cautions: Callable[[Any, Context], tuple[str, ...]] = lambda *a: ()   # why to ask a person
     show: Callable[[Any, Context], dict[str, Any]] | None = None          # what they are shown
+    refuse: Callable[[Any, Context], str | None] = lambda *a: None        # never, whoever asks
+    after: Callable[[Any, Context, Reader], Any] | None = None  # what the agent sees afterwards
+    answer_seconds: int | None = None        # when a person needs longer than usual to answer
     about: str = ""                          # what an outside program says about its own tool
     collection: str | None = None            # what the browser pages are registered under
 
     def worker_for(self, route: Route | str | None) -> str:
-        return "browser" if route == Route.BROWSER_DOM else self.worker
+        return "browser" if route == Route.BROWSER_DOM and self.worker != "web" else self.worker
 
     def works_on(self, route: Route | None, detail: dict[str, Any]) -> bool:
         """In a browser, only what the user registered for this application."""
-        if route is not Route.BROWSER_DOM:
+        if route is not Route.BROWSER_DOM or self.worker == "web":
             return True
         page = detail.get("pages", {}).get(self.collection, {})
         return "list" in page and (self.kind == "READ" or "form" in page)

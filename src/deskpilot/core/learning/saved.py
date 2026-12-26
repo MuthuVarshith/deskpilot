@@ -104,6 +104,7 @@ def learn(core, task_id: str) -> dict[str, Any]:
         if op.state is State.VERIFIED:
             if op.tool == "desktop.look":
                 continue
+            sound = sound and not op.tool.startswith("web.")     # websites change too often
             data = data or op.effect_kind == "READ" and not op.tool.startswith("desktop.")
             try:
                 p = core.proposal(op)

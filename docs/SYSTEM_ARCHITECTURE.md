@@ -94,3 +94,15 @@ An MCP tool counts as an API route, with its lower evidence limit.
 ## 6. Learning cycle
 
 Teaching and correction produce workflow versions. A workflow is a list of proposals with inputs, so replay passes through the same gateway, approvals and verification. A workflow cannot carry an approval, a permission or a lower risk. This arrives in Phase 5 and needs no change to the harness.
+
+## 7. Tasks at a set time
+
+A task can be planned for later, once, daily, on weekdays or weekly. The person asks for it by voice or typing, and the model proposes `schedule.create`, or the panel adds it directly. Code: `core/schedule.py`.
+
+- **The person always agrees first.** A proposed plan is shown with its task, time and repetition.
+- **A plan holds a request and a time, nothing else.** Each is one small file in `schedule` in the data folder. It holds no approval, and a request with a secret in it is refused. When the time comes, the task starts as if the person had typed it then, and every approval is still asked.
+- **Never twice.** The plan is marked as missed on the disk before the task starts, and the mark is taken away once it has started. After a crash in between it shows as missed, and the person decides.
+- **Never silently late.** If DeskPilot was closed, stopped or busy for more than 15 minutes after the time, the task is not started. It shows as missed. A repeating one goes on at its next time.
+- The clock on the wall counts, so 9:00 stays 9:00 when daylight saving changes. At most 50 plans.
+
+Limits: the laptop must be on, awake and signed in, and DeskPilot must be running. DeskPilot does not wake a sleeping laptop. A locked screen blocks mouse and keyboard. If nobody is there to answer a question, the task waits.

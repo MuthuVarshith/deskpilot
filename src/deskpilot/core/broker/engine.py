@@ -27,8 +27,9 @@ from ..policy import approval_view, rules
 from ..privacy.detectors import has_secret
 from ..learning.saved import Learning
 from ..privacy.vault import PLACEHOLDER, Vault
+from ..schedule import Schedule
 from ..verify.grade import Finding, Verdict, grade
-from . import desktop
+from . import desktop, web
 from .pool import WorkerPool
 from .registry import CapabilityRegistry
 from .tools import Context, Tool, ToolRegistry, phase1_tools
@@ -87,12 +88,15 @@ class Core:
         self.log = EventLog(self.db, self.launch_id, on_commit)
         self.registry = CapabilityRegistry(self.db)
         self.tools = ToolRegistry()
-        for t in (*phase1_tools(), *desktop.desktop_tools()):
+        for t in (*phase1_tools(), *desktop.desktop_tools(), *web.web_tools()):
             self.tools.add(t)
+        self.schedule = Schedule(cfg.data_dir / "schedule", lambda: self.clock())
+        self.tools.add(self.schedule.tool())
         self.vaults: dict[str, Vault] = {}
         self.origins: dict[str, dict[str, str]] = {}
         self.identified: set[str] = set()
         self.screens: dict[str, desktop.Screens] = {}
+        self.webs: dict[str, web.Web] = {}
         self.touched: dict[str, dict[str, Any]] = {}      # operation: the element it used
         self.filming: set[str] = set()        # tasks the person wants a film of
         self.learning = Learning(self)
@@ -267,13 +271,15 @@ class Core:
                 bad.append("PATH")
         if self.mcp and (why := self.mcp.blocked(p.tool)):
             bad.append(why)
+        if not bad and (why := tool.refuse(args, self._screen_context(str(p.task_id)))):
+            bad.append(why)
         if not bad and not self._identified(tool):
             bad.append("APPLICATION_IDENTITY")
         return tool, args, bad
 
     def _identified(self, tool: Tool) -> bool:
         """The live application must be the one that was registered."""
-        if tool.app_id in self.identified or tool.worker in ("files", "desktop", "mcp"):
+        if tool.app_id in self.identified or tool.worker in ("files", "desktop", "mcp", "web"):
             return True
         want = self.registry.identity(tool.app_id)
         choice = self.registry.choose(tool.app_id, False)
@@ -341,14 +347,14 @@ class Core:
             decision=d.decision, risk=d.risk, route=choice.route,
             policy_version=rules.POLICY_VERSION, fingerprint=mark, reasons=d.reasons))]
         if d.decision == "ASK":
-            items.append(self._ask(op.operation_id, mark))
+            items.append(self._ask(op.operation_id, mark, tool.answer_seconds))
         self.log.append(op.task_id, *items)
 
     def _fingerprint(self, p: ActionProposal, tool: Tool, route: Route) -> str:
         return fp.action_fingerprint(self.key, p, route, tool.version, rules.POLICY_VERSION)
 
-    def _ask(self, op_id: str, mark: str):
-        ttl = timedelta(seconds=min(self.cfg.approval_seconds, 600))
+    def _ask(self, op_id: str, mark: str, seconds: int | None = None):
+        ttl = timedelta(seconds=min(seconds or self.cfg.approval_seconds, 600))
         return (E.APPROVAL_REQUESTED, op_id, T.ApprovalRequested(
             approval_id=str(uuid.uuid4()), fingerprint=mark,
             expires_at=(self.clock() + ttl).isoformat()))
@@ -401,10 +407,38 @@ class Core:
         return Reply(None, "REFUSED", "UNKNOWN_APPROVAL")
 
     def _ask_again(self, op: Operation) -> None:
+        tool = self.tools.get(op.tool)
         self.log.append(op.task_id,
                         (E.APPROVAL_EXPIRED, op.operation_id,
                          T.ApprovalRef(approval_id=op.approval_id)),
-                        self._ask(op.operation_id, op.fingerprint))
+                        self._ask(op.operation_id, op.fingerprint, tool and tool.answer_seconds))
+
+    def ask_expired_again(self) -> None:
+        """A question that nobody answered in time is asked again, with a new number. Otherwise it
+        would disappear, and the task would wait for ever."""
+        for t in self.log.tasks.values():
+            for op in list(t.operations.values()):
+                if op.state is State.AWAITING_APPROVAL and t.status == "RUNNING" and \
+                        datetime.fromisoformat(
+                            t.approvals[op.approval_id].expires_at) <= self.clock():
+                    self._ask_again(op)
+
+    def give_code(self, approval_id: str, fingerprint: str, code: Any) -> Reply:
+        """A sign-in code from the person. It stays in memory, for the page and for hiding it."""
+        op = next((t.operations[t.approvals[approval_id].operation_id]
+                   for t in self.log.tasks.values() if approval_id in t.approvals), None)
+        if op is None or op.tool != "web.your_turn" or op.approval_id != approval_id \
+                or op.state is not State.AWAITING_APPROVAL or op.fingerprint != fingerprint \
+                or self._tool_args(op)[1].what != "CODE":
+            return Reply(None, "REFUSED", "NO_CODE_WANTED")
+        if (code := web.tidy_code(code)) is None:
+            return Reply(op.operation_id, "REFUSED", "BAD_CODE")
+        state = self._web(op.task_id)
+        state.give(op.operation_id, code)
+        try:
+            return self.decide(approval_id, fingerprint, True)
+        finally:
+            state.waiting.pop(op.operation_id, None)
 
     def _approval_ok(self, op: Operation) -> bool:
         if not op.needs_person:
@@ -420,13 +454,27 @@ class Core:
         detail = self.registry.routes(tool.app_id).get(Route(op.route), {}).get("detail", {})
         return Context(detail, self.cfg.folders,
                        fp.idempotency_key(self.key, op.effect_key, op.effect_generation),
-                       Route(op.route), self._screens(op.task_id))
+                       Route(op.route), self._screens(op.task_id), self._web(op.task_id),
+                       op.operation_id)
 
     def _screens(self, task_id: str) -> desktop.Screens:
         return self.screens.setdefault(task_id, desktop.Screens())
 
     def _screen_context(self, task_id: str) -> Context:
-        return Context({}, [], screens=self._screens(task_id))
+        return Context({}, [], screens=self._screens(task_id), web=self._web(task_id))
+
+    def _web(self, task_id: str) -> web.Web:
+        if task_id not in self.webs:
+            route = self.registry.routes("web").get(Route.BROWSER_DOM, {})
+            self.webs[task_id] = web.Web(
+                json.loads(self.log.value(self.log.tasks[task_id].request_ref) or '""'),
+                tuple(route.get("detail", {}).get("local_sites", ())))
+        return self.webs[task_id]
+
+    def your_turn(self, task_id: str) -> str | None:
+        """A finished task can leave the person one thing: to look at the page and pay."""
+        w = self.webs.get(task_id)
+        return "PAYMENT" if w and w.last and web.needs(w.last) == "PAYMENT" else None
 
     def _reader(self, tool: Tool) -> Callable[[dict], dict]:
         def read(req):
@@ -476,6 +524,8 @@ class Core:
         if bad := self._changed(op):
             self._cancel(op, *bad)
             tool = self.tools.get(op.tool)
+            if tool and tool.after:
+                return self._after(op, tool)
             return self._show_screen(op, tool) if tool and tool.worker == "desktop" else None
         tool, args, _ = self._tool_args(op)
         try:
@@ -522,12 +572,22 @@ class Core:
         op = self._find(op.operation_id)
         self._verify(op, "INITIAL", body if ok else None)
         op = self._find(op.operation_id)
+        if tool.after:
+            return self._after(op, tool)
         if tool.worker == "desktop":
             return self._show_screen(op, tool)
         if (tool.kind == "READ" or tool.worker == "mcp") and body is not None and op.state in (
                 State.VERIFIED, State.UNCERTAIN):
             return self._observe(op.task_id, tool, body, tool.worker_for(op.route))
         return None
+
+    def _after(self, op: Operation, tool: Tool) -> Any:
+        try:
+            args = self._tool_args(op)[1]
+        except Exception:                         # the data was deleted
+            return None
+        return self._observe(op.task_id, tool, tool.after(
+            args, self._context(tool, op), self._reader(tool)), "browser")
 
     def _show_screen(self, op: Operation, tool: Tool) -> Any:
         """After every desktop action the agent sees the window again, masked."""
@@ -629,7 +689,8 @@ class Core:
             delay = min(delay * 1.5, 0.25)
         if f.detail == "RESULT_LOST" and op.driver and op.driver["outcome"] == "NOT_SENT":
             v = replace(v, detail=op.driver["detail_code"])        # such as FileNotFoundError
-        if tool.worker == "desktop" and v.state == "UNCERTAIN" and f.detail == "NOTHING_CHANGED" \
+        if tool.worker in ("desktop", "web") and v.state == "UNCERTAIN" \
+                and f.detail in ("NOTHING_CHANGED", "NO_PAGE") \
                 and op.driver and op.driver["outcome"] == "NOT_SENT":
             # Two signs agree: nothing was pressed, and the application looks as before.
             v = Verdict("FAILED", v.grade, "ABSENT", detail=op.driver["detail_code"])
@@ -786,6 +847,7 @@ class Core:
         t = self.log.tasks[task_id]
         return {"request": json.loads(self.log.value(t.request_ref) or '""'),
                 "taught": self.learning.for_task(task_id),
+                "now": self.clock().astimezone().strftime("%A %Y-%m-%d %H:%M, UTC%:z"),
                 "folders": list(self.cfg.folders),
                 "desktop_apps": [a for r in self.registry.routes("desktop").values()
                                  for a in r["detail"]["apps"]],
@@ -795,16 +857,17 @@ class Core:
                           and self.registry.identity(x.app_id) is not None]}
 
     @staticmethod
-    def _settle_desktop(ops: list[Operation]) -> tuple[list[Operation], bool]:
-        """A click proves little about the result. So desktop work counts only when a proven
-        `desktop.check` comes after the last action. That check also settles earlier attempts
-        that never reached the application. It never settles an uncertain one.
+    def _settle_screens(ops: list[Operation], group: str) -> tuple[list[Operation], bool]:
+        """`group` is desktop or web. A click proves little about the result. So such work counts
+        only when a proven check, such as `desktop.check`, comes after the last action. That check
+        also settles earlier attempts that never reached the application. It never settles an
+        uncertain one.
         """
-        desk = [o for o in ops if o.tool.startswith("desktop.")]
+        desk = [o for o in ops if o.tool.startswith(group + ".")]
         acted = [o for o in desk if o.effect_kind != "READ"]
         if not acted:
             return ops, False
-        checked = desk[-1].tool == "desktop.check" and desk[-1].state is State.VERIFIED
+        checked = desk[-1].tool == group + ".check" and desk[-1].state is State.VERIFIED
         if not checked:
             return ops, True
         return [o for o in ops if o not in desk[:-1]
@@ -837,7 +900,9 @@ class Core:
             if op.state not in FINAL and op.state is not State.UNCERTAIN:
                 return "NOT_FINISHED"
         latest: dict[str, Operation] = {}
-        steps, unchecked = self._settle_desktop(list(t.operations.values()))
+        steps, unchecked = self._settle_screens(list(t.operations.values()), "desktop")
+        steps, web_unchecked = self._settle_screens(steps, "web")
+        unchecked = unchecked or web_unchecked
         for op in steps:
             key = op.effect_key
             if op.effect_kind == "READ":          # a later read of the same thing replaces it
