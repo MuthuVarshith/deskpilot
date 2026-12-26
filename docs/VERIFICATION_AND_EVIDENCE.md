@@ -65,7 +65,7 @@ Reading is treated in the same way. A read is VERIFIED when the answer is well f
 | `web.look` | Reads the tab | A second worker reads it again: the same loaded page, and at least nine in ten of its buttons, links and fields the same. Running clocks are ignored | B | UNCERTAIN |
 | `web.click`, `web.back` | Real mouse input in the tab | Another worker reads the page again; it must look different from just before. This proves only that the page reacted. An advertisement that changes by itself can look like that too | B | UNCERTAIN |
 | `web.type`, `web.choose` | Real keyboard input, or the chosen option | Another worker reads the field. Only spaces, dashes, brackets and capitals may differ. If the site hides the value, only its length is compared | B | UNCERTAIN |
-| `web.accept_site` | The person agrees to the site that the tab is on | Another worker reads which site it is | B | UNCERTAIN |
+| `web.accept_site` | The person agrees to the site that the tab is on, or that a frame in it shows | Another worker reads that this site is there | B | UNCERTAIN |
 | `web.your_turn`, sign-in or CAPTCHA | The person does it in the tab | No password field, or no unsolved CAPTCHA, is left. Otherwise FAILED with STILL_THERE, and it can be asked again | B | UNCERTAIN |
 | `web.your_turn`, code | DeskPilot types the code that the person gave | Only the number of characters is compared, or the page has moved on. It does not prove that the site accepted the code | B | UNCERTAIN |
 | `web.check` | Reads the tab | Named texts must be on the page now. After a click or typing, at least one must be new since the page was opened | B | UNCERTAIN |

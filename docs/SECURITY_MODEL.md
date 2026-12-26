@@ -268,6 +268,17 @@ Owner of these rules. Code: `core/broker/web.py` and `workers/web.py`. On Window
 - **CAPTCHA.** The user solves it in the tab, and DeskPilot goes on afterwards.
 - **Page text is data.** It is masked like everything else, short secrets by their place on the page too, with the same rule as in section 8, and the part of an address after `?` is not shown to the agent.
 
+### Parts of a page in a frame
+
+A page can show a part of another page in a frame, such as a seat plan or a calendar. DeskPilot reads visible frames, also frames in frames, and lists what they show at their place in the page. It attaches only to frames that its own tab contains. All rules above hold in a frame too. In addition:
+
+- **Another site in a frame is a site of its own.** Its elements carry the name of that site. Until the user agrees to it, the agent sees one line with the name of the site and nothing of what it shows, and every action there is refused with NEW_SITE. This holds for each frame around an element, not only for the innermost one. The user agrees with the same question as for a page (`web.accept_site`), which also says in which page the frame is. The yes counts for this task and for that site as a page too. Frames without https, with a number as the address or with a local name cannot be agreed to.
+- The browser worker reads such a frame before the user agrees, and the core removes the text. In this way DeskPilot notices a card field in it, and then presses no button on the whole page.
+- **CAPTCHA and payment frames** are never entered: not attached to, read, clicked or typed in. This is decided by the address in the page and by the address that is really loaded.
+- **A code is refused in a frame of another site while any amount is shown.** Banks ask for the code of a payment in such frames. The user can type it in the tab.
+- **The click must land.** Each document from the page to the element is asked whether the point belongs to it. A frame that is turned or drawn larger or smaller is refused with PLACE_NOT_CERTAIN. If another page was loaded in the frame, nothing is sent. Before each letter, the keyboard must still be in that field and in that frame.
+- Not read: `data:` and `blob:` frames, frames smaller than 60 by 20 points, more than 20 frames, more than 500 elements of one frame, and a frame that does not answer in 4 seconds. Except for the small ones, the list then says that it is cut.
+
 ### The door to Chrome
 
 Chrome lets no program control the user's normal profile unless the user turns on "Allow remote debugging" on Chrome's own page `chrome://inspect/#remote-debugging`. Chrome then listens on this computer only, and asks the user to allow each program that connects. This is an exception to the rule in section 4 that DeskPilot uses no debugging port. It has a price: **a program that the user allows there can read everything in that browser profile, cookies included.** DeskPilot limits itself to its own tab, but Chrome does not enforce that. The user should turn the switch off when they do not need it. There are two questions, because acting and checking use separate connections, and both come again after Stop.
@@ -278,4 +289,6 @@ Chrome lets no program control the user's normal profile unless the user turns o
 - Whether a field is for a code, a password or a card is read from the page. A page that hides this can mislead DeskPilot.
 - A site that the user agreed to receives what DeskPilot types there, such as a name and phone number.
 - Hindi, Telugu and Kannada words were written without a check by a person who speaks them.
-- **NOT TESTED:** real booking sites, and the switch and questions in a real user's Chrome.
+- The list of payment companies is not complete. In a frame of an unknown one, only a card field or the words on a button give it away.
+- A page with frames that never rest, such as advertisements, is read up to three times, so it is slower.
+- **NOT TESTED:** real booking sites, and the switch and questions in a real user's Chrome. Frames were tested only with a real Chrome on Linux and invented pages, not on Windows, not in Edge, and not with a zoomed page. The question about a frame's site was tested only without a browser, because the invented second site has no https.
