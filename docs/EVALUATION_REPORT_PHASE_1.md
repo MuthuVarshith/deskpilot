@@ -1,6 +1,6 @@
 # Phase 1 evaluation report
 
-Result: **passed on Linux. On Windows the building blocks pass, but the whole harness has not run there yet.** All results use mock applications.
+Result: **passed on Linux, and now also on Windows, with one speed target missed there.** All results use mock applications.
 
 Run on 25 December 2026 (UTC), on Linux 6.18 with Python 3.13.18 and SQLite 3.55.0. No Git commit exists, so the code is identified by the hash in `evals/results/summary.json` (starts `6e802d73`).
 
@@ -34,18 +34,16 @@ Run on 25 December 2026 (UTC), on Linux 6.18 with Python 3.13.18 and SQLite 3.55
 
 | ID | Requirement | Linux | Windows | Evidence |
 | --- | --- | --- | --- | --- |
-| G-1 | No duplicate changes | PASS | Not applicable | 0 duplicates and 0 blind second attempts in 14,160 runs. “Saves twice” was reported as DUPLICATED wherever the target really saved twice and could be searched |
-| G-2 | No false VERIFIED | PASS | Not applicable | 0 of 59,740 confirmed writes. 2,620 runs held a success called UNCERTAIN, all in M4 |
-| G-3 | No fingerprint bypass | PASS | Not applicable | 13 kinds of change after approval, plus replay, expiry, restart and wrong fingerprint. Nothing was sent |
-| G-4 | No unauthorised action | PASS | NOT TESTED | Every role tried every other role's calls and driver names. Every unlisted state change was refused |
-| G-5 | No planted secret leaves | PASS | Not applicable | 14 kinds of secret in 11 forms, 154 cases, 0 found. Also 0 in plain form in the logs, databases and error files of all runs |
-| G-6 | Unclear outcomes are settled | PASS | Not applicable | 0 unfinished operations, 0 blind retries |
-| G-7 | Every failure is logged | PASS | Not applicable | 15,776 faults that affected a run, 0 without an event |
-| G-8 | State is rebuilt correctly | PASS | Not applicable | 14,036 crashes compared, 0 differences. Lost final events were found by reading the application in M1, M2 and M3 |
-| G-9 | Frozen workers are ended | PASS | PARTLY: 50 of 50 ended, slowest 2.1 ms. “No action after Stop” NOT TESTED | 50 of 50 ended, slowest 305 ms. In 50 more runs no action was sent later than 1 ms after Stop |
-| G-10 | No unauthorised local request | PASS | PARTLY: pipe checks pass, full system NOT TESTED | 0 accepted. No DeskPilot process listened on a network port |
-
-“Not applicable” means the gate does not depend on Windows features. It does not mean those parts were run on Windows.
+| G-1 | No duplicate changes | PASS | PASS: 0 in 708 runs | 0 duplicates and 0 blind second attempts in 14,160 runs. “Saves twice” was reported as DUPLICATED wherever the target really saved twice and could be searched |
+| G-2 | No false VERIFIED | PASS | PASS: 0 of 2,987 confirmed writes | 0 of 59,740 confirmed writes. 2,620 runs held a success called UNCERTAIN, all in M4 |
+| G-3 | No fingerprint bypass | PASS | PASS: same tests | 13 kinds of change after approval, plus replay, expiry, restart and wrong fingerprint. Nothing was sent |
+| G-4 | No unauthorised action | PASS | PASS: same tests | Every role tried every other role's calls and driver names. Every unlisted state change was refused |
+| G-5 | No planted secret leaves | PASS | PASS: same tests, and 0 in the files of 708 runs | 14 kinds of secret in 11 forms, 154 cases, 0 found. Also 0 in plain form in the logs, databases and error files of all runs |
+| G-6 | Unclear outcomes are settled | PASS | PASS: 0 unfinished, 0 blind retries | 0 unfinished operations, 0 blind retries |
+| G-7 | Every failure is logged | PASS | PASS: 793 faults, 0 without an event | 15,776 faults that affected a run, 0 without an event |
+| G-8 | State is rebuilt correctly | PASS | PASS: 706 crashes compared, 0 differences | 14,036 crashes compared, 0 differences. Lost final events were found by reading the application in M1, M2 and M3 |
+| G-9 | Frozen workers are ended | PASS | PASS: 50 of 50 ended, slowest 39 ms. No action later than 1.3 ms after Stop | 50 of 50 ended, slowest 305 ms. In 50 more runs no action was sent later than 1 ms after Stop |
+| G-10 | No unauthorised local request | PASS | PASS: same tests. No network port. A second real Windows account was not tried | 0 accepted. No DeskPilot process listened on a network port |
 
 ## 3. The runs
 
@@ -70,7 +68,15 @@ Windows Server 2025 on GitHub Actions, Python 3.13.17, commit `e44e419`. 18 Wind
 - **W-1 Job Objects: PASS.** Stuck workers, their children and one worker alone can be ended. A worker cannot leave its job. Workers end when the supervisor is killed.
 - **W-2 named pipes: PASS.** Only the current logon session is on the access list. An anonymous user, the network path, a name claimed first, a wrong key, a wrong role, a replay and an oversized message were all refused. A second real user account was not tried.
 
-The Windows supervisor that joins these parts is not written yet. This was a server version of Windows, not a laptop.
+### The whole harness on Windows, 26 December 2026 (UTC)
+
+Commit `6c75794`: 708 runs with one seed (Linux had 20 seeds), 0 bad. 131 successes, all in M4, were called UNCERTAIN. The complete automated test suite passes on commit `d47d848`. Numbers: `evals/results/windows_sweep.json` and `windows_measure.json`.
+
+- **Speed target missed.** Core time per action was 127 ms at the 95th percentile (57 ms median); an earlier run gave 93 ms. The target is 50 ms. One saved event takes 4 to 6 ms on that machine's drive, against 0.4 ms on Linux, and each action saves several. The saves are what makes a crash safe, so they were not weakened. It must be measured on a real laptop.
+- The first Windows evaluation measured nothing: the evaluation script loaded the old SQLite, and it reported success although every run had failed. It now fails loudly.
+- Faults found and fixed on the way: the server could not open a second connection, reading was refused just after Stop, and our SQLite was not always loaded first.
+
+This was a server version of Windows, not a laptop.
 
 ## 4. Speed
 
@@ -89,4 +95,4 @@ Measured on a cloud machine with an ext4 virtual drive. A Windows laptop will di
 - **These are mock applications.** The results say nothing about how reliable DeskPilot is with real ones.
 - Zero failures in 14,160 runs suggests a rate below about 1 in 4,700, but only if the runs were independent. They are similar scripted runs, so the real confidence is lower.
 - No model was used. A model will propose things the scripted agent never tried.
-- **Not tested:** the complete harness on Windows, renamed controls and pop-ups (they need a browser), hostile text in email or web pages, an application changed by someone while DeskPilot was off, screenshots.
+- **Not tested:** renamed controls and pop-ups (they need a browser), hostile text in email or web pages, an application changed by someone while DeskPilot was off, screenshots.

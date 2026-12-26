@@ -97,7 +97,7 @@ Each capability is `CONFIRMED`, `FAILED`, `NOT_REPORTED` or `UNTESTED`. Only CON
 | W-3 | Real and injected input told apart, with a hook and with raw input, mouse and precision touchpad | Foreground mode |
 | W-4 | Held keys released after a worker is ended while typing | Foreground mode |
 | W-5 | Button and pointer never take focus, and stay out of screenshots | Phase 2 interface |
-| W-6 | Credential Manager storage | Phase 2 |
+| W-6 | Credential Manager storage | Phase 2. PASS on Windows Server 2025 (GitHub Actions) |
 | W-7 | Installer size, start-up time and idle memory | Phase 7, measured early |
 | W-8 | The driver comparison above | Phase 4 |
 
