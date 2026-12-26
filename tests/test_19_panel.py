@@ -9,6 +9,7 @@ import os
 import shutil
 import subprocess
 import sys
+import threading
 import time
 import urllib.request
 from pathlib import Path
@@ -294,9 +295,9 @@ def test_plan_save_repeat_without_a_model_and_correct(desk):
     page.get_by_role("button", name="Start", exact=True).click()
     page.get_by_text("Done, every action proven").wait_for(timeout=30_000)
     before = asked()
-    d.open()
-    page.get_by_role("button", name="Save this task").click()
-    page.get_by_text("Saved. You can run it again").wait_for()
+    d.open()                                                      # it was saved by itself
+    page.get_by_text("Saved. Next time I repeat these steps without the AI model.").wait_for()
+    assert not page.get_by_role("button", name="Save this task").count()
 
     page.get_by_role("button", name="Saved").click()              # again, with other words
     page.get_by_text("No AI model").click()
@@ -318,6 +319,67 @@ def test_plan_save_repeat_without_a_model_and_correct(desk):
     page.get_by_role("button", name="Saved").click()
     page.get_by_text("Uses the AI model").wait_for()
     d.shot("taught")
+    d.quit()
+
+
+def test_the_same_task_typed_again_forgotten_and_switched_off(desk, monkeypatch):
+    real = Program.start_agent                    # a repeat is faster than the panel can show
+
+    def later(self, *a):
+        def begin():
+            with self.lock:
+                real(self, *a)
+        threading.Timer(1.0, begin).start()
+    monkeypatch.setattr(Program, "start_agent", later)
+    ask = 'Add the customer "{}" with {} from "Blue Sky"'
+    d = desk(agent="model", script=[
+        adds("Asha Rao", "asha@one.example"), says("finish"),
+        adds("Meena Das", "meena@three.example"), says("finish"),
+        adds("Kiran Sen", "kiran@four.example"), says("finish")])
+    asked = lambda: len((d.e.data.parent / "sent.jsonl").read_text().splitlines())  # noqa: E731
+    page, saved = d.page, "Saved. Next time I repeat these steps without the AI model."
+
+    def task(name, email, customers):
+        d.ask(ask.format(name, email))
+        page.get_by_role("heading", name="DeskPilot").wait_for(state="detached")
+        d.until(lambda: len(d.e.truth("SAVED", collection="customers")) == customers, 30)
+        page.get_by_text("Done, every action proven").wait_for(timeout=30_000)
+        d.open()
+    d.open()
+    task("Asha Rao", "asha@one.example", 1)
+    page.get_by_text(saved).wait_for()
+    d.until(lambda: page.evaluate("innerWidth") == 400)
+    d.shot("saved-by-itself")
+    page.evaluate("""() => { window.lines = ""; new MutationObserver(() => { window.lines +=
+        document.body.innerText }).observe(document.body, {subtree: true, childList: true,
+        characterData: true}) }""")
+    before = asked()
+    task("Ravi Iyer", "ravi@two.example", 2)                      # other values, no model
+    assert asked() == before and not page.get_by_text(saved).count()
+    assert not page.get_by_role("button", name="Save this task").count()
+    assert "Repeating steps I learned" in page.evaluate("window.lines")
+
+    page.get_by_role("button", name="Saved").click()              # forgotten in the list
+    page.get_by_text("No AI model").click()
+    page.get_by_role("button", name="Forget").click()
+    page.get_by_text("No AI model").wait_for(state="detached")
+    task("Meena Das", "meena@three.example", 3)
+    assert asked() > before
+    page.get_by_role("button", name="Forget these steps").click()       # or right away
+    page.get_by_text("Forgotten.").wait_for()
+    page.get_by_text(saved).wait_for(state="detached")
+
+    d.details()
+    switch = page.get_by_label("Save finished tasks and use them again")
+    assert switch.is_checked()
+    d.shot("switch")
+    switch.uncheck()
+    d.until(lambda: not page.evaluate("""() => new Promise(done => window.deskpilot.onView(
+        v => done(v.saves_by_itself)))"""))
+    page.get_by_role("button", name="Details").click()
+    task("Kiran Sen", "kiran@four.example", 4)
+    page.get_by_role("button", name="Save this task").wait_for()
+    assert not page.get_by_text(saved).count()
     d.quit()
 
 
@@ -400,8 +462,8 @@ def test_the_page_has_no_power_of_its_own(desk):
     names = d.page.evaluate("Object.keys(window.deskpilot).sort()")
     assert names == ["allowTool", "blockTool", "checkAgain", "clearStop", "decide", "forget",
                      "giveCode", "goOn", "hear", "listen", "onOpen", "onView", "planTask", "quit",
-                     "runNow", "runSaved", "save", "setOpen", "setSize", "start", "stop", "teach",
-                     "tools", "unplan", "unteach"]
+                     "runNow", "runSaved", "save", "saveByItself", "setOpen", "setSize", "start",
+                     "stop", "teach", "tools", "unplan", "unteach"]
     assert d.page.evaluate(
         "fetch('http://127.0.0.1:1/').then(() => 'ok', e => e.name)") == "TypeError"
     assert d.page.evaluate("""() => { const s = document.createElement('script');

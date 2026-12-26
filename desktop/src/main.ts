@@ -116,6 +116,7 @@ async function start(): Promise<void> {
   answer("runSaved", (saved_id, values, film) =>
     core.call("saved.run", { saved_id, values, film: film === true }));
   answer("forget", (saved_id) => core.call("saved.forget", { saved_id }));
+  answer("saveByItself", (on) => core.call("saved.by_itself", { on: on === true }));
   answer("goOn", (task_id, kind, yes) =>
     core.call("saved.go_on", { task_id, kind, yes: yes === true }));
   answer("teach", (lesson, task_id) => core.call("lesson.add", { lesson, task_id }));

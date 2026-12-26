@@ -105,6 +105,7 @@ class Whole:
         self.tool, self.site = tool, site
         self.line = page.get_by_label("What should DeskPilot do?")
         self.results: list[dict] = []
+        self.asked = ""                            # the first task, as it was started
 
     # -- helpers ------------------------------------------------------------------------
 
@@ -185,6 +186,7 @@ class Whole:
     def plan(self):
         self.page.get_by_label("Show me the plan first").check()
         self.page.get_by_label("Record this run").check()
+        self.asked = self.line.input_value()
         self.button("Start").click()
         self.button("DeskPilot needs your answer").click(timeout=90_000)
         card = self.page.get_by_label("Needs your answer", exact=True)
@@ -208,14 +210,14 @@ class Whole:
             "film": made[0].name, "kb": made[0].stat().st_size // 1024}
 
     def again(self):
+        """It was saved by itself. The person types the same words again."""
         tidy()
         before = self.model_calls()
         self.open()
-        self.button("Save this task").click()
-        self.page.get_by_text("Saved. You can run it again").wait_for()
-        self.button("Saved").click()
-        self.page.get_by_text("No AI model").click()
-        self.button("Run").click()
+        self.page.get_by_text("Saved. Next time I repeat").wait_for()
+        self.line.fill(self.asked)
+        self.page.get_by_label("Show me the plan first").uncheck()
+        self.button("Start").click()
         until(lambda: self.rows("SELECT count(*) FROM tasks")[0][0] == 2, 20)
         says, found = self.ended(90), notepad_texts()
         calls = self.model_calls() - before
@@ -354,7 +356,7 @@ def main() -> int:
             t.part("The plan is shown, and nothing starts before the yes", t.plan)
             t.part("The model does the task with mouse and keyboard", t.work)
             t.part("The run was recorded", t.film)
-            t.part("The saved task repeats without a model", t.again)
+            t.part("The same task, typed again, repeats without a model", t.again)
             t.part("An outside tool, asked about first", t.outside)
             t.part("A booking on an invented site, up to the payment", t.book)
             t.part("A planned task starts at its time", t.later)

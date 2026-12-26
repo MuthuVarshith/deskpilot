@@ -93,13 +93,21 @@ An MCP tool counts as an API route, with its lower evidence limit.
 
 ## 6. Learning cycle
 
-Owner of these rules. Code: `core/learning/saved.py` (what is saved), `core/learning/place.py` (how a place on the screen is known again) and `agent_host/replay.py` (the repeat).
+Owner of these rules. Code: `core/learning/saved.py` (what is saved, and which saved task fits a request), `core/learning/place.py` (how a place on the screen is known again) and `agent_host/replay.py` (the repeat).
 
 **A saved task is a list of proposals with slots for the user's own words.** Repeating it sends every step through the same gateway, approvals and verification as before. It needs no model while everything still fits.
 
+**The model first, then the saved steps.** Varshith Muthu decided this on 26 December 2026; before that, only what the user chose was saved. A new task goes to the AI model, which decides each step. When it ended COMPLETE, DeskPilot saves its own steps by itself. When the same task is asked for again, typed, spoken or at a set time, the steps are repeated without the model, and the model takes over where they no longer fit.
+
+**The switch** "Save finished tasks and use them again" is in the panel under Details, on at first, and kept in the database. Off means that nothing is saved by itself and no request is compared with saved tasks. Saving with the button "Save this task" and running from the list "Saved" work as before.
+
 ### What is saved
 
-- Only when the user asks, and only from a task that is COMPLETE. At most 100 tasks.
+- Only from a task that is COMPLETE. The user can save any such task with the button.
+- **By itself** only if a model was asked in that run, the steps can be repeated, the first one needs no model, and the request holds no secret. So website tasks, a run that only repeated saved steps, and steps with a secret in them are not saved. An action that the user declined makes a task PARTIAL, so it is not saved either. An error while saving never changes the result of the task.
+- **Not by itself: requests with a condition**, such as "if", "unless", "until", "every" or "all" outside quotes. Saved steps cannot look at what is there this time (see Limits). Such a saved task also never answers a typed request; the user can still run it from the list. The list of words is in English, Hindi, Telugu and Kannada and is not complete.
+- The name is the request, shortened. A task with the same request gets a new version instead of a second entry, and only if its steps changed. The newest 5 versions are kept.
+- At most 100 tasks. When the list is full, the one saved by itself that was not used for the longest time makes room. One that the user saved with the button is never dropped.
 - The request, and the proven steps. Failed attempts and `desktop.look` are left out.
 - **Inputs**: text in quotes, words with a digit, dot, slash or @, and words of the request that appear in an argument. The user can write new ones for each repeat.
 - For a desktop step, the place: the element's role, its name, which of its equals it was, and how many windows were open. If there are equals, also its neighbours. For an answer such as "Yes" or "OK", also the question. For keys, which go to whatever is in front, all buttons, menus and fields of the window.
@@ -113,20 +121,42 @@ Owner of these rules. Code: `core/learning/saved.py` (what is saved), `core/lear
 | IF_CHANGED | It repeats only with the same inputs | The result that `desktop.check` looks for after a sum. With other numbers nobody knows it yet |
 | ALWAYS | A model decides again each time | Text, numbers, files or list entries that are not in the request, so they may have been read. In other applications, also what comes after reading data |
 
+### Which request is the same
+
+A wrong "yes" would do the wrong thing, and a wrong "no" only asks the model. So the whole request is compared. Only white space, capital letters, the two ways to write some letters (Unicode NFC) and a final full stop, question mark or exclamation mark do not count.
+
+- A value may differ only if it stood in quotes and the new one stands in the same quotes at the same place, or if it is a word with a digit, dot, slash or @ and the new one is such a word of the same kind: a file with the same ending, a number written in the same way, an email address.
+- A value stays fixed if it also stands in the steps in a form that would not change, such as the name of the application.
+- Any other word that differs, is missing or was added means another task. So does a secret in the request.
+- If two saved tasks fit, none is used.
+- A saved task without steps (after a correction) is not repeated, but the model gets its correction.
+
 ### When a repeat ends
 
 The next step is sent only if the last one was VERIFIED. A desktop step is sent only if its place on the new screen equals the saved one. If something was renamed, is missing, doubled, or stands in another row, nothing is pressed. The core then reads the window once more before it sends, as always.
 
-The user is asked whether the model may go on: STEP_NOT_PROVEN, SCREEN_LOOKS_DIFFERENT or NEEDS_A_DECISION. Without a yes, or without a model, the task ends as PARTIAL. After a restart the rest of the steps is lost, and the user is asked in the same way. Risky actions ask for approval in every repeat. COMPLETE needs the same evidence as the first time, for desktop work a proven `desktop.check` as the last step.
+The reasons are STEP_NOT_PROVEN, SCREEN_LOOKS_DIFFERENT and NEEDS_A_DECISION. Who started it decides what comes next:
+
+- **Run in the list "Saved"** promises "No AI model". So the user is asked whether the model may go on.
+- **Found by DeskPilot** for a request that was typed, spoken or planned: the user asked for the task, so the model goes on without a question. It gets everything that was done and how it ended. All rules hold: nothing that may have been sent is repeated before the application was read, every step goes through the gateway, and approvals are asked again.
+
+Without a yes, or without a model, the task ends as PARTIAL. If the run that was handed over ends COMPLETE, its steps, the repeated ones and the model's, become the next version. They are not saved if the model did something a second time that the saved steps had done already.
+
+With "Show me the plan first", the saved steps are the plan. The lines are made by code, in English, without a model, and nothing starts before the yes.
+
+After a restart the rest of the steps is lost, and the user is asked in the same way. Risky actions ask for approval in every repeat. COMPLETE needs the same evidence as the first time, for desktop work a proven `desktop.check` as the last step.
 
 ### Corrections
 
 - What the user teaches is a sentence of up to 300 characters, at most 30 of them. The model gets it with the next task, masked like every other text. Sentences with a secret are refused.
-- A correction to a saved task makes a new version without steps, so the model plans it again. When that run is COMPLETE and the user saves it, it becomes the next version. "Forget" deletes all versions.
+- A correction to a saved task makes a new version without steps, so the model plans it again. When that run is COMPLETE, it becomes the next version, by itself or, with the switch off, when the user saves it. "Forget" deletes all versions.
+- A correction after a task that was saved by itself drops its steps too, but counts for all tasks where it fits, like one after a task that was never saved.
 
 ### Limits
 
-- A repeat does not understand conditions. "If the file says X, write Y" would be repeated as the steps of the first time. The final check proves only what it looks for.
+- A repeat does not understand conditions. "If the file says X, write Y" would be repeated as the steps of the first time. The final check proves only what it looks for. Therefore requests with a known word for a condition are not saved or repeated by themselves. A condition in other words is not noticed.
+- A correction that counts for all tasks does not change the saved steps of other tasks. Forget those, so that the model plans them again.
+- "Forget" does not stop DeskPilot from saving the same task again the next time. The switch does.
 - A number clicked digit by digit is ALWAYS decided again. The same number sent as keys can repeat.
 - A place with the same names but another meaning cannot be noticed.
 - A window that changes its buttons on its own is handed over more often than needed.
