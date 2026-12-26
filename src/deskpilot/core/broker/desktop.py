@@ -35,7 +35,8 @@ SHOWN = ("n", "role", "name", "value", "state")
 APPS: dict[str, dict[str, Any]] = {       # what DeskPilot may open, until the user adds more
     "notepad": {"start": "notepad.exe", "programs": ["notepad.exe"], "opens": "file"},
     "calculator": {"start": "calc.exe",
-                   "programs": ["win32calc.exe", "calc.exe", "applicationframehost.exe"]},
+                   "programs": ["win32calc.exe", "calc.exe", "calculatorapp.exe",
+                                "applicationframehost.exe"]},
     "explorer": {"start": "explorer.exe", "programs": ["explorer.exe"],
                  "class": "CabinetWClass", "opens": "folder"},
 }

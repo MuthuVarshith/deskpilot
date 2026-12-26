@@ -26,6 +26,9 @@ from comtypes.gen import UIAutomationClient as U  # noqa: E402
 
 user32, kernel32 = ctypes.WinDLL("user32", use_last_error=True), ctypes.WinDLL("kernel32")
 MAX_ELEMENTS, MAX_VALUE, MAX_NAME = 250, 4000, 300
+# Only an administrator can write there, so a program with a listed name is the real one.
+SAFE = tuple(os.environ[v].lower().rstrip("\\") + "\\" for v in (
+    "SYSTEMROOT", "PROGRAMFILES", "PROGRAMFILES(X86)") if os.environ.get(v))
 MARK = 0x44504C54                                 # tells our own input from the user's
 ROLES = {v: k[4:-13] for k, v in vars(U).items() if k.endswith("ControlTypeId")}
 SKIP = {"ScrollBar", "Thumb", "Image", "Separator", "TitleBar"}
@@ -251,8 +254,7 @@ class Desktop:
                     return
                 pid = win32process.GetWindowThreadProcessId(h)[1]
                 exe = Path(program_of(pid))
-                if exe.name.lower() in req["programs"] and str(exe).lower().startswith(
-                        os.environ["SYSTEMROOT"].lower().rstrip("\\") + "\\"):
+                if exe.name.lower() in req["programs"] and str(exe).lower().startswith(SAFE):
                     found[h] = pid
             win32gui.EnumWindows(each, None)
             return found

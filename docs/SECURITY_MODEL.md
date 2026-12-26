@@ -224,7 +224,7 @@ Windows blocks input from a normal program to one running as administrator, and 
 Owner of these rules. Code: `core/broker/desktop.py` and `workers/desktop.py`.
 
 - **Only windows it opened.** DeskPilot acts in a window that it opened itself during this task, checked by window and process number each time. Your other windows are never touched.
-- **Only listed programs.** Notepad, Calculator and File Explorer at first. The user can add more under `desktop_apps` in the settings. Programs that run commands or change the system, such as PowerShell or the registry editor, cannot be added at all. The program must be in the Windows folder for now.
+- **Only listed programs.** Notepad, Calculator and File Explorer at first. The user can add more under `desktop_apps` in the settings. Programs that run commands or change the system, such as PowerShell or the registry editor, cannot be added at all. The program must be in the Windows or Program Files folder, where only an administrator can write.
 - **No picture leaves the computer.** The model gets a list of names and values from Microsoft UI Automation. It passes the same masking as every other text. No screenshot is taken.
 - **Password fields** are never read and never typed into. Placeholders for hidden values cannot be typed yet.
 - **What is under the pointer is checked** before each click. If another window covers the target, nothing is clicked.
