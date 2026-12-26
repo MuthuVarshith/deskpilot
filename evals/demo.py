@@ -68,11 +68,11 @@ def smaller_screen() -> None:
 
 
 def with_silence(sound: str, out: Path) -> float:
-    """The microphone hears the room for a moment before the sentence and after it."""
+    """The person waits for the greeting before they speak."""
     with wave.open(sound) as r, wave.open(str(out), "wb") as w:
         w.setparams(r.getparams())
         second = b"\0" * r.getframerate() * r.getsampwidth() * r.getnchannels()
-        w.writeframes(second * 2 + r.readframes(r.getnframes()) + second * 3)
+        w.writeframes(second * 8 + r.readframes(r.getnframes()) + second * 3)
         return r.getnframes() / r.getframerate()
 
 
@@ -183,7 +183,11 @@ class Demo(Whole):
         before = self.tasks()
         self.button("Talk with DeskPilot").click()
         said = self.page.get_by_label("Talk", exact=True).locator("p")
-        until(lambda: said.count() > 2, 60)        # both lines, and what it does now
+
+        def read_back():
+            who = [x.split(":")[0] for x in said.all_inner_texts()]
+            return "You" in who and "DeskPilot" in who[who.index("You"):]
+        until(read_back, 60)
         self.mark("read back")
         self.picture("panel-talk")
         until(lambda: self.tasks() > before, 60)
