@@ -52,6 +52,10 @@ const ACTIONS: Record<string, string> = {
   "tasks.create": "Create task", "files.read_table": "Read spreadsheet",
   "files.write_report": "Write report",
 };
+const SOURCES: Record<string, string> = {
+  USER: "you", FILE: "a file", APP: "an application", WEB: "a web page", EMAIL: "an email",
+  MCP: "a connected tool", MODEL: "the AI model",
+};
 const action = (tool: string) => ACTIONS[tool] ?? words(tool);
 
 function Mark({ tone, busy, size }: { tone: string; busy: boolean; size: number }) {
@@ -95,10 +99,10 @@ function Ask({ a }: { a: Approval }) {
         {a.values.map((v) => (
           <div key={v.field}>
             <dt className="text-xs text-soft">
-              {words(v.field)}{v.came_from && ` (from ${v.came_from})`}</dt>
+              {words(v.field)}{v.came_from && ` (from ${SOURCES[v.came_from] ?? v.came_from})`}</dt>
             <dd className="max-h-28 overflow-y-auto whitespace-pre-wrap break-words select-text">
               {v.now !== undefined && v.now !== v.value
-                && <span className="text-soft line-through">{v.now}</span>} {v.value}</dd>
+                && <span className="mr-1 text-soft line-through">{v.now}</span>}{v.value}</dd>
           </div>))}
       </dl>
       {a.why_asked.length > 0 && <p className="mb-2 text-sm">

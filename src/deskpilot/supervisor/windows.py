@@ -44,8 +44,8 @@ def request_stop(supervisor_pid: int) -> None:
 class WindowsSupervisor:
     def __init__(self, data_dir: Path, core_module: str, core_config: dict[str, Any],
                  test_drivers: bool = False, stderr: Path | None = None,
-                 shell: list[str] | None = None):
-        self.shell = shell
+                 panel: list[str] | None = None):
+        self.panel = panel
         self.dir, self.core_module, self.core_config = data_dir, core_module, core_config
         self.test_drivers, self.stderr = test_drivers, stderr
         self.workers: dict[int, tuple[Any, Job]] = {}
@@ -65,7 +65,7 @@ class WindowsSupervisor:
         self.stop_address = pw.new_name()
         threading.Thread(target=self.stop_door, args=(stop,), daemon=True).start()
         self.shortcut = None
-        if self.shell:                            # the test lab must not take the user's keys
+        if self.panel:                            # the test lab must not take the user's keys
             tried = threading.Event()
             threading.Thread(target=self.watch_shortcut, args=(stop, tried), daemon=True).start()
             tried.wait(5)
@@ -116,7 +116,7 @@ class WindowsSupervisor:
 
     def stop_door(self, stop) -> None:
         """To connect is to press Stop. It works while the core is busy or frozen."""
-        door = pw.create(self.stop_address)
+        door = pw.create(self.stop_address, node=True)
         while True:
             try:
                 pw.accept(door)
@@ -163,9 +163,9 @@ class WindowsSupervisor:
                                    self.stderr)
                 self.others.append((process, job))
                 self.reply(pipe, {"reply": "started", "pid": pid})
-            case "start_shell" if self.shell:
+            case "start_shell" if self.panel:
                 job = Job()
-                process, pid = job.start(self.shell, self.outer, msg["config"], self.stderr)
+                process, pid = job.start(self.panel, self.outer, msg["config"], self.stderr)
                 self.others.append((process, job))
                 self.reply(pipe, {"reply": "started", "pid": pid})
             case "stop_door":
@@ -205,7 +205,7 @@ def main() -> None:
     sys.exit(WindowsSupervisor(
         Path(cfg["data"]), cfg["core_module"], cfg["core_config"],
         cfg.get("test_drivers", False),
-        Path(cfg["stderr"]) if cfg.get("stderr") else None, cfg.get("shell")).run())
+        Path(cfg["stderr"]) if cfg.get("stderr") else None, cfg.get("panel")).run())
 
 
 if __name__ == "__main__":

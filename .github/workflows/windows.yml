@@ -8,7 +8,7 @@ permissions:
 jobs:
   windows:
     runs-on: windows-latest
-    timeout-minutes: 60
+    timeout-minutes: 120
     env:
       PYTHONPATH: src;.
     steps:
@@ -44,17 +44,17 @@ jobs:
         timeout-minutes: 12
         shell: bash
         run: |                        # a test that hangs prints where, and ends its file's run
-          for f in $(ls tests/test_*.py | grep -v test_19); do
+          for f in $(ls tests/test_*.py | grep -v 'test_1[89]'); do
             python -X utf8 -m pytest -v -rs --tb=short --durations=5 -o faulthandler_timeout=60 \
               -o faulthandler_exit_on_timeout=true $f > $(basename $f).log 2>&1 &
             pids="$pids $!"
           done
           bad=0; for p in $pids; do wait $p || bad=1; done
           cat test_*.log; exit $bad
-      - name: The button and panel, alone because it needs the keyboard and the front window
+      - name: Browser, button and panel, one at a time because they need a calm machine and the front window
         if: always()
-        timeout-minutes: 6
-        run: python -X utf8 -m pytest -v -s -rs --tb=short -o faulthandler_timeout=90 tests/test_19_panel.py
+        timeout-minutes: 12
+        run: python -X utf8 -m pytest -v -s -rs --tb=short -o faulthandler_timeout=90 tests/test_18_browser.py tests/test_19_panel.py
   # Slow, so only when the commit message asks for it.
   sweep:
     if: contains(github.event.head_commit.message, '[sweep]')

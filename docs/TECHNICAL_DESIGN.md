@@ -49,6 +49,12 @@ The last two have two versions because Phase 1 development runs on Linux. The Li
 - One write at a time for each task in Phase 1. Parallel work comes later, if measurements ask for it.
 - asyncio cancellation is only the polite first step. Stop never relies on it.
 
+### Starting
+
+`python -m deskpilot` runs the supervisor. It starts the core (`core/main.py`), which starts the model gateway, the shell, and one agent for each task. Only one copy can run for each user. Settings are in `config.json` in DeskPilot's folder (`%LOCALAPPDATA%\DeskPilot`): provider, model, allowed providers, folders and applications. Keys are never in it.
+
+The panel is built with `npm ci`, `npx install-electron` and `npm run build` in `desktop`. There is no installer yet.
+
 ## 4. Dependencies and compatibility
 
 Versions are the latest on PyPI and npm on 25 December 2026. The Phase 1 rows were installed and tested together on Linux with Python 3.13. pywin32 was not. Exact versions with hashes are in `requirements.lock`; pip-audit reported no known vulnerability on 25 December 2026.

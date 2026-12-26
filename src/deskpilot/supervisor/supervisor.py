@@ -27,9 +27,9 @@ class Supervisor:
     """`core_main(sock)` runs in a child. The core asks for everything else it needs."""
 
     def __init__(self, data_dir: Path, core_main: Callable[[socket.socket], None],
-                 test_drivers: bool = False, shell: list[str] | None = None):
+                 test_drivers: bool = False, panel: list[str] | None = None):
         self.dir = data_dir
-        self.shell = shell
+        self.panel = panel
         self.core_main = core_main
         self.test_drivers = test_drivers
         self.workers: dict[int, str] = {}
@@ -122,8 +122,8 @@ class Supervisor:
             case "start_process" if msg.get("module") in MODULES:
                 pid = self.spawn([sys.executable, "-m", msg["module"]], KEEP_ENV, msg["config"])
                 framing.send(core, {"reply": "started", "pid": pid})
-            case "start_shell" if self.shell:
-                pid = self.spawn(self.shell, (*KEEP_ENV, *SHELL_ENV), msg["config"])
+            case "start_shell" if self.panel:
+                pid = self.spawn(self.panel, (*KEEP_ENV, *SHELL_ENV), msg["config"])
                 framing.send(core, {"reply": "started", "pid": pid})
             case "stop_door":
                 framing.send(core, {"reply": "door", "address": self.stop_address,

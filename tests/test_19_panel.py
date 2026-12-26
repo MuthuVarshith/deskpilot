@@ -60,7 +60,7 @@ class Running:
         sink = str(data.parent / "sent.jsonl")
 
         def core_main(sup):
-            p = Program(sup, data, {"folders": [docs]}, agent={"test": 1, **agent},
+            p = Program(sup, data, {"folders": [docs]}, agent=agent,
                         gateway={"sink": sink})
             register(p.core, base, mode)
             p.run()
@@ -69,7 +69,7 @@ class Running:
         if not WINDOWS:
             shell.append("--no-sandbox")          # Linux tests run as root. Never on Windows
         begun = time.monotonic()
-        self.supervisor, self.wait = launch.start(data, core_main, shell=shell)
+        self.supervisor, self.wait = launch.start(data, core_main, panel=shell)
         self.tool = tool
         self.look(self.until(self._port, 30))
         self.start_up = time.monotonic() - begun
@@ -130,7 +130,7 @@ def desk(env, browser_tool):
         make_sheet(e.docs / "in.xlsx", people_for(1, count))
         what = {"sheet": str(e.docs / "in.xlsx"), "report": str(e.docs / "out.csv"),
                 "send": agent == "send"}
-        d = Running(e, browser_tool, {} if agent == "dies" else what)
+        d = Running(e, browser_tool, {"dies": {"test": 1}, "none": {}}.get(agent, what))
         made.append(d)
         return d
     yield new
@@ -209,7 +209,7 @@ def test_the_page_has_no_power_of_its_own(desk):
     time.sleep(0.5)
     assert d.page.url == here
     assert d.page.evaluate("window.open('https://example.com/')") is None
-    d.page.evaluate("window.deskpilot.quit()")     # the tool still waits for that page change
+    d.page.evaluate("void setTimeout(window.deskpilot.quit, 50)")   # the tool still waits for that page change
     assert d.wait() == 0
 
 
@@ -281,3 +281,41 @@ def test_w5_the_button_leaves_the_users_window_alone(desk):
     d.page.get_by_text("Stop: Ctrl+Alt+Backspace").wait_for()
     d.quit()
     win32gui.DestroyWindow(mine)
+
+
+@pytest.mark.skipif(not WINDOWS, reason="as root on Linux, Electron needs a switch we never add")
+def test_the_real_start_command(tmp_path):
+    e = {**os.environ, "LOCALAPPDATA": str(tmp_path)}
+    begun = time.monotonic()
+    p = subprocess.Popen([sys.executable, "-X", "utf8", "-m", "deskpilot"], env=e)
+
+    def ready():
+        family = [c for c in psutil.Process(p.pid).children(recursive=True)
+                  if c.name() == "electron.exe"]
+        lines = [" ".join(c.cmdline()) for c in family]
+        return lines if any("--type=renderer" in x for x in lines) else None
+    lines = Running.until(ready, 30)
+    print(json.dumps({"start_command_seconds": round(time.monotonic() - begun, 2)}))
+    assert not any("--no-sandbox" in x or "--remote-debugging" in x for x in lines)
+    again = subprocess.run([sys.executable, "-X", "utf8", "-m", "deskpilot"], env=e,
+                           capture_output=True, text=True, timeout=30)
+    assert again.returncode and "already running" in again.stderr
+    everyone = psutil.Process(p.pid).children(recursive=True)
+    psutil.Process(p.pid).kill()
+    p.wait()
+    assert not psutil.wait_procs(everyone, 10)[1]        # all of it ends with the supervisor
+
+
+@pytest.mark.parametrize("bad", [{"api_key": "x"}, {"provider": "nvidia"}])
+def test_wrong_settings_are_refused(tmp_path, bad):
+    from deskpilot.__main__ import settings
+    (tmp_path / "config.json").write_text(json.dumps(bad))
+    with pytest.raises(SystemExit):
+        settings(tmp_path)
+
+
+def test_a_new_task_needs_a_model(desk):
+    d = desk(agent="none")
+    d.ask_open()
+    d.page.get_by_text("No AI model is set up yet").wait_for()
+    d.quit()

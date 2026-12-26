@@ -62,10 +62,10 @@ def main() -> int:
         from .supervisor.windows import WindowsSupervisor
         return WindowsSupervisor(data, "deskpilot.core.main",
                                  {"data": str(data), "config": config},
-                                 stderr=data / "stderr.log", shell=shell).run()
+                                 stderr=data / "stderr.log", panel=shell).run()
     from .core.main import Program
     from .supervisor.supervisor import Supervisor
-    return Supervisor(data, lambda sup: Program(sup, data, config).run(), shell=shell).run()
+    return Supervisor(data, lambda sup: Program(sup, data, config).run(), panel=shell).run()
 
 
 if __name__ == "__main__":

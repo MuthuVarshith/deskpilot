@@ -145,6 +145,12 @@ Playwright must control its browser through a pipe, not an open debugging port. 
 
 `contextIsolation` and `sandbox` on, `nodeIntegration` off, a strict content policy, local files only, and no navigation or new windows. The page never receives the launch secret, a session credential or an API key. It can only call named functions in the preload script. All application text is shown as plain text, never as HTML.
 
+**As built in Phase 2.** The supervisor starts the shell and gives it one line on standard input: the core's address, the SHELL key and the Stop address. The shell checks the core's proof before it sends anything. Each task gets its own channel and AGENT key, so an old agent cannot touch a new task. If the shell ends, the core starts it again, up to three times, and then everything ends, because a person must always be able to see and stop the work. “Allow once” cannot be pressed for the first 0.7 seconds, so a click meant for something else cannot approve. The panel is asked to stay out of screenshots.
+
+The shell's calls are `app.view`, `app.quit`, `task.start`, `task.outcome`, `approval.waiting`, `approval.decide`, `stop.clear`, `uncertain.reconcile` and `uncertain.acknowledge`.
+
+One known gap: Node opens a named pipe without limiting what the other end may learn about the caller's Windows identity. The name is random and only the core's own user can create it, so this needs a hostile program already running as the same user.
+
 ## 5. Stop and process supervision
 
 The supervisor is a small separate program. It starts first and does not depend on the core, the shell or asyncio.
@@ -182,6 +188,7 @@ Details:
 
 - **The Stop number.** The core and the worker both compare it just before acting. An action carrying an old number is refused. A check and an action are two steps, so an action that passed the check in the same instant can still go out.
 - **Windows Job Objects.** Workers run in a job with `JOB_OBJECT_LIMIT_KILL_ON_JOB_CLOSE`. Windows ends the whole job when the supervisor ends it, or if the supervisor itself dies. Each worker also has its own nested job, so one can be ended alone. Nested jobs need [Windows 8 or later](https://learn.microsoft.com/en-ie/Windows/Win32/procthread/nested-jobs), and breakaway stays off.
+- **Two ways to press Stop, and neither passes through the core.** The shortcut, Ctrl+Alt+Backspace, belongs to the supervisor, so it works when the panel is frozen. If another program already uses it, the panel does not show it. The panel's button connects to the supervisor's Stop address: the connection itself is the message, so it works while the core is busy. Any program of the same user could do this, and the worst it can do is stop DeskPilot.
 - **If the supervisor dies,** its workers end with it. The core also stops sending actions as soon as the supervisor connection closes.
 - **What a job does not cover.** Child processes started through WMI's `Win32_Process.Create` [are not in the job](https://learn.microsoft.com/nl-nl/windows/win32/procthread/job-objects). The user's own applications are not either, and must not be: Stop ends DeskPilot's workers, not the user's open documents.
 - **Release held input.** If a worker is ended between a key-down and a key-up, Windows still believes the key is held. The supervisor releases every key and button that DeskPilot pressed.

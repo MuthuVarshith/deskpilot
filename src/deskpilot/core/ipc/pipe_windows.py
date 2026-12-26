@@ -105,12 +105,17 @@ def new_name() -> str:
     return rf"\\.\pipe\deskpilot-{secrets.token_hex(16)}"
 
 
-def create(name: str, first: bool = True, instances: int = 1) -> PipeSocket:
-    """Raises if `first` and another program has already claimed the name."""
+def create(name: str, first: bool = True, instances: int = 1, node: bool = False) -> PipeSocket:
+    """Raises if `first` and another program has already claimed the name.
+
+    `node`: the shell connects, and Node asks for every write right. That includes making further
+    instances, which `instances` still limits.
+    """
     mode = (win32pipe.PIPE_ACCESS_DUPLEX | win32file.FILE_FLAG_OVERLAPPED
             | (FIRST_PIPE_INSTANCE if first else 0))
     # Windows checks these rights again for each further instance, also when we make it.
-    rights = CLIENT_RIGHTS if instances == 1 else nt.FILE_GENERIC_READ | nt.FILE_GENERIC_WRITE
+    rights = nt.FILE_GENERIC_READ | nt.FILE_GENERIC_WRITE if node or instances > 1 \
+        else CLIENT_RIGHTS
     return PipeSocket(win32pipe.CreateNamedPipe(
         name, mode,
         win32pipe.PIPE_TYPE_BYTE | win32pipe.PIPE_READMODE_BYTE | win32pipe.PIPE_WAIT
