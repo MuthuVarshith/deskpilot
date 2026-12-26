@@ -17,6 +17,7 @@ from ..core.contract.models import Sensitivity, Strict
 from ..core.privacy.detectors import Unclassifiable, normalise, scan
 
 MAX_BYTES = 200_000
+MAX_WAIT = 30                                 # seconds, also when a provider asks for more
 RETRYABLE = ("RATE_LIMITED", "TIMEOUT", "UNAVAILABLE")
 
 
@@ -39,6 +40,7 @@ class Request(Strict):
     messages: tuple[Message, ...]
     attachments: tuple[JsonValue, ...] = ()
     max_output_tokens: int = 1024
+    wants_action: bool = False
 
 
 class Action(Strict):
@@ -49,9 +51,9 @@ class Action(Strict):
 
 
 class ProviderError(Exception):
-    def __init__(self, kind: str):
+    def __init__(self, kind: str, wait: float | None = None):
         super().__init__(kind)
-        self.kind = kind
+        self.kind, self.wait = kind, wait
 
 
 class Provider(Protocol):
@@ -147,6 +149,7 @@ class Gateway:
                     raise Blocked("SECRET_IN_MODEL_NAME")
                 body = json.dumps({
                     "model": req.model, "max_tokens": req.max_output_tokens,
+                    "wants_action": req.wants_action,
                     "messages": [{"role": m.role, "content": t}
                                  for m, t in zip(req.messages, texts, strict=True)]},
                     ensure_ascii=False).encode()
@@ -179,7 +182,7 @@ class Gateway:
                 if exc.kind not in RETRYABLE or attempt == 3:
                     self.record(request_id, exc.kind)
                     return {"error": exc.kind}
-                self.sleep(min(2 ** attempt, 8))
+                self.sleep(min(max(2 ** attempt, exc.wait or 0), MAX_WAIT))
         self.record(request_id, "OK")
         return self._parse(answer, masker)
 

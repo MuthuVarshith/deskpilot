@@ -71,10 +71,18 @@ One interface serves NVIDIA NIM, Gemini and later providers: `probe`, `complete`
 
 - Capabilities are probed for each configured model and stored with their date. No model name, limit or price is written into code.
 - A proposed action must match ACTION_EXECUTION_CONTRACT.md. A bad answer gets one repair attempt, then fails.
+- NVIDIA is called through its OpenAI-style chat endpoint. Gemini is called through the Interactions API, because Google now calls the older one legacy. Google keeps requests by default (1 day on the free tier), so DeskPilot always sends `store: false`.
+- Text from a tool is sent as quoted data, marked untrusted, never as a system or assistant message.
+- An answer cut off by the length limit is refused, so half an action is never used. Redirects are not followed. Provider error text is thrown away, because it can repeat what was sent.
+- If a provider names a waiting time it is respected, up to 30 seconds.
 - Errors are normalised to RATE_LIMITED, TIMEOUT, UNAVAILABLE, REJECTED, BAD_OUTPUT and BLOCKED_LOCALLY. Only the first three are retried, up to 3 times, within the task's budget.
 - Switching provider sends the data to another company. It happens only if the user has allowed that provider, and it is recorded.
 
 NVIDIA's trial terms exclude production use and personal or confidential data, and Gemini's free tier may use content to improve Google's products. Both are for invented data only during development.
+
+### Keys
+
+Keys are kept in Windows Credential Manager. There is no other store and no fall-back to a file. The user types a key into a terminal window with `python -m deskpilot.model_gateway.keys set nvidia`; it is not shown, and it is refused if it comes from a pipe. `remove`, `models` and `probe` are the other commands. Any program of the same Windows user could read the entry (SECURITY_MODEL.md).
 
 ## 7. Audit
 
