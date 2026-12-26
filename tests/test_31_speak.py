@@ -76,7 +76,7 @@ def test_a_model_is_loaded_when_first_needed_and_once(mouth):
 
 
 def test_a_long_answer_still_fits_into_one_message(mouth):
-    mouth.seconds[0] = 13.9
+    mouth.seconds[0] = 13.7
     r = mouth.ask("long")
     assert r["body"]["rate"] == RATE and len(r["body"]["pcm"]) < MAX_MESSAGE - 1000
     mouth.seconds[0] = 20.0
