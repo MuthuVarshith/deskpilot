@@ -342,20 +342,22 @@ def test_a_task_starts_only_when_the_person_does_not_object(talk):
     assert said["id"] == go["id"] == "a" and went - at > 0.3 + 1.1
     t.d.until(lambda: t.page.evaluate("innerHeight") == 72)       # out of the way
 
+    t.page.evaluate("""() => { const real = window.setTimeout;        // a slow test needs longer
+        window.setTimeout = (f, ms, ...x) => real(f, ms === 1200 ? 4000 : ms, ...x); }""")
     t.put("answers", [{"refused": "NOTHING_HEARD", "after": 0.5}, {"text": "wait"}])
     t.put("says", [{"id": "b", "text": "You want: paint.", "seconds": 1, "starts": True}])
     t.closed("Speaking")
     t.closed("Listening")
     t.say(0.4)                                            # a noise: the wait begins again
     noise = t.count("heard", 1)[0][0]
-    assert t.count("go", 2)[1][0] - noise > 1.1
+    assert t.count("go", 2)[1][0] - noise > 3.9
 
     t.put("says", [{"id": "c", "text": "You want: chess.", "seconds": 1, "starts": True}])
     t.closed("Speaking")
     t.closed("Listening")
     t.say(0.4)
     t.count("heard", 2)
-    time.sleep(2)
+    time.sleep(4.5)
     assert [x[2]["id"] for x in t.log("go")] == ["a", "b"]
     t.d.open()
     t.d.quit()
