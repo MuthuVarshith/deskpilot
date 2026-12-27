@@ -156,9 +156,10 @@ def test_the_browser_opens_no_port_and_ends_with_its_worker(env):
         one_customer(core, e)
         me = psutil.Process(core.pool.workers["read-browser"][0])
         family = [me, *me.children(recursive=True)]
-        ports = []
+        ports, what = [], {p.pid: "" for p in family}
         for p in family:
             with contextlib.suppress(psutil.NoSuchProcess):       # some of the browser's end early
+                what[p.pid] = " ".join([p.name(), *(a for a in p.cmdline() if "type=" in a)])
                 ports += [c.laddr for c in p.net_connections("inet")
                           if c.status == psutil.CONN_LISTEN]
         for kind in ("read-browser", "act-browser"):
@@ -172,8 +173,15 @@ def test_the_browser_opens_no_port_and_ends_with_its_worker(env):
         limit = time.monotonic() + 5
         while any(map(lives, family)) and time.monotonic() < limit:
             time.sleep(0.05)
-        left = [p.pid for p in family if lives(p)]
-        return [len(family) > 2, ports, left]
+        left = [p for p in family if lives(p)]
+        late = time.monotonic() + 25
+        while any(map(lives, left)) and time.monotonic() < late:
+            time.sleep(0.05)
+        # A helper of Edge 159 ends by itself about 15 seconds later, when the browser is long gone
+        # (SECURITY_MODEL.md, section 5). Nothing else may be late.
+        return [len(family) > 2, ports, [
+            [what[p.pid], "stayed" if lives(p) else "ended late"] for p in left
+            if lives(p) or not what[p.pid].startswith("identity_helper.exe ")]]
     assert e.run(body) == [True, [], []]
 
 
