@@ -23,11 +23,14 @@ export type Answer = { refused?: string };
 export type Heard = Answer & { text?: string; doubtful?: boolean; stop?: boolean;
   started?: boolean; id?: string };
 /** One sentence to be spoken. After one that starts a task the person can still object. */
-export type Said = { id: string; text: string; pcm: string; rate: number; starts: boolean;
+export type Sound = { pcm: string; rate: number };
+export type Said = Partial<Sound> & { id: string; text: string; starts: boolean;
+  lang?: string; online?: boolean;                // no sound yet: `online` says who can make it
   refused?: undefined };
 /** An AI service. `key`: whether one is saved, or null if it needs none. */
 export type Service = { name: string; title: string; page: string; key: boolean | null;
-  hears: boolean };                               // it can write down speech
+  hears: boolean;                                 // it can write down speech
+  speaks: string[] };                             // the languages it has a voice for, "": every one
 /** `on`: the person speaks it. `voice`: DeskPilot can say something in it. */
 export type Language = { code: string; name: string; own: string; voice: boolean; on: boolean };
 export type View = {
@@ -46,9 +49,12 @@ export type View = {
   saved: Saved[];
   saves_by_itself: boolean;
   languages: Language[];
-  online_speech: { service: string; model: string } | null;      // null: off
+  online_speech: { service: string; model: string; voice?: string } | null;      // null: off
+  laptop_speech: boolean;                         // the speech models are on this computer
   planned: Planned[];
-  talk?: { on: boolean; waiting: number; lines: { who: "YOU" | "DESKPILOT"; text: string }[] };
+  talk?: { on: boolean; waiting: number; lines: { who: "YOU" | "DESKPILOT"; text: string }[];
+    /** Where speech is understood. SCREEN: nowhere now, because a website waits for a code. */
+    where?: "LAPTOP" | "ONLINE" | "SCREEN" | null };
   recent: { task_id: string; request: string; status: string; at: string; proven: number;
     steps: number }[];                            // finished ones, the newest first
   lessons: { lesson_id: string; saved_id: string | null; lesson: string }[];
@@ -76,12 +82,16 @@ export type Bridge = {
   /** Online speech. The sound goes to the service that was chosen, and only while it is on. */
   hearOnline(pcm: string, more: boolean): Promise<Heard>;
   speechModels(service: string, key: string | null): Promise<{ models?: string[]; refused?: string }>;
+  /** An empty `model`: DeskPilot takes the best one it knows of this service. */
   useSpeech(service: string, key: string | null, model: string): Promise<Answer>;
   noSpeech(): Promise<Answer | null>;
   talkOn(): Promise<Answer | null>;
   talkOff(): Promise<unknown>;
   talkHeard(pcm: string, more: boolean, same?: string): Promise<Heard>;
   talkPause(pcm: string): Promise<Heard>;
+  /** The same for the service they chose. `pause`: the person may go on. */
+  talkOnline(pcm: string, more: boolean, pause: boolean): Promise<Heard>;
+  talkSay(id: string): Promise<Sound | { refused: string }>;
   talkNext(): Promise<Said | { refused: string } | null>;
   talkGo(id: string): Promise<Answer | null>;
   decide(approvalId: string, fingerprint: string, approve: boolean): Promise<unknown>;

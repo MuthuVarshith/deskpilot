@@ -40,7 +40,7 @@ def checked(found: dict[str, Any], path: Path) -> dict[str, Any]:
         raise SystemExit(f"{path}: the provider {found['provider']!r} is not known. For a service "
                          "of your own, add its address under \"services\"")
     if "online_speech" in found and not (
-            isinstance(o := found["online_speech"], dict) and set(o) == {"service", "model"}
+            isinstance(o := found["online_speech"], dict) and {"service", "model"} <= set(o) <= {"service", "model", "voice"}
             and all(isinstance(x, str) and x for x in o.values())
             and o["service"] in (*BUILT_IN, *services)):
         raise SystemExit(f"{path}: online_speech needs a known service and a model")

@@ -149,7 +149,8 @@ def test_nothing_starts_unheard_doubtful_late_or_when_the_talk_is_off(env):
     no = {"refused": "NOT_WANTED_ANY_MORE"}
     unheard, after, starts, late, off, doubt, on, begun = env().run(body)
     assert unheard == after == late == no and starts is None and begun == []
-    assert off == [no, {"refused": "TALK_IS_OFF"}, None, {"on": False, "waiting": 0, "lines": []}]
+    assert off == [no, {"refused": "TALK_IS_OFF"}, None,
+                   {"on": False, "waiting": 0, "lines": [], "where": None}]
     assert "say it again" in doubt and on == {"refused": "NO_VOICE_MODEL"}
 
 

@@ -2,10 +2,12 @@
 // parts, so it goes on while the panel is closed. Only pieces with speech in them leave this file.
 import { Finder, RATE } from "./finder";
 import type { Bridge, Heard, Said, View } from "./types";
+import { pause as pauseWindows, voiceFor } from "./voice";
 
 const PIECE = 480_000;                                      // bytes; one message is limited to 1 MB
 const OBJECT = 1200;                                        // ms to object before a task starts
 const SILENCE = 180_000;                                    // ms without speech until it ends
+const SOON = 3 * RATE;                                      // longer pieces go online only once
 const wait = (ms: number) => new Promise((done) => setTimeout(done, ms));
 
 export type Mood = "off" | "starting" | "listening" | "hearing" | "thinking" | "speaking";
@@ -40,7 +42,8 @@ type Session = {
   early: Promise<Heard> | null;                             // the words up to the last pause
   begun: number;                                            // how often the person began to speak
   turn: number;                                             // goes up when the rest is not wanted
-  playing: AudioBufferSourceNode | null;
+  playing: { stop: () => void; loud: boolean } | null;
+  line: Promise<unknown>;                                   // sound for the service, in its order
   pumping: boolean;
   seen: boolean;                                            // the core has said that it is on
   timer?: number;
@@ -49,6 +52,7 @@ type Session = {
 export class Talk {
   mood: Mood = "off";
   problem = "";
+  shown = "";                                               // a sentence that nobody can say aloud
   private s: Session | null = null;
   private tries = 0;                                        // a press during the start ends it too
   private view: View | null = null;
@@ -58,13 +62,13 @@ export class Talk {
   constructor(private dp: Bridge) {}
 
   subscribe = (f: () => void) => { this.listeners.add(f); return () => { this.listeners.delete(f); }; };
-  look = () => `${this.mood} ${this.problem}`;
+  look = () => `${this.mood} ${this.problem} ${this.shown}`;
 
   private tell(problem = this.problem): void {
     const s = this.s;
     this.problem = problem;
     if (s) {
-      s.finder.overUs = s.playing !== null;
+      s.finder.overUs = !!s.playing?.loud;
       this.mood = s.hearing ? "hearing" : s.asked ? "thinking" : s.playing ? "speaking" : "listening";
     }
     this.listeners.forEach((f) => f());
@@ -105,14 +109,28 @@ export class Talk {
       throw e;
     }
     const s: Session = { mic, ears, mouth, finder: new Finder(), hearing: false, asked: 0, begun: 0,
-      early: null, turn: 0, playing: null, pumping: false, seen: false };
+      early: null, turn: 0, playing: null, line: Promise.resolve(), pumping: false, seen: false };
     const node = new AudioWorkletNode(ears, "ears", { numberOfOutputs: 0 });
     node.port.onmessage = (e: MessageEvent<Float32Array>) => { if (this.s === s) this.frame(s, e.data); };
     ears.createMediaStreamSource(mic).connect(node);
     mic.getTracks().forEach((t) => { t.onended = () => { if (this.s === s) void this.end("NO_MICROPHONE"); }; });
     this.s = s;
+    voiceFor("en");                                         // Windows gives its list a little later
     this.awake(s);
     this.tell();
+  }
+
+  private get where() {
+    return this.view?.talk?.where ?? (this.view?.online_speech ? "ONLINE" : "LAPTOP");
+  }
+
+  /** One after the other, so that neither the parts nor the answers of two pieces mix. */
+  private online(s: Session, sound: Float32Array, pause: boolean): Promise<Heard> {
+    const r = s.line.then((): Promise<Heard> => this.s !== s || this.where !== "ONLINE"
+      ? Promise.resolve({ refused: "HELD_BACK" })
+      : inParts(pcm16(sound), (part, more) => this.dp.talkOnline(part, more, pause)));
+    s.line = r.catch(() => undefined);
+    return r;
   }
 
   /** The microphone is really off after this, not only unused. */
@@ -151,16 +169,29 @@ export class Talk {
   }
 
   private frame(s: Session, x: Float32Array): void {
-    const found = s.finder.hear(x);
+    if (this.where === "SCREEN") {                          // what they say now is for nobody
+      s.finder.reset();
+      if (s.hearing) { s.hearing = false; this.settle(s); }
+      return;
+    }
+    const found = s.finder.hear(x), online = this.where === "ONLINE";
     if (!found) return;
     if (found.kind === "begin") {
       s.hearing = true;
       s.early = null;
       s.begun += 1;
       void s.mouth.suspend();
+      pauseWindows(true);
       return this.tell();
     }
     if (found.kind === "pause") {
+      if (online) {                                         // each piece is a paid request
+        s.early = null;                                     // an older one lacks the last words
+        if (!found.voice || found.sound.length > SOON) return;
+        s.early = this.online(s, found.sound, true);
+        s.early.then((r) => { if (this.s === s) void this.act(s, r); }, () => undefined);
+        return;
+      }
       // One after the other, so that the parts of two pieces never mix.
       const before = s.early ?? Promise.resolve();
       s.early = before.catch(() => undefined).then(() => this.dp.talkPause(base64(pcm16(found.sound))));
@@ -168,7 +199,7 @@ export class Talk {
       return;
     }
     s.hearing = false;
-    if (found.kind === "end") void this.heard(s, found.sound, found.same);
+    if (found.kind === "end" && (found.voice || !online)) void this.heard(s, found.sound, found.same);
     else this.settle(s);
   }
 
@@ -190,7 +221,8 @@ export class Talk {
       const r = await this.dp.talkHeard("", false, early.id);
       if (r.refused !== "OLD_PAUSE") return r;
     }
-    return inParts(pcm16(sound), this.dp.talkHeard);
+    return this.where === "LAPTOP" ? inParts(pcm16(sound), this.dp.talkHeard)
+      : this.online(s, sound, false);
   }
 
   private async heard(s: Session, sound: Float32Array, same: boolean): Promise<void> {
@@ -202,7 +234,8 @@ export class Talk {
       if (this.s !== s) return;
       problem = await this.act(s, r);
       if (r.stop) { /* done */ } else if (r.refused === undefined) this.drop(s);
-      else if (r.refused !== "NOTHING_HEARD") problem = r.refused;
+      else if (r.refused !== "NOTHING_HEARD")
+        problem = r.refused === "HELD_BACK" ? "ON_SCREEN" : r.refused;
       if (r.refused === undefined) this.awake(s);
     } catch { problem = "TALK"; }
     s.asked -= 1;
@@ -215,6 +248,7 @@ export class Talk {
   private settle(s: Session, problem = this.problem): void {
     if (!s.hearing && !s.asked) {
       void s.mouth.resume();
+      pauseWindows(false);
       this.release();
     }
     this.tell(problem);
@@ -231,29 +265,60 @@ export class Talk {
   private drop(s: Session): void {
     s.turn += 1;
     s.playing?.stop();
-    s.playing?.disconnect();
-    s.playing?.onended?.(new Event("ended"));
   }
 
-  private play(s: Session, x: Said): Promise<void> {
-    const raw = Uint8Array.from(atob(x.pcm), (c) => c.charCodeAt(0));
+  /** What the core wants to say, with its sound if the chosen service makes one. */
+  private async next(): Promise<Said | { refused: string } | null> {
+    const x = await this.dp.talkNext();
+    if (!x || x.refused !== undefined || !x.online) return x;
+    const r = await this.dp.talkSay(x.id).catch(() => null);
+    return r && "pcm" in r ? { ...x, ...r } : x;
+  }
+
+  /** Without a sound a voice of Windows speaks on this computer. Without that, the text is shown
+   *  for as long as it takes to read it. */
+  private say(s: Session, x: Said): Promise<void> {
+    if (x.pcm !== undefined && x.rate) return this.play(s, x.pcm, x.rate);
+    const voice = voiceFor(x.lang ?? "en");
+    if (voice) return this.during(s, true, (done) => voice(x.text, done));
+    this.shown = x.text;                                    // also in the bar, before work starts
+    return this.during(s, false, (done) => {
+      const timer = setTimeout(done, 1200 + 45 * x.text.length);
+      return () => clearTimeout(timer);
+    }).then(() => { this.shown = ""; this.tell(); });
+  }
+
+  /** `start` gives back how to stop it, and calls `done` when it ends by itself. */
+  private during(s: Session, loud: boolean, start: (done: () => void) => () => void): Promise<void> {
+    return new Promise((over) => {
+      let ended = false;
+      const done = () => {
+        if (ended) return;
+        ended = true;
+        if (s.playing === mine) s.playing = null;
+        if (this.s === s) { this.awake(s); this.tell(); }
+        over();
+      };
+      const mine: Session["playing"] = { loud, stop: () => { halt(); done(); } };
+      s.playing = mine;
+      const halt = start(done);                             // waits while the person speaks
+      this.tell();
+    });
+  }
+
+  private play(s: Session, pcm: string, rate: number): Promise<void> {
+    const raw = Uint8Array.from(atob(pcm), (c) => c.charCodeAt(0));
     const sound = new DataView(raw.buffer), n = raw.length >> 1;
     if (!n) return Promise.resolve();
-    const b = s.mouth.createBuffer(1, n, x.rate), to = b.getChannelData(0);
+    const b = s.mouth.createBuffer(1, n, rate), to = b.getChannelData(0);
     for (let i = 0; i < n; i++) to[i] = sound.getInt16(i * 2, true) / 32768;
     const p = s.mouth.createBufferSource();
     p.buffer = b;
     p.connect(s.mouth.destination);
-    return new Promise((done) => {
-      p.onended = () => {
-        p.onended = null;
-        if (s.playing === p) s.playing = null;
-        if (this.s === s) { this.awake(s); this.tell(); }
-        done();
-      };
-      s.playing = p;
-      p.start();                                            // stays still while the person speaks
-      this.tell();
+    return this.during(s, true, (done) => {
+      p.onended = done;
+      p.start();
+      return () => { p.onended = null; p.stop(); p.disconnect(); };
     });
   }
 
@@ -262,7 +327,7 @@ export class Talk {
   private async pump(s: Session): Promise<void> {
     if (s.pumping) return;
     s.pumping = true;
-    const next = () => ({ turn: s.turn, x: this.dp.talkNext() });
+    const next = () => ({ turn: s.turn, x: this.next() });
     let early: ReturnType<typeof next> | null = null;        // made while the last one is heard
     try {
       while (this.s === s) {
@@ -277,7 +342,7 @@ export class Talk {
           early = next();
           early.x.catch(() => undefined);                   // looked at when its turn comes
         }
-        await this.play(s, x as Said);
+        await this.say(s, x as Said);
         if (this.s === s && turn === s.turn && (x as Said).starts) await this.go(s, turn, (x as Said).id);
       }
     } catch { if (this.s === s) this.tell("TALK"); } finally { s.pumping = false; }

@@ -32,14 +32,15 @@ NO_PANEL = 3                                      # exit code: the panel does no
 AGENT_START = 30.0
 RECENT = 30                                       # finished tasks in the list
 LOOK_EVERY = 5.0                                  # seconds between looks at the planned tasks
-WITHOUT_LOCK = frozenset({"voice.hear", "talk.heard", "talk.pause", "talk.next"})   # speech takes seconds
+WITHOUT_LOCK = frozenset({"voice.hear", "talk.heard", "talk.pause", "talk.words",
+                          "talk.next"})           # speech takes seconds
 AT_ONCE = frozenset({"command.start", "command.site", "command.scroll", "command.window",
                      "command.tab", "desktop.open"})     # spoken, these need no read-back
 HEAR_LIMIT = 45.0                                 # the first time, the speech model is loaded too
 
 
 class Program:
-    online = None                                 # speech through a service: off
+    online: dict[str, str] | None = None          # speech through a service: off
     browser: str | dict[str, Any] = "chrome"      # the one for website tasks
     first_view = "full"
     spoken = languages.USUAL                      # the person's languages
@@ -69,7 +70,7 @@ class Program:
                                           "services": config.get("services", {}),
                                           "model": config.get("model"),
                                           "speech": config.get("online_speech")}
-        self.online: dict[str, str] | None = config.get("online_speech")
+        self.online = config.get("online_speech")
         self.spoken = languages.chosen(config.get("languages")) or languages.USUAL
         self.lock, self.quit = threading.Lock(), threading.Event()
         self.current: str | None = None
@@ -90,7 +91,8 @@ class Program:
         self.server, secret = api.serve(
             self.data, "core", {Role.SHELL: {**table[Role.SHELL], **self.shell_calls()},
                                 Role.GATEWAY: {**table[Role.GATEWAY],
-                                               "audit.sound": self.sound_leaves}},
+                                               "audit.sound": self.sound_leaves,
+                                               "audit.spoken": self.words_leave}},
             lock=self.lock, gone=self.left, free=WITHOUT_LOCK)
         self.shell_key = role_key(secret, Role.SHELL).hex()
         self.gateway_address = api.new_address(self.data, "gateway")
@@ -245,7 +247,7 @@ class Program:
                 "speech.languages": self.speak_languages,
                 "speech.online": self.listen_online, "voice.hear": self.hear, "talk.on": self.talk.switch_on,
                 "talk.off": self.talk.switch_off, "talk.heard": self.talk.heard,
-                "talk.pause": self.talk.pause,
+                "talk.pause": self.talk.pause, "talk.words": self.talk.words,
                 "talk.next": self.talk.next, "talk.go": self.talk.go, "saved.save": self.save, "saved.run": self.run_saved,
                 "saved.forget": self.core.learning.forget, "saved.go_on": self.go_on,
                 "saved.by_itself": self.save_by_itself,
@@ -278,11 +280,20 @@ class Program:
         self.spoken = found
         return {}
 
-    def listen_online(self, service: str | None = None, model: str | None = None
-                      ) -> dict[str, Any]:
+    def speech_online(self) -> dict[str, str] | None:
+        """The service for speech, or None: then nothing of it leaves this computer."""
+        return self.online if self.online and not self.config.get("local_only") else None
+
+    def listen_online(self, service: str | None = None, model: str | None = None,
+                      voice: str | None = None) -> dict[str, Any]:
         """After the gateway has tried this service for the panel, or without one: switched off.
-        Off counts at once, also if it cannot be kept."""
-        folder, on = self.data.parent, {"service": service, "model": model} if service else None
+        Off counts at once, also if it cannot be kept. A conversation ends with either, so that it
+        never moves between this computer and a service while someone speaks."""
+        on = {"service": service, "model": model} if service else None
+        if on and voice:
+            on["voice"] = voice
+        folder = self.data.parent
+        self.talk.switch_off()
         if on is None:
             self.online = None
         try:
@@ -295,15 +306,31 @@ class Program:
 
     def sound_leaves(self, row: dict[str, Any]) -> bool:
         """The gateway may send the person's voice only after this row is saved, and only to what
-        they chose. The row never holds the sound or the words."""
-        if self.online != {"service": row["provider"], "model": row["model"]} \
-                or self.config.get("local_only"):
+        they chose. The row never holds the sound or the words. While a website waits for the
+        person, for a sign-in code for example, nothing they say leaves at all."""
+        on = self.speech_online()
+        if on is None or (on["service"], on["model"]) != (row["provider"], row["model"]) \
+                or self.talk.private_now():
             return False
+        self._speech_row(row, "SOUND", int(row["bytes_out"]))
+        return True
+
+    def words_leave(self, row: dict[str, Any]) -> dict[str, Any] | None:
+        """One sentence of the conversation, for the voice of the service they chose. Only what
+        the talk has just given out, once, and masked like all that leaves."""
+        on = self.speech_online()
+        if on is None or not on.get("voice") \
+                or (on["service"], on["voice"]) != (row["provider"], row["model"]):
+            return None
+        if ready := self.talk.give_out(str(row["id"])):
+            self._speech_row(row, "SPOKEN", len(ready["text"].encode()))
+        return ready
+
+    def _speech_row(self, row: dict[str, Any], label: str, size: int) -> None:
         api.write_audit(self.core, {
             "request_id": str(row["request_id"]), "task_id": "", "provider": row["provider"],
-            "model": row["model"], "decision": "SEND", "labels": ["SOUND"], "placeholders": {},
-            "bytes_out": int(row["bytes_out"]), "masked_body": None, "content_hmac": ""})
-        return True
+            "model": row["model"], "decision": "SEND", "labels": [label], "placeholders": {},
+            "bytes_out": size, "masked_body": None, "content_hmac": ""})
 
     def ask_person(self, task_id: str, kind: str, lines: list[str]) -> str:
         """The agent waits here: may the model go on, or is this plan right? A yes to either
@@ -481,7 +508,8 @@ class Program:
                                "question": None, "languages": [
                                    {"code": k, "name": x.name, "own": x.own, "voice": x.voice,
                                     "on": k in self.spoken} for k, x in languages.ALL.items()],
-                               "online_speech": self.online,
+                               "online_speech": self.speech_online(),
+                               "laptop_speech": not self.talk.missing(),
                                "tool_servers": len(self.servers), "saved": [
             {**{k: s[k] for k in ("saved_id", "name", "request", "inputs")},
              "by_itself": bool(s["by_itself"]),

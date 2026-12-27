@@ -87,6 +87,25 @@ def test_while_deskpilot_speaks_only_a_louder_voice_counts():
     assert find("say(500, .001); f.overUs = true; say(1000, .1)")[0][0] == "begin"
 
 
+def test_a_voice_repeats_itself_and_noise_does_not():
+    """Only then a piece of sound may go to a service on the internet."""
+    code = """import { voiced } from %s;
+      const at = (f) => Float32Array.from({ length: 640 }, (_, i) => f(i / 16000));
+      const sin = (hz) => (t) => Math.sin(2 * Math.PI * hz * t);
+      let seed = 1; const noise = () => { seed = seed * 16807 %% 2147483647; return seed / 1073741824 - 1; };
+      const vowel = (hz) => (t) => [1, 2, 3, 4, 5, 6].reduce((s, n) => s + sin(hz * n)(t) / n, 0)
+        + 0.3 * noise();
+      let low = 0; const rumble = () => (low = low * 0.99 + noise() * 0.01);
+      console.log(JSON.stringify([[90, 120, 180, 240, 330].map((hz) => voiced(at(vowel(hz)))),
+        [voiced(at(noise)), voiced(at(sin(50))), voiced(at(() => 0)), voiced(at((t) => t * 900 %% 1
+          < 0.02 && t < 0.002 ? 1 : noise() * 0.01))]]));""" % json.dumps(
+        (DESKTOP / "src" / "finder.ts").as_uri())
+    r = subprocess.run([NODE, "--no-warnings", "--experimental-strip-types", "--input-type=module",
+                        "-e", code], capture_output=True, text=True, timeout=60)
+    assert r.returncode == 0, r.stderr
+    assert json.loads(r.stdout) == [[True] * 5, [False] * 4]
+
+
 # -- in the real panel ------------------------------------------------------------------
 
 def tone(seconds, rate=22050):
@@ -423,7 +442,7 @@ def test_what_is_missing_is_said_and_the_microphone_stays_off(talk):
     t = talk()
     t.put("refuse", [{"refused": "NO_VOICE_MODEL"}, {"refused": "NO_SPEECH_MODEL"}])
     t.d.open()
-    for words in ("own voice is not set up", "Voice is not set up"):
+    for words in ("has no voice on this computer yet", "Voice is not set up"):
         t.page.get_by_role("button", name="Talk with DeskPilot").click()
         t.page.get_by_text(words).wait_for()
     assert t.live() == 0 and not t.page.evaluate("tracks.length")

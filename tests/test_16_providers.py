@@ -462,7 +462,7 @@ def test_a_model_is_used_only_after_it_answered(connecting, own):
     assert connecting.gateway.ask({"task_id": "t", "provider": "ai-example", "model": "m",
                                    "messages": [{"role": "user", "text": "Hi"}]})["text"] == "ok"
     assert {"name": "ai-example", "title": ADDRESS, "page": "", "key": True,
-            "hears": True} in connecting.known()
+            "hears": True, "speaks": []} in connecting.known()
     assert KEY not in json.dumps(connecting.known())
 
 
@@ -511,6 +511,6 @@ def test_the_agent_cannot_connect_a_model(monkeypatch):
     assert set(made["methods"][agent]) == {"model.ask"} and made["keys"][agent] != made["keys"][panel]
     assert set(made["methods"][panel]) == {
         "connect.services", "connect.models", "connect.use",
-        "speech.models", "speech.use", "speech.off", "speech.hear"}
+        "speech.models", "speech.use", "speech.off", "speech.hear", "speech.say"}
     assert set(made["providers"]) == made["allowed"] == {"mine", "openai"}
     assert made["kw"]["chosen"] == "m"

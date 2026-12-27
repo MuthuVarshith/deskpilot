@@ -25,7 +25,7 @@ Status of all entries below: **proposed in this revision**, except those marked 
 | AD-15 | Windows driver not chosen | No measurement exists | After W-8 |
 | AD-16 | Four target modes in the test lab | A mock that blocks duplicates would hide a harness fault | |
 | AD-17 | The window is WebView2 of Windows, called from Python. The browser worker drives Edge by itself, without Playwright. The speech programs come with the voice models | DeskPilot was 202 MB to download and 746 MB installed, mostly a second browser, a driver for browsers and speech programs that not everybody uses | WebView2 is missing on many computers |
-| AD-18 | Speech is written down on the computer. A service on the internet can do it instead, off until the person switches it on, and only for the microphone button | Many more languages without a download. Sound cannot be masked, so the person must choose it | People expect it in the conversation too |
+| AD-18 | Speech through the person's own AI service is offered first, for the microphone button and the conversation. It is off until they switch it on. Speech on the computer stays the private choice | No download of 790 MB, and many more languages. Sound cannot be masked, so the person must choose it, and sign-in codes are kept out of it | A small speech model does as well on a normal laptop |
 
 ## 2. Conflicts found and how they were settled
 

@@ -23,8 +23,13 @@ VOICES = ("supertonic/tts.json", "rasa/tokens.txt")   # the last file of each (s
 LINES, LINE = 6, 300                              # the talk that is remembered, and shown
 SPEAK_LIMIT = 30.0                                # the first time, the voice is loaded too
 AT_ONCE = ("ok", "done")                          # answers whose sound is kept ready
+LONGEST_HEARD = 1000                              # characters of one sentence from a service
 AT_ONCE_TAKES = 5.0                               # after this a model may have taken over
 WISH_LIMIT = 60.0                                 # seconds to start what was read back
+
+# What speech services write down when nobody spoke. It was learned from films and means nothing.
+PHANTOMS = frozenset({"you", "bye", "thank you", "thanks for watching", "thank you for watching",
+                      "please subscribe", "subtitles by the amara org community"})
 
 # None of these sentences was checked by a native speaker yet (docs/PROGRESS.md).
 SAY: dict[str, dict[str, str]] = {
@@ -258,6 +263,7 @@ class Talk:
     def _forget(self) -> None:
         self.lines: list[dict[str, str]] = []
         self.queue: list[dict[str, Any]] = []
+        self.out: dict[str, dict[str, Any]] = {}  # given to the panel, for a voice online
         self.delivered: set[str] = set()          # sentences the panel was given as sound
         self.wish: dict[str, Any] | None = None
         self.plan: dict[str, str] | None = None   # the question that was read aloud
@@ -279,19 +285,40 @@ class Talk:
     def folder(self, what: str):
         return self.p.data.parent / what
 
-    def switch_on(self) -> dict[str, Any]:
+    def missing(self) -> str:
+        """What is missing for speech on this computer, or nothing."""
         if not (self.folder("speech") / "tokens.txt").exists() \
                 or not has_program(self.folder("speech")):
-            return {"refused": "NO_SPEECH_MODEL"}
+            return "NO_SPEECH_MODEL"
         if not any((self.folder("speech") / v).exists() for v in VOICES):
-            return {"refused": "NO_VOICE_MODEL"}
+            return "NO_VOICE_MODEL"
+        return ""
+
+    def private_now(self) -> bool:
+        """Does a website wait for the person? Then what they say may be a code or a password."""
+        return self.p.busy() and any(
+            o.state.value == "AWAITING_APPROVAL" and o.tool == "web.your_turn"
+            for o in self.p.core.log.tasks[self.p.current].operations.values())
+
+    def where(self) -> str:
+        """Where speech is understood now. "SCREEN": nowhere, only the screen counts. What a
+        website waits for never goes to a service, so then this computer listens, if it can."""
+        if not self.p.speech_online():
+            return "LAPTOP"
+        return "ONLINE" if not self.private_now() else "SCREEN" if self.missing() else "LAPTOP"
+
+    def switch_on(self) -> dict[str, Any]:
+        """Online if the person chose a service for speech, and then no speech model is needed."""
+        if not self.p.speech_online() and (missing := self.missing()):
+            return {"refused": missing}
         if not self.on:
             self._forget()
             self.stopped = self.p.core.pool.control.stopped       # nothing new to tell
             self.on = True
             self.say("hello")
             self.lines = []                       # not a talk before the first task
-            threading.Thread(target=self._warm, args=(self.turn,), daemon=True).start()
+            if not self.p.speech_online():        # the models here take a lot of memory
+                threading.Thread(target=self._warm, args=(self.turn,), daemon=True).start()
         return {}
 
     def switch_off(self) -> dict[str, Any]:
@@ -300,7 +327,8 @@ class Talk:
         return {}
 
     def view(self) -> dict[str, Any]:
-        return {"on": self.on, "waiting": len(self.queue), "lines": self.lines[-LINES:]}
+        return {"on": self.on, "waiting": len(self.queue), "lines": self.lines[-LINES:],
+                "where": self.where() if self.on else None}
 
     # -- speaking ---------------------------------------------------------------------------
 
@@ -319,7 +347,7 @@ class Talk:
             last = str(uuid.uuid4())
             self.queue.append({"id": last, "text": piece, "lang": self.language(piece)
                                if self.language(piece) != "en" else self.language(text), "starts": False,
-                               "shown": shown or piece})
+                               "shown": shown or piece, "private": shown is not None})
         return last
 
     def say(self, *names: str) -> str:
@@ -330,6 +358,7 @@ class Talk:
 
     def _quiet(self) -> None:
         self.queue.clear()
+        self.out.clear()
         self.turn += 1
 
     def next(self) -> dict[str, Any] | None:
@@ -338,17 +367,36 @@ class Talk:
             if not self.on or not self.queue:
                 return None
             item, turn = self.queue.pop(0), self.turn
+            if self.where() != "LAPTOP" and not item["private"]:
+                self.out = {item["id"]: item, **dict(list(self.out.items())[:1])}
+                self._given(item)
+                return {"id": item["id"], "text": item["shown"], "lang": item["lang"],
+                        "online": bool(self.p.speech_online().get("voice")),
+                        "starts": item["starts"]}
         r = self._sound(item["text"], item["lang"])
         with self.p.lock:
             if not self.on or turn != self.turn:  # the person spoke meanwhile
                 return None
             if r["outcome"] != "RESPONDED":       # what was never heard can start nothing
                 return {"refused": r["detail_code"]}
-            self.delivered.add(item["id"])
-            if self.wish and self.wish["id"] == item["id"]:
-                self.wish["until"] = time.monotonic() + WISH_LIMIT
+            self._given(item)
             return {"id": item["id"], "text": item["shown"], "pcm": r["body"]["pcm"],
                     "rate": r["body"]["rate"], "starts": item["starts"]}
+
+    def _given(self, item: dict[str, Any]) -> None:
+        self.delivered.add(item["id"])
+        if self.wish and self.wish["id"] == item["id"]:
+            self.wish["until"] = time.monotonic() + WISH_LIMIT
+
+    def give_out(self, id: str) -> dict[str, Any] | None:
+        """For the gateway: the text behind an id that the panel was given, once. `again`: a short
+        fixed answer, whose sound may be kept."""
+        item = self.out.pop(id, None)
+        if not self.on or item is None:
+            return None
+        text = Vault().mask(item["text"])
+        return {"text": text, "lang": item["lang"],
+                "again": text in (fixed(item["lang"])[x] for x in AT_ONCE)}
 
     def _sound(self, text: str, lang: str) -> dict[str, Any]:
         """WITHOUT the lock. Short fixed sentences are made once, so that they come at once."""
@@ -383,8 +431,22 @@ class Talk:
         if not self.on:
             return {"refused": "TALK_IS_OFF"}
         r = self.p.hear(pcm, False, live=True)
-        if "text" not in r:
-            return r
+        return self._paused(r) if "text" in r else r
+
+    def words(self, text: str, pause: bool) -> dict[str, Any]:
+        """Called WITHOUT the lock. What the chosen service wrote down for the panel. `pause`: the
+        person may go on. From here it is the same as speech that this computer understood."""
+        with self.p.lock:
+            if not self.on:
+                return {"refused": "TALK_IS_OFF"}
+            if self.where() != "ONLINE":          # it may be the code that a website waits for
+                return {"refused": "HELD_BACK"}
+        if not isinstance(text, str) or not plain(text) or plain(text) in PHANTOMS:
+            return {"refused": "NOTHING_HEARD"}
+        r = {"text": text[:LONGEST_HEARD], "doubtful": False}
+        return self._paused(r) if pause is True else self._whole(r)
+
+    def _paused(self, r: dict[str, Any]) -> dict[str, Any]:
         with self.p.lock:
             if not self.on:
                 return {"refused": "TALK_IS_OFF"}
@@ -409,8 +471,9 @@ class Talk:
                 if r is None or r["id"] != same:
                     return {"refused": "OLD_PAUSE"}
                 r = {k: r[k] for k in ("text", "doubtful")}
-        if "text" not in r:
-            return r
+        return self._whole(r) if "text" in r else r
+
+    def _whole(self, r: dict[str, Any]) -> dict[str, Any]:
         with self.p.lock:
             if not self.on:
                 return {"refused": "TALK_IS_OFF"}
@@ -488,7 +551,7 @@ class Talk:
 
     def _while_working(self, text: str, means: str | None) -> None:
         task_id, q = self.p.current, self.p.question
-        if a := self._code_wanted(task_id):
+        if self.where() == "LAPTOP" and (a := self._code_wanted(task_id)):
             self._about_code(a, text, means)
             return
         self.code = None
@@ -583,7 +646,7 @@ class Talk:
         for a in waiting:
             if a["fingerprint"] not in self.told:          # asked again after its time: said once
                 self.told.add(a["fingerprint"])
-                site = site_of_code(a)
+                site = site_of_code(a) if self.where() == "LAPTOP" else ""
                 self._say(fixed(self.lang)["code"].format(site)) if site else self.say("needs")
         if question and (key := question["task_id"] + question["kind"]) not in self.told:
             self.told.add(key)

@@ -518,7 +518,8 @@ def test_the_page_has_no_power_of_its_own(desk):
                      "onView",
                      "planTask", "quit",
                      "runNow", "runSaved", "save", "saveByItself", "services", "setShape", "setSize",
-                     "speakLanguages", "speechModels", "start", "stop", "talkGo", "talkHeard", "talkNext", "talkOff", "talkOn", "talkPause",
+                     "speakLanguages", "speechModels", "start", "stop", "talkGo", "talkHeard", "talkNext", "talkOff", "talkOn",
+                     "talkOnline", "talkPause", "talkSay",
                      "teach",
                      "tools", "unplan", "unteach", "useModel", "useSpeech"]
     assert d.page.evaluate(

@@ -37,7 +37,8 @@ def main() -> None:
                  local_only=cfg.get("local_only", False), chosen=cfg.get("model"))
     connecting = Connecting(gw, services)
     hearing = Hearing(connecting, cfg.get("speech"), lambda row: ask("audit.sound", row=row),
-                      lambda rid, o: ask("audit.outcome", request_id=rid, outcome=o))
+                      lambda rid, o: ask("audit.outcome", request_id=rid, outcome=o),
+                      lambda row: ask("audit.spoken", row=row))
     panel = {**connecting.calls(), **hearing.calls()}
     Server(cfg["listen"], {Role.AGENT_TO_GATEWAY: bytes.fromhex(cfg["agent_key"]),
                            Role.SHELL_TO_GATEWAY: bytes.fromhex(cfg["shell_key"])},
