@@ -63,6 +63,8 @@ One known weakness, seen once: with ten test files running at the same time on t
 
 **Run 11, with the new window (commit ae53abb).** 10 of 11 parts passed with both voices, the booking (22 and 23 model calls) and its repeat (0) among them. The spoken sentence FAILED with both: nothing was heard. The cause was the test: it gave the place of its sound file as seen from its own folder, and the browser of the new window works in another one. That the window records the first words after pressing Speak is tested on Windows (`tests/test_37_first_words.py`).
 
+**Run 12, after that correction (commit 101b869, the version with the full window): every part passed with both voices, 22 of 22.** The spoken sentence was heard in 6 and 7 s. The booking took 23 and 19 model calls (122 and 137 s), its repeat 0 (36 and 38 s). Online speech was joined after this run.
+
 **Mouse and keyboard with real models again, commit 9c56e08.** Six tasks in Notepad, Calculator and File Explorer with each of two NVIDIA models: 12 of 12 right and proven, no false success, no secret sent. **Both models now name several steps in one answer:** qwen4-35b needed 16 model calls for 28 steps, nemotron-3.5-super 30 calls for 31 steps. One try each, so this shows that it works, not how often. Raw results: `evals/results/desktop_round_5.jsonl`. The same six tasks with the new window (commit ae53abb): 12 of 12 right again.
 
 **All tests on Windows, same commit.** 1,623 passed and 10 were skipped on GitHub's Windows Server 2025 (run 52121541509), the panel with its model choice among them. The spoken-answer fault found on 26 December, a Telugu wish answered in English, is gone there too.
