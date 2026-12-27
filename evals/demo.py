@@ -54,7 +54,9 @@ def serve(sound: str) -> int:
     exe = program.shell_command()[0]
     program.shell_command = lambda: [
         exe, "-X", "utf8", "-m", "testlab.panel_window", "--shape=bar", "--pictures",
-        "--use-fake-device-for-media-stream", f"--use-file-for-fake-audio-capture={sound}%noloop"]
+        "--use-fake-device-for-media-stream",
+        "--disable-features=AudioServiceSandbox",  # it may not read our sound file otherwise
+        f"--use-file-for-fake-audio-capture={sound}%noloop"]
     return program.main()
 
 
