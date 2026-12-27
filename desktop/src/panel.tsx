@@ -46,9 +46,11 @@ const REFUSED: Record<string, string> = {
   STOPPED: "DeskPilot is stopped. Clear Stop first.",
   BUSY: "Another task is still running.",
   NO_MODEL: "No AI model is connected yet. Connect one here.",
-  NO_SPEECH_MODEL: "Voice is not set up on this computer yet. Open “Set up DeskPilot”, or switch on "
-    + "online speech in the settings.",
-  NO_VOICE_MODEL: "DeskPilot’s own voice is not set up yet. Open “Set up DeskPilot”.",
+  NO_SPEECH_MODEL: "Voice is not set up yet. Switch on online speech in the settings: it uses your AI "
+    + "service, and there is nothing to download.",
+  NO_VOICE_MODEL: "DeskPilot has no voice on this computer yet. Switch on online speech in the "
+    + "settings, or open “Set up DeskPilot”.",
+  ON_SCREEN: "Please answer that on the screen. What you say is not sent now.",
   SILENCE: "The talk ended, because nobody spoke for 3 minutes.",
   STOP: "Stop did not get through. Press the shortcut, or quit.",
   TALK: "The voice part did not work. Type it instead.",
@@ -115,11 +117,14 @@ function TalkMark({ mood, size }: { mood: Mood; size: number }) {
 }
 
 /** One press starts a conversation, the next one ends it. */
-function TalkButton({ off }: { off: boolean }) {
+const NOT_SET_UP = { NO_SPEECH_MODEL: 1, NO_VOICE_MODEL: 1 };
+
+function TalkButton({ off, shape }: { off: boolean; shape?: Shape }) {
   const t = useTalk(), on = t.mood !== "off", label = on ? "End the talk" : "Talk with DeskPilot";
   return (
     <button type="button" aria-label={label} title={label} aria-pressed={on} disabled={off && !on}
-      onClick={() => void t.press()} className={`grid size-9 shrink-0 place-items-center rounded-full
+      onClick={() => void t.press().then(() => {              // the bar has no room for the settings
+        if (shape === "bar" && t.problem in NOT_SET_UP) dp.setShape("full"); })} className={`grid size-9 shrink-0 place-items-center rounded-full
         disabled:opacity-45 ${on ? "bg-red text-card" : "bg-well text-ink"}`}>
       <svg width="18" height="18" viewBox="0 0 24 24" fill="none" stroke="currentColor"
         strokeWidth="2.2" strokeLinecap="round" aria-hidden>
@@ -372,14 +377,31 @@ function Languages({ all, failed }: { all: Language[]; failed: (why: string) => 
           set={(yes) => void set(x.code, yes)}>{x.name}{x.code !== "en" && `, ${x.own}`}</Tick>)}
       </div>
       <p className="mt-1 text-xs text-soft">Tick only yours, so that DeskPilot notices better when it
-        heard something wrong. It does not speak {all.filter((x) => !x.voice).map((x) => x.name)
+        heard something wrong. On this computer it does not speak {all.filter((x) => !x.voice).map((x) => x.name)
           .join(" and ")} yet, and shows its answers instead.</p>
     </fieldset>);
 }
 
-/** Speech through a service on the internet. Off until the person switches it on here. */
-function OnlineSpeech({ now, model }: { now: View["online_speech"]; model: string | null }) {
-  const [open, setOpen] = useState(false);
+const SPOKEN: Record<string, string> = { en: "English", hi: "Hindi" };
+let known: Promise<Service[]> | null = null;                 // read once, only for its names
+/** A service as a person knows it, not by its name in the settings. */
+function useTitle(name: string | undefined): string {
+  const [title, setTitle] = useState("");
+  useEffect(() => {
+    if (!name) return;
+    known ??= dp.services().catch(() => { known = null; return []; });
+    void known.then((all) => setTitle(all.find((x) => x.name === name)?.title.split(" (")[0] ?? ""));
+  }, [name]);
+  return title || name || "";
+}
+
+/** Speech through the person's own AI service. It is offered first, because there is nothing to
+ *  download, but it is off until they switch it on here. */
+function OnlineSpeech({ now, model, laptop, wanted }: {
+  now: View["online_speech"]; model: string | null; laptop: boolean;
+  wanted: boolean }) {                                       // they pressed a voice button before
+  const [open, setOpen] = useState(!now && !laptop && (!!model || wanted));
+  useEffect(() => { if (wanted && !now) setOpen(true); }, [wanted]);
   const [all, setAll] = useState<Service[]>([]);
   const [service, setService] = useState("");
   const [key, setKey] = useState("");
@@ -392,7 +414,8 @@ function OnlineSpeech({ now, model }: { now: View["online_speech"]; model: strin
     dp.services().then((s) => {
       const can = s.filter((x) => x.hears);
       setAll(can);
-      setService((old) => old || (can.find((x) => x.key) ?? can[0])?.name || "");
+      setService((old) => old || (can.find((x) => x.key && x.speaks.length) ?? can.find((x) => x.key)
+        ?? can.find((x) => x.speaks.includes("")) ?? can[0])?.name || "");
     }).catch(() => bad());
   }, [open, model]);
   const s = all.find((x) => x.name === service);
@@ -409,7 +432,7 @@ function OnlineSpeech({ now, model }: { now: View["online_speech"]; model: strin
   };
   const use = async () => {
     setProblem("");
-    setDoing("Trying the service with a made tone");
+    setDoing("Trying the service with a made tone and one word");
     const r = await dp.useSpeech(service, key || null, name).catch((): Answer => ({ refused: "" }));
     setDoing("");
     if (r.refused !== undefined) return bad(r.refused);
@@ -422,13 +445,20 @@ function OnlineSpeech({ now, model }: { now: View["online_speech"]; model: strin
   };
   return (
     <section aria-label="Online speech" className="mt-3 text-xs">
+      <h3 className="mb-1 font-semibold text-soft">Voice</h3>
       <Tick on={!!now} set={() => { if (now) off(); else setOpen(!open); }}>Online speech, about 100 languages</Tick>
       <p className="mt-1 text-soft">{now
-        ? <>The microphone button sends your voice to <b className="font-semibold">{title}</b> ({now.model}).
-          Switch it off to keep your voice on this computer.</>
-        : <>Off: your voice stays on this computer. On: the microphone button sends your voice to the AI
-          service you choose. It cannot be masked, and the service may charge you and keep it.</>}
-        {" "}“Talk with DeskPilot” and sign-in codes never use it.</p>
+        ? <>Your voice goes to <b className="font-semibold">{title}</b> ({now.model}), from the
+          microphone button and while you talk with DeskPilot. {now.voice
+            ? <>It answers with a voice made there ({now.voice}).</>
+            : "This service has no voice that DeskPilot can use, so Windows speaks, or the answer is shown."}
+          {" "}Switch it off to keep your voice on this computer.</>
+        : <>Off: your voice stays on this computer. On: there is nothing to download. Your voice, and
+          what DeskPilot says to you, go to the AI service you choose. A voice cannot be masked, and the
+          service may charge you and keep it.</>}
+        {" "}While a website waits for a sign-in code, nothing you say is sent.</p>
+      {!now && <p className="mt-1 text-soft">{laptop ? "Speech on this computer is set up and is used now."
+        : "To speak without any service, open “Set up DeskPilot” and download the speech models, about 790 MB."}</p>}
       {open && !now && <form className="mt-2 space-y-2 text-sm"
         onSubmit={(e) => { e.preventDefault(); if (!doing) void use(); }}>
         <select aria-label="Speech service" value={service} className={FIELD}
@@ -438,18 +468,22 @@ function OnlineSpeech({ now, model }: { now: View["online_speech"]; model: strin
         <input type="password" aria-label="Speech key" value={key} autoComplete="off" className={FIELD}
           placeholder={s?.key ? "Your key is saved. Leave this empty to keep it" : "Your key"}
           onChange={(e) => setKey(e.target.value)} />
+        {s && <p className="text-xs text-soft">{s.speaks.includes("") ? "It can listen and speak in all languages here."
+          : s.speaks.length ? `It listens in many languages and speaks ${s.speaks.map((c) => SPOKEN[c] ?? c).join(" and ")}. `
+            + "In others Windows speaks, or the answer is shown."
+          : "It can listen. For the answers Windows speaks, or they are shown."}</p>}
         {s?.page && <p className="text-xs text-soft">You can make a key at{" "}
           <b className="font-semibold select-text">{s.page}</b>.</p>}
         <div className="flex gap-2">
           <input aria-label="Speech model" value={name} autoComplete="off" className={FIELD}
-            placeholder="Model name" onChange={(e) => setName(e.target.value)} />
+            placeholder="Model, or leave it to DeskPilot" onChange={(e) => setName(e.target.value)} />
           <Button disabled={!!doing} className="shrink-0" onClick={() => void list()}>
             Show models</Button></div>
         {found.length > 1 && <ul aria-label="Speech models" className="space-y-0.5">
           {found.slice(0, 8).map((m) => <li key={m}><button type="button" aria-pressed={m === name}
             className={`w-full break-all rounded px-2 py-1 text-left text-xs hover:bg-well ${
               m === name ? "font-semibold" : ""}`} onClick={() => setName(m)}>{m}</button></li>)}</ul>}
-        <button type="submit" disabled={!!doing || !name.trim()} className="rounded-md bg-pine px-3
+        <button type="submit" disabled={!!doing} className="rounded-md bg-pine px-3
           py-1.5 text-sm font-semibold text-pine-ink hover:opacity-90 disabled:opacity-45">
           Switch on</button>
         {doing && <p role="status" className="text-xs text-soft">{doing} …</p>}
@@ -657,7 +691,7 @@ async function record(): Promise<{ stop: () => Promise<Uint8Array> }> {
 }
 
 /** Press, speak, press again. What was heard goes into the line above. It starts nothing. */
-function Microphone({ heard, failed, using, online }: {
+function Microphone({ heard, failed, using, online, noVoice }: { noVoice?: () => void;
   heard: (t: string) => void; failed: (w: string) => void; using?: (on: boolean) => void;
   online?: boolean }) {                                      // the person switched that on
   const talking = useTalk().mood !== "off";                  // one microphone for one thing
@@ -676,6 +710,7 @@ function Microphone({ heard, failed, using, online }: {
       const a = await inParts<Heard>(pcm, online ? dp.hearOnline : dp.hear);
       if (a.text) heard(a.text); else failed(a.refused ?? "NOTHING_HEARD");
       if (a.text && a.doubtful) failed("DOUBTFUL");
+      if ((a.refused ?? "") in NOT_SET_UP) noVoice?.();
     } catch { failed(""); }
     setState("off");
   };
@@ -731,7 +766,11 @@ function Panel({ v, full }: { v: View | null; full: boolean }) {
   const box = useRef<HTMLInputElement>(null);
   const busy = v?.task?.status === "RUNNING";
   const [status, tone] = line(v);
+  const [wantsVoice, setWantsVoice] = useState(false);
+  const online = !!v?.online_speech, onScreen = v?.talk?.where === "SCREEN";
+  const goesTo = useTitle(v?.online_speech?.service);
   useEffect(() => { box.current?.focus(); }, []);
+  useEffect(() => { if (t.problem in NOT_SET_UP) setShown("details"); }, [t.problem]);
   const send = async () => {
     if (!text.trim()) return;
     setProblem("");
@@ -793,8 +832,9 @@ function Panel({ v, full }: { v: View | null; full: boolean }) {
       <Tick on={saves ?? !!v?.saves_by_itself} set={(on) => { setSaves(on);
                   dp.saveByItself(on).catch(() => { setSaves(null); failed(""); }); }}>
                   Save finished tasks and use them again</Tick></div>
-    {!!v && <Languages all={v.languages} failed={setProblem} />}
-    {!!v && <OnlineSpeech now={v.online_speech} model={v.model} />}</>;
+    {!!v && <OnlineSpeech now={v.online_speech} model={v.model}
+      laptop={v.laptop_speech} wanted={wantsVoice || t.problem in NOT_SET_UP} />}
+    {!!v && <Languages all={v.languages} failed={setProblem} />}</>;
   const keys = !v ? "" : v.shortcut ? `Stop: ${v.shortcut}`
                   : "The keys for Stop are used by another program. Use the Stop button.";
   const savedTasks = <>
@@ -815,7 +855,10 @@ function Panel({ v, full }: { v: View | null; full: boolean }) {
               x.who === "YOU" ? "text-soft" : ""}`}>
               <span className="sr-only">{x.who === "YOU" ? "You: " : "DeskPilot: "}</span>{x.text}</p>))}
           <p className={`text-xs font-semibold ${t.mood === "speaking" ? "text-pine" : "text-red"}`}>
-            {MOODS[t.mood]}</p>
+            {onScreen ? "Not listening. Answer on the screen" : MOODS[t.mood]}</p>
+          {online && <p className="text-xs text-amber">{onScreen
+            ? "Nothing you say is sent while a website waits for you."
+            : `Online: your voice goes to ${goesTo}.`}</p>}
         </section>);
   const trouble = (problem || t.problem) && <p role="alert" className="mb-1 px-1 text-sm text-red">
         {problem || (REFUSED[t.problem] ?? REFUSED["TALK"])}</p>;
@@ -831,7 +874,7 @@ function Panel({ v, full }: { v: View | null; full: boolean }) {
             if (e.key === "Escape" && !full) dp.setShape("bar"); }}
           className="min-w-0 flex-1 bg-transparent py-1.5 text-[.9375rem] outline-none
             placeholder:text-soft" />
-        <Microphone heard={(t) => { setText((old) => (old.trim() ? `${old.trim()} ` : "") + t);
+        <Microphone noVoice={() => { setWantsVoice(true); setShown("details"); }} heard={(t) => { setText((old) => (old.trim() ? `${old.trim()} ` : "") + t);
             box.current?.focus(); }}
           online={!!v?.online_speech}
           failed={(w) => setProblem(w === "-" ? "" : REFUSED[w] ?? NOT_CONNECTED[w]
@@ -1087,7 +1130,11 @@ function Bar({ v }: { v: View | null }) {
   const [status, tone] = line(v), mood = useTalk().mood;
   const says = v?.stopped ? "DeskPilot is stopped" : waiting ? "DeskPilot needs your answer"
     : busy ? "DeskPilot is working" : "Open DeskPilot";
-  const label = mood === "off" ? says : `${says}. The microphone is on. ${MOODS[mood]}`;
+  const title = useTitle(v?.online_speech?.service);
+  const sent = mood === "off" || !v?.online_speech ? ""
+    : v.talk?.where === "SCREEN" ? "Not listening. Answer on the screen" : `Voice goes to ${title}`;
+  const label = mood === "off" ? says
+    : `${says}. The microphone is on. ${sent ? `${sent}. ` : ""}${MOODS[mood]}`;
   const mark = mood !== "off" ? <TalkMark mood={mood} size={34} /> : <Mark
     tone={v?.stopped || waiting ? tone : "text-pine"} busy={busy && !v?.stopped && !waiting}
     size={34} />;
@@ -1096,10 +1143,12 @@ function Bar({ v }: { v: View | null }) {
       <span className="drag" title="Move">{mark}</span>
       <button type="button" aria-label={label} title={label} onClick={() => dp.setShape("panel")}
         className="flex min-w-0 flex-1 items-center self-stretch text-left">
-        <span className={`truncate text-sm ${tone}`}>{problem || status}</span></button>
+        <span className="min-w-0">
+          <span className={`block truncate text-sm ${tone}`}>{problem || status}</span>
+          {sent && <span className="block truncate text-xs text-amber">{sent}</span>}</span></button>
       {busy && !v?.stopped && <Button kind="stop" onClick={() => void stopNow(setProblem)}>
         Stop</Button>}
-      {(!busy || mood !== "off") && <TalkButton off={false} />}
+      {(!busy || mood !== "off") && <TalkButton off={false} shape="bar" />}
       <button type="button" aria-label="Full window" title="Full window"
         onClick={() => dp.setShape("full")} className="grid size-9 shrink-0 place-items-center
           rounded-full bg-well"><Icon d={LARGER} /></button>

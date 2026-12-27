@@ -96,7 +96,9 @@ def number(name):
 
 def test_every_service_can_be_chosen(person):
     for name in PROVIDERS:
-        person(number(name), KEY, "model-7", "1", "")
+        voice = ["n"] if PROVIDERS[name].hears else []        # its voice is asked about apart
+        person(number(name), KEY, "model-7", "1", *voice, "")
+        assert "online_speech" not in json.loads(person.config.read_text())
         config = json.loads(person.config.read_text())
         assert (config["provider"], config["model"]) == (name, "maker/model-7")
         assert person.vault.saved["DeskPilot", name] == KEY
@@ -114,12 +116,12 @@ def test_a_model_on_this_computer_needs_no_key(person):
 def test_a_service_of_your_own(person, capsys):
     new = str(len(PROVIDERS) + len(LOCAL) + 1)
     person(new, "http://ai.example/v1", "https://ai.example/v1",
-           "abc", "maker/model-3", "")
+           "abc", "maker/model-3", "n", "")
     assert person.vault.saved == {("DeskPilot", "ai-example@ai.example"): "abc"}
     config = program.settings(person.config.parent)
     assert config["services"] == {"ai-example": {"address": "https://ai.example/v1"}}
     assert config["provider"] == "ai-example" and "must begin with https" in capsys.readouterr().out
-    person("", "", "", "")                               # again, and everything stays
+    person("", "", "", "n", "")                          # again, and everything stays
     assert program.settings(person.config.parent) == config
     assert person.asked == [("ai.example", "maker/model-3", "abc")] * 2
 

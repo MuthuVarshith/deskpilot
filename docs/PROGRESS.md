@@ -114,7 +114,9 @@ Varshith Muthu decided that DeskPilot opens as a large window like a dashboard, 
 
 ## Online speech, 27 December 2026
 
-Varshith Muthu chose to offer speech through the user's own AI service, switched off at first (VOICE.md section 9, MODEL_GATEWAY.md section 9). It works only for the microphone button. Tested with stand-ins and in the window with a pretend microphone. NOT TESTED: every real service, every language and a person's voice.
+Varshith Muthu chose to offer speech through the user's own AI service, switched off at first (VOICE.md section 9, MODEL_GATEWAY.md section 9). It works for the microphone button. Tested with stand-ins and in the window with a pretend microphone. NOT TESTED: every real service, every language and a person's voice.
+
+**Online first, the same day.** Varshith Muthu then chose online speech as the first choice, so that nobody needs the download of 790 MB, also for “Talk with DeskPilot”. The conversation now listens through the service and answers with its voice, with a voice of Windows, or on the screen (VOICE.md section 9). Tested on Linux with stand-ins for each service and with a pretend microphone in the window. NOT TESTED: every real service, how fast they answer, the voices of Windows, and a person's voice.
 
 ## First look at real models
 

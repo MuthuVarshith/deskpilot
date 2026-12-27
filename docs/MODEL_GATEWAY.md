@@ -6,7 +6,7 @@ Owner of: everything sent to a model provider, data labels and redaction.
 
 The gateway is its own process, and the only one that reads provider keys or opens a connection to a provider. The agent asks for a completion; it never gets a key, a client object or a provider address.
 
-The panel has a channel of its own to this process, with its own key and few calls: list the services, list the models of one, connect one, and the four for online speech (section 9). So a key that the user types in the panel goes straight to the gateway, and passes neither the core, the log nor the agent. The agent's channel does not have these calls.
+The panel has a channel of its own to this process, with its own key and few calls: list the services, list the models of one, connect one, and the five for online speech (section 9). So a key that the user types in the panel goes straight to the gateway, and passes neither the core, the log nor the agent. The agent's channel does not have these calls.
 
 Phase 1 uses a **fake provider** that records what it receives. That makes “no planted secret was sent” a test of bytes, and needs no key or network.
 
@@ -151,15 +151,18 @@ Each row holds the time, provider, model, sizes, tokens, labels, counts of each 
 
 ## 9. Sound (online speech)
 
-Code: `model_gateway/hearing.py`. What the person sees is owned by VOICE.md, section 9.
+Code: `model_gateway/hearing.py`. What the person sees, and which service can do what, is owned by VOICE.md, section 9.
 
-Sound is the one exception to section 4. It cannot be scanned or masked, so by those rules it would be UNKNOWN and blocked. Varshith Muthu decided on 27 December 2026 to offer it, switched off at first. So it has a path of its own, and `model.ask` still refuses every attachment.
+Sound is the one exception to section 4. It cannot be scanned or masked, so by those rules it would be UNKNOWN and blocked. Varshith Muthu decided on 27 December 2026 to offer it, and later that day to offer it first, also for the conversation. It is still off until the person switches it on. So it has a path of its own, and `model.ask` still refuses every attachment.
 
-1. Only the panel's channel has the four calls: list a service's speech models, switch on, switch off, and hear. The agent's channel has none of them, so no model or web page can start a recording or send one.
-2. The gateway sends nothing unless a service is chosen. The choice is kept as `online_speech` in `config.json`, with the service and the model and never a key.
+1. Only the panel's channel has the five calls: list a service's speech models, switch on, switch off, hear and say. The agent's channel has none of them, so no model or web page can start a recording, send one or have something said.
+2. The gateway sends nothing unless a service is chosen. The choice is kept as `online_speech` in `config.json`, with the service, the model that listens and the one that speaks, and never a key.
 3. Before each recording the gateway asks the core. The core compares the service and the model with the choice that it keeps itself, and saves the audit row. If they differ, or the row cannot be saved, nothing is sent. Switching off tells both, and each of them can refuse alone.
-4. “Local only” blocks it.
-5. A recording has at most 30 seconds. One that is too short or silent is not sent. It is sent once and never repeated.
-6. The audit row has the label SOUND, the service, the model, the size and the outcome. It has no task, no digest, and neither the sound nor the words.
+4. **While a website waits for the person** (`web.your_turn`: a sign-in code, a password, a CAPTCHA, a payment) the core refuses every recording. The same holds for words that a service wrote down just before.
+5. “Local only” blocks it.
+6. A recording has at most 30 seconds. One that is too short or silent is not sent. It is sent once and never repeated.
+7. The audit row has the label SOUND, the service, the model, the size and the outcome. It has no task, no digest, and neither the sound nor the words.
 
-The words that come back are treated like typed text: masked before a model sees them, and never run. The key goes to the service's own host only, as in section 6. The made tone that tries a service holds nothing of the person and has no audit row.
+**What DeskPilot says.** The panel names a sentence by its id only. The gateway asks the core for the text, and the core gives it once, masked, only if it is a sentence that the talk has just given out, and after it has saved an audit row with the label SPOKEN. That row has the size and never the text. The read-back of a sign-in code is never given out. The gateway scans the text again and sends none that holds a secret. The sound of “Okay” and “Done” is kept in memory, so these are sent once; later rows say KEPT. The text can hold what the answer of a task holds, also if the tasks are done by a model on this computer. The settings say that what DeskPilot says goes to the service too.
+
+The words that come back are treated like typed text: masked before a model sees them, and never run. The key goes to the service's own host only, as in section 6. The made tone and the word “Hello” that try a service hold nothing of the person and have no audit row.

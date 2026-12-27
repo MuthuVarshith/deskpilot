@@ -16,6 +16,7 @@ from .core.privacy.detectors import scan
 from .model_gateway import keys
 from .model_gateway.addresses import BadAddress, name_for
 from .model_gateway.gateway import ProviderError
+from .model_gateway.hearing import WAIT, as_wav, tone, try_voice
 from .model_gateway.providers import LOCAL, PROVIDERS, HttpProvider, make
 
 PROVIDER = "nvidia"
@@ -200,11 +201,43 @@ def model() -> None:
     print(f"This and more can be changed in {home() / 'config.json'}")
 
 
+def online_voice() -> bool:
+    """Speech through the service that was just chosen. Only a clear yes switches it on."""
+    now = settings(home())
+    name, services = now.get("provider", ""), now.get("services", {})
+    if now.get("online_speech"):
+        print("Online speech is on. You can change it in DeskPilot, under Settings.")
+        return True
+    provider = make(name, keys.read, services) if name in PROVIDERS or name in services else None
+    if provider is None or not provider.hears or now.get("local_only"):
+        print("The easiest way is an AI service that can listen, such as Google Gemini: there is\n"
+              "nothing to download. Open DeskPilot, then Settings, and switch on online speech.")
+        return False
+    print(f"It can use {provider.title} for that, and nothing has to be downloaded. Your voice, and\n"
+          "what DeskPilot says to you, then go to that service. A voice cannot be masked, and the\n"
+          "service may charge you and keep it.")
+    if input("Use it for your voice? (y/n) ").strip().lower() not in ("y", "yes"):
+        return False
+    try:
+        ear = provider.best_ear()
+        provider.hear(ear, as_wav(tone()), WAIT)
+    except ProviderError as exc:
+        print("That did not work.", WHY.get(exc.kind, exc.kind))
+        return False
+    mouth = try_voice(provider)
+    save(home(), settings(home()) | {"online_speech": {
+        "service": name, "model": ear, **({"voice": mouth} if mouth else {})}})
+    print(f"Online speech is on, with {ear}. " + (
+        f"It answers with {mouth}." if mouth else "Windows speaks the answers, or they are shown."))
+    return True
+
+
 def voice() -> None:
-    if importlib.util.find_spec(VOICE) is None:
+    print("\nDeskPilot can also listen to you and talk with you.")
+    if online_voice() or importlib.util.find_spec(VOICE) is None:
         return
-    print("\nDeskPilot can also listen to you and talk with you. For that it downloads its speech\n"
-          "models once, about 790 MB. Your voice then stays on this computer.")
+    print("\nSpeech can also work on this computer alone. For that it downloads its speech models\n"
+          "once, about 790 MB, and your voice stays here.")
     if input("Download it now? (y/n) ").strip().lower() in ("y", "yes"):
         runpy.run_module(VOICE, run_name="__main__")
 

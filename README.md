@@ -16,7 +16,7 @@ Tell it a task by typing or speaking. DeskPilot plans the steps, works in your a
 - **You stay in charge.** The AI model can only propose. Fixed rules decide what is allowed, what needs your yes, and what is refused.
 - **Your choice of model.** The model is a replaceable part behind one gateway, used with your own API key or run on your own computer.
 - **It gets cheaper with use.** A proven task is saved, and the next time it runs from its saved steps, without the model as long as they fit.
-- **Local first.** Your keys, the log and the saved tasks stay on your computer. Speech is understood there too, unless you switch on online speech.
+- **Local first.** Your keys, the log and the saved tasks stay on your computer. Voice works through your own AI service if you switch that on, or on your computer after a download.
 
 ![DeskPilot's full window after a sum: every step with its proof, and Work, Saved tasks, Planned and Settings on the left](docs/media/window.png)
 
@@ -46,7 +46,7 @@ flowchart LR
 
 What happens to one task, from start to end:
 
-1. **You ask.** Speech becomes text on your computer, unless you switched on online speech. A short command such as "open Chrome", or a task that was saved before, needs no AI model.
+1. **You ask.** Speech becomes text through the AI service you chose for it, or on your computer. A short command such as "open Chrome", or a task that was saved before, needs no AI model.
 2. **The model proposes.** For a new task the agent asks your model for the next steps. Secrets that DeskPilot recognises are replaced before anything leaves the computer.
 3. **The core checks.** It looks at the action, its target and its risk, then allows it, asks you, or refuses it.
 4. **One worker acts.** The intention is written to the log first. The worker uses the most reliable way there is: a direct interface, the web page itself, Windows' own accessibility interface, and mouse and keyboard.
@@ -75,13 +75,13 @@ Keys are kept in Windows Credential Manager and are read only by the gateway, ne
 
 - **Work in applications** with a visible mouse pointer and the keyboard: Notepad, Calculator and File Explorer.
 - **Work on websites** in your own Chrome, in a tab of its own. Where Chrome is missing it takes Microsoft Edge, which is not tested yet. It fills in forms and stops before the payment.
-- **Listen** in 13 languages, on your own computer. English, Hindi, Telugu and Kannada were tried with real speech models, the other nine not yet.
-- **Listen online, only if you switch it on.** The microphone button can then use the speech service of an AI company you choose, for about 100 languages by the makers' own count and without the voice download. Your voice goes to that service, cannot be masked, and the service may charge for it or keep it. The spoken conversation and sign-in codes never use it.
+- **Listen on your own computer,** if you prefer that, in 13 languages after a download of about 790 MB. English, Hindi, Telugu and Kannada were tried with real speech models, the other nine not yet.
+- **Voice without a download, if you switch it on.** The microphone button and the spoken conversation then use an AI service you choose, for about 100 languages by the makers' own count. Google Gemini can also answer aloud, by its own list in all 13 languages. Your voice, and what DeskPilot says, go to that service. A voice cannot be masked, and the service may charge for it or keep it. While a website waits for a sign-in code, nothing you say is sent.
 - **Repeat without AI.** A proven task is saved by itself. Asked for again, it runs from the saved steps while they fit.
 - **Start later:** once, every day or every week, while the computer is on and DeskPilot is running.
 - **Use outside tools (MCP)** that run on your computer, after you allow each one.
 - **Show everything, or stay out of the way.** DeskPilot opens as a full window with your work, saved tasks, planned tasks and settings. While it works it is only a thin bar with the current step and Stop.
-- **Talk with you.** Switch a conversation on, and DeskPilot reads back what it heard, starts unless you object, and answers aloud. You can interrupt or correct it while it works. The voices run on your computer. A spoken yes never answers an approval or a payment.
+- **Talk with you.** Switch a conversation on, and DeskPilot reads back what it heard, starts unless you object, and answers aloud. You can interrupt or correct it while it works. A spoken yes never answers an approval or a payment.
 - **Do short commands at once,** without an AI model, in English, Hindi, Telugu and Kannada: "open Chrome", "scroll down", "what is 24 times 17". The list is fixed; everything else goes to the model.
 
 ![A booking on an invented bus site, filled in up to the payment](docs/media/booking.png)
@@ -113,7 +113,7 @@ You need 64-bit Windows 10 or 11, and an AI model for new tasks: an API key of a
 
 1. Download `DeskPilot-Setup-<version>.exe` from [Releases](https://github.com/MuthuVarshith/deskpilot/releases). The first release is being prepared; until it is there, run DeskPilot from source. The file is 32 MB, installs 121 MB and needs no administrator rights.
 2. **It is not signed,** so Windows warns about an unknown publisher: "More info", then "Run anyway". The release has the file's SHA-256 to compare.
-3. Let "Set up DeskPilot" run at the end. It asks which AI model you want to use, keeps your key in Windows Credential Manager, and offers the voices, a separate download of about 790 MB only for people who want to speak.
+3. Let "Set up DeskPilot" run at the end. It asks which AI model you want to use, keeps your key in Windows Credential Manager, and offers voice: through that service if it can listen, with nothing to download, or on your computer after a download of about 790 MB.
 
 If you use NVIDIA's free trial, its terms exclude production use and personal or confidential data. More: [INSTALLER.md](docs/INSTALLER.md).
 

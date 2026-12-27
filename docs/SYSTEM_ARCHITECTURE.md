@@ -197,7 +197,7 @@ Limits: the laptop must be on, awake and signed in, and DeskPilot must be runnin
 
 Owner of these rules. Code: `core/talk.py`. How sound becomes words and words become sound is in VOICE.md.
 
-The user switches it on and off in the panel. While it is on, every sentence they say reaches the core as text.
+The user switches it on and off in the panel. While it is on, every sentence they say reaches the core as text. It is understood on this computer, or by the service that they chose for speech (VOICE.md section 9). The rules are the same for both.
 
 **What a spoken sentence can do**
 
@@ -208,10 +208,10 @@ The user switches it on and off in the panel. While it is on, every sentence the
 | The sentence goes on after such a start (“open Chrome … and search for buses”) | The whole sentence is a new wish with a read-back. It waits until the first part has ended, and the model is told what was said before |
 | A task runs | “Stop” makes the panel press the real Stop. Anything else is added to the request |
 | The plan is shown first | “Yes” or “no” counts, and “yes” only after the plan and the question were read aloud |
-| A website asks for a sign-in code | The person says it digit by digit. DeskPilot reads the digits back, and only a “yes” after that gives the code to that website, through the same door as the code field in the panel (SECURITY_MODEL.md, section 10) |
+| A website asks for a sign-in code | The person says it digit by digit. DeskPilot reads the digits back, and only a “yes” after that gives the code to that website, through the same door as the code field in the panel (SECURITY_MODEL.md, section 10). Only speech on this computer can do that. Without it DeskPilot does not listen then, and asks for the code on the screen |
 | An approval, a sign-in or CAPTCHA, a payment or a saved task that no longer fits waits | **Nothing.** DeskPilot asks for the answer on the screen. The words go neither to the agent nor into the remembered talk, because they may be a code |
 
-- **Only what was read back can start, except simple commands.** `Program.simple` decides from fixed lists, never a model. Everything that writes, presses, closes or sends keeps the read-back. The gateway checks each step of a simple command as every other step. The panel names the read-back it played. The core refuses one whose sound was never given out, that was replaced or dropped, or that is older than 60 seconds. If the words were not understood well, nothing starts and DeskPilot asks again.
+- **Only what was read back can start, except simple commands.** `Program.simple` decides from fixed lists, never a model. Everything that writes, presses, closes or sends keeps the read-back. The gateway checks each step of a simple command as every other step. The panel names the read-back it played. The core refuses one that was never given out, as sound or, without a voice, to be shown, that was replaced or dropped, or that is older than 60 seconds. If the words were not understood well, nothing starts and DeskPilot asks again.
 - **Words during a task count as the user's request does**, for example for the question whether an address came from the user. They are masked, saved like the request, and given to the agent between two steps. The agent cannot finish while there are words it has not read. If it gives up at that very moment, DeskPilot says that the words came too late.
 - **The evidence decides what is claimed.** The model's own sentence is spoken alone only when the task is COMPLETE. Otherwise a fixed sentence says first that the work is partly done, failed or uncertain, and the model's words follow only when it gave up, as its reason. An answer without any action is introduced as “only an answer”. A sentence of the model can still be wrong in its details, as COMPLETE has the limits of section 2.
 - The talk is kept in memory only, the last six sentences, and is forgotten when it is switched off. A new task gets them as data, never as a request, because an answer can repeat text from a page.

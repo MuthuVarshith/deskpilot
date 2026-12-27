@@ -5,10 +5,11 @@ The first release. DeskPilot is a Windows desktop agent that proves what it did:
 ## What is in it
 
 - A full window with your work and its proof, saved tasks, planned tasks and settings. While DeskPilot works, it is only a thin bar with the current step and Stop.
-- Tasks typed or spoken. Speech is turned into text on your computer, in 13 languages: English, Hindi, Telugu, Kannada, Tamil, Malayalam, Marathi, Bengali, Gujarati, Punjabi, Odia, Assamese and Nepali.
-- Online speech, off until you switch it on, and only for the microphone button. Your voice then goes to the AI service you choose. It cannot be masked, and that service may charge for it or keep it. The spoken conversation and sign-in codes never use it.
+- Tasks typed or spoken. Speech becomes text on your computer or through your AI service. On your computer it knows 13 languages: English, Hindi, Telugu, Kannada, Tamil, Malayalam, Marathi, Bengali, Gujarati, Punjabi, Odia, Assamese and Nepali.
+- Voice without a download, through the AI service you choose. It is off until you switch it on. Your voice, and what DeskPilot says to you, then go to that service. A voice cannot be masked, and the service may charge for it or keep it. While a website waits for a sign-in code, nothing you say is sent.
+- Voice on your own computer instead, if you prefer, after a download of about 790 MB.
 - The AI model of your choice, with your own key or on your own computer.
-- A spoken conversation, if you switch it on: DeskPilot reads back what it heard, leaves time to object, and answers aloud. The voices run on your computer. A spoken yes never answers an approval or a payment.
+- A spoken conversation, if you switch it on: DeskPilot reads back what it heard, leaves time to object, and answers aloud. A spoken yes never answers an approval or a payment.
 - Short commands such as "open Chrome" or "scroll down" without an AI model, in English, Hindi, Telugu and Kannada.
 - Mouse and keyboard work in Notepad, Calculator and File Explorer, with a visible pointer.
 - Websites in your own Chrome, in a tab of DeskPilot's own.
@@ -31,7 +32,7 @@ The lists of words are not complete, and a page can disguise a paying button. Do
 
 ## Before you install
 
-- Windows 10 or 11 on a normal (x64) processor. No administrator rights are needed. The installer is 32 MB and installs 121 MB. The voices are a separate download of about 790 MB, only for people who want to speak.
+- Windows 10 or 11 on a normal (x64) processor. No administrator rights are needed. The installer is 32 MB and installs 121 MB. Voice through your AI service needs no download. Voice on your own computer is a separate download of about 790 MB.
 - **The installer is not signed.** Windows warns about an unknown publisher: "More info", then "Run anyway". Compare the file with the SHA-256 text next to it:
   `Get-FileHash DeskPilot-Setup-0.1.0.exe`
 - New tasks need an AI model: your own API key for one of ten well-known services or any service with an OpenAI-style address, or a model on your own computer (Ollama, LM Studio, llama.cpp). Choose it in "Set up DeskPilot" or in the window under Settings.

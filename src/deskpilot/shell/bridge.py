@@ -50,7 +50,7 @@ class Bridge:
         self.config, self.window, self.leave = config, window, leave
         self.core = self.client(config["core"], Role.SHELL, config["key"], ANSWER_LIMIT)
         self.line = ThreadPoolExecutor(1)         # one question after the other, in their order
-        self.aside = ThreadPoolExecutor(4)        # what must not wait for the core
+        self.aside = ThreadPoolExecutor(8)        # what must not wait for the core
         self.shown: str = config.get("view", "bar")
         self.quiet: threading.Timer | None = None
         core = {
@@ -106,6 +106,8 @@ class Bridge:
             "noSpeech": self.no_speech,
             "hearOnline": lambda pcm, more: self.gateway(
                 "speech.hear", pcm=pcm, more=more is True),
+            "talkOnline": self.talk_online,
+            "talkSay": lambda id: self.gateway("speech.say", id=id),
         }
         self.calls = {**{n: (self.line, f) for n, f in core.items()},
                       **{n: (self.aside, f) for n, f in aside.items()}}
@@ -198,6 +200,14 @@ class Bridge:
         if "refused" in r:
             return r
         return {**r, **(self.line.submit(self.ask, "speech.online", **r).result() or {})}
+
+    def talk_online(self, pcm: Any, more: Any, pause: Any) -> Any:
+        """A piece of the conversation: the sound to the gateway, and its words to the core."""
+        r = self.gateway("speech.hear", pcm=pcm, more=more is True, live=True)
+        if not isinstance(r.get("text"), str):
+            return r
+        return self.line.submit(self.ask, "talk.words", text=r["text"],
+                                pause=pause is True).result()
 
     def no_speech(self) -> Any:
         """Both are told, whatever the first one says: each of them can refuse alone."""

@@ -2,11 +2,11 @@
 
 Owner of: how DeskPilot listens and speaks, which speech models it uses and why.
 
-Code: `workers/voice.py` (speech to text), `workers/speak.py` (text to speech), `setup_voice.py` (the download), `core/talk.py` (the conversation), `Program.hear` in `core/main.py`, the microphone button in `desktop/src/panel.tsx`, and `desktop/src/talk.ts` with `finder.ts` (the open microphone and the playing).
+Code: `workers/voice.py` (speech to text), `workers/speak.py` (text to speech), `setup_voice.py` (the download), `core/talk.py` (the conversation), `Program.hear` in `core/main.py`, the microphone button in `desktop/src/panel.tsx`, and `desktop/src/talk.ts` with `finder.ts` (the open microphone and the playing). For online speech also `model_gateway/hearing.py` and `providers.py`.
 
 ## 1. Rules
 
-These are the rules of the microphone button. Section 7 says what is different in a conversation.
+These are the rules of the microphone button. Section 7 says what is different in a conversation, and section 9 what is different when an AI service listens and speaks. Sections 2 to 6 are about speech on this computer.
 
 - **It listens only between two presses of the microphone button**, for at most 30 seconds. At any other time the panel is refused the microphone.
 - **The sound never leaves the computer, unless the person switched on online speech** (section 9). It is never written to a file, the log or the database, and is forgotten when the words are known.
@@ -88,7 +88,7 @@ NOT TESTED: how pleasant and clear the voices are to a person who speaks these l
 “Talk with DeskPilot” in the panel starts it, and the same button ends it. What each spoken sentence may and may not do is owned by SYSTEM_ARCHITECTURE.md, section 8.
 
 - **The microphone stays open from one press to the next.** The window shows it the whole time, also as the bar. It ends by itself after 3 minutes without words, and with Stop or Quit. DeskPilot never opens it by itself.
-- **Only speech leaves the page.** `finder.ts` cuts out the pieces that are louder than the room, with 0.3 s before them and 0.7 s of quiet after them, at most 29 s. Everything else is forgotten at once. The pieces go to the voice process on the same computer, never further.
+- **Only speech leaves the page.** `finder.ts` cuts out the pieces that are louder than the room, with 0.3 s before them and 0.7 s of quiet after them, at most 29 s. Everything else is forgotten at once. The pieces go to the voice process on the same computer, or, only if the person switched on online speech, to their service (section 9).
 - **It listens at each pause.** After 0.24 s of quiet, in the first 12 s of a sentence, the sound so far goes to the voice process already. “Stop” and simple commands count then. If nothing more is said, the words are known when the sentence ends and are not recognised a second time.
 - **What was heard is read back before it starts anything,** except a simple command that only opens, looks or scrolls (SYSTEM_ARCHITECTURE.md, section 8). Then there are 1.2 seconds to object. “No” drops it, other words replace it, and a doubtful sentence is asked for again.
 - **A sign-in code can be said**, digit by digit, when a website asks for one. DeskPilot reads it back and uses it only after a “yes”. The panel shows dots, and nothing keeps it. People in the room can hear it, so the field in the panel stays there too.
@@ -118,14 +118,35 @@ NOT TESTED: how well the nine new languages work, and whether their words for st
 
 ## 9. Online speech
 
-Decided by Varshith Muthu on 27 December 2026: speech through the person's own AI service is offered, for about 100 languages without a download, and it is **off until the person switches it on** in the settings. What may be sent and what is recorded is owned by MODEL_GATEWAY.md, section 9.
+Decided by Varshith Muthu on 27 December 2026: voice is **online first**. Speech through the person's own AI service is offered before speech on this computer, because nothing has to be downloaded, and it serves about 100 languages. Speech on this computer stays the private choice, and needs the download of about 790 MB. “First” means offered first. Nothing is sent until the person has read where it goes and switched it on. What may be sent and what is recorded is owned by MODEL_GATEWAY.md, section 9.
 
-- **Only the microphone button uses it.** “Talk with DeskPilot” always listens on this computer, because its microphone stays open. So does the microphone beside a sign-in code, because a code must not go to another company.
-- The settings say it before and after: the voice goes to that service, cannot be masked, and the service may charge for it and keep it. While it is on, the button is called “Speak, online”.
-- The person chooses the service, the key and the model. It may be another service than the one that does the tasks; choosing it here does not allow it to get tasks. DeskPilot first sends one second of a made tone. Only if the service takes it is the key saved and the switch on.
-- OpenAI, Groq, Google Gemini, Mistral, OpenRouter, Together AI and services of the user's own with OpenAI's speech format can be chosen. NVIDIA, Anthropic, DeepSeek and xAI cannot: they have no such call in the format that DeskPilot speaks, or DeskPilot does not know it.
-- Each recording is sent once. If it fails, the panel says why, and nothing is tried another way: DeskPilot does not quietly change between the service and this computer.
-- Hearing still starts nothing. The words appear in the input line, as in section 1. The check for foreign letters (section 3) is not used, because any language may come.
+- **The microphone button and “Talk with DeskPilot” use it** while it is on, whether or not the speech models are on this computer. The microphone beside a sign-in code never does.
+- The settings say before and after where the voice goes, that it cannot be masked, and that the service may charge for it and keep it. The button is then called “Speak, online”. During a talk the window and the bar name the service the whole time.
+- The person chooses the service and the key. DeskPilot takes the best model that it knows of the service, or the one that they name. It may be another service than the one that does the tasks; choosing it here does not allow it to get tasks. DeskPilot first sends one second of a made tone, and lets the service say “Hello”. Only if it takes the tone is the key saved and the switch on.
+- It never changes quietly between the service and this computer. Switching online speech on or off ends a talk. A piece that fails is not tried another way.
+- The check for foreign letters (section 3) is not used, because any language may come.
 - “About 100 languages” is what the makers of the Whisper models say. How good each language is differs a lot.
 
-**Tested** with stand-ins that speak each service's format, and in the window with a pretend microphone (`tests/test_37_online_speech.py`). **NOT TESTED:** every real service, every language and a person's voice.
+**Which services.** Read in their documents in December 2026.
+
+| Service | Listens | Speaks |
+| --- | --- | --- |
+| Google Gemini | Yes | Yes, by its own list in all 13 languages of section 8. It is suggested if no key is saved yet |
+| OpenRouter | Yes | Yes, with Gemini's voices |
+| Mistral | Yes | English, Hindi |
+| Groq, Together AI | Yes | English |
+| OpenAI | Yes | No. OpenAI ends the speaking models of this kind on 6 January 2027, and the new way is a different connection that DeskPilot does not have |
+| Services of the user's own in OpenAI's format | Yes | No, because their voices are not known |
+| NVIDIA, Anthropic, DeepSeek, xAI | No, they have no such call that DeskPilot knows | No |
+
+Where the service has no voice for a language, or its voice fails, a voice of Windows speaks, and only one that works on this computer (`desktop/src/voice.ts`). If Windows has none either, the sentence is shown for as long as it takes to read it, and what was read back can still be objected to.
+
+**In a talk.** Section 7 holds, with these differences:
+
+- **Sound is sent only while someone speaks.** `finder.ts` finds the pieces on this computer. Online a piece must also repeat itself as a voice does, 70 to 400 times a second, for at least 0.1 s, so that a knock, a fan or typing is not sent. Music, a television or other people in the room can sound like a voice and are sent.
+- Each piece is a paid request. So the sound up to a pause is sent only in the first 3 seconds of a sentence, where “stop” and simple commands are. If nothing more is said, it is not sent again.
+- Words that these services are known to write when nobody spoke, such as “Thank you for watching”, count as nothing.
+- **While a website waits for the person, for a sign-in code for example, nothing they say is sent.** With the speech models on this computer, DeskPilot listens here for that time, and the code can be said and is read back by the voice here. Without them it does not listen, says so, and the code is typed. A code that is said before the website asks for one is sent like every other sentence.
+- A spoken “stop” needs the internet. The Stop button and the keys do not.
+
+**Tested** with stand-ins that speak each service's format, and in the window with a pretend microphone (`tests/test_37_online_speech.py`). **NOT TESTED:** every real service, every language, a person's voice, the voices of Windows, and how fast the answers come.

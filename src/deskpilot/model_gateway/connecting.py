@@ -24,12 +24,13 @@ class Connecting:
 
     def known(self) -> list[dict[str, Any]]:
         return [{"name": n, "title": p.title, "page": p.page, "key": self._saved(n),
-                 "hears": bool(p.hears)}
+                 "hears": bool(p.hears), "speaks": list(p.voices)}
                 for n, p in PROVIDERS.items()] \
             + [{"name": n, "title": p.title, "page": "", "key": None,
-                              "hears": False} for n, p in LOCAL.items()] \
+                              "hears": False, "speaks": []} for n, p in LOCAL.items()] \
             + [{"name": n, "title": s["address"], "page": "", "key": self._saved(
-                keys.account(n, self.services)), "hears": True} for n, s in self.services.items()]
+                keys.account(n, self.services)), "hears": True, "speaks": []}
+                for n, s in self.services.items()]
 
     @staticmethod
     def _saved(account: str) -> bool:
