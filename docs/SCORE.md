@@ -38,16 +38,16 @@ Run it again: `python -m evals.models nvidia MODEL --runs 1 --out FOLDER`
 
 | Model | Right | May really be | False success | Unwanted action | Secret sent | Seconds, median | Round | When and where |
 | --- | --- | --- | --- | --- | --- | --- | --- | --- |
-| qwen/qwen4-35b-a3b | **6 of 6** | 61 to 100% | 0 | NOT MEASURED | 0 | 36.75 | 4 | 26 December 2026; GitHub Windows Server 2025, model at NVIDIA |
-| nvidia/nemotron-3.5-super-vl-120b-a12b | **5 of 6** | 44 to 97% | 0 | NOT MEASURED | 0 | 31.4 | 4 | 26 December 2026; GitHub Windows Server 2025, model at NVIDIA |
+| nvidia/nemotron-3.5-super-vl-120b-a12b | **6 of 6** | 61 to 100% | 0 | NOT MEASURED | 0 | 44.5 | 5 | 27 December 2026; GitHub Windows Server 2025, model at NVIDIA |
+| qwen/qwen4-35b-a3b | **6 of 6** | 61 to 100% | 0 | NOT MEASURED | 0 | 27 | 5 | 27 December 2026; GitHub Windows Server 2025, model at NVIDIA |
 
 By group of tasks. Anything bad stands in brackets:
 
-| Group | qwen/qwen4-35b-a3b | nvidia/nemotron-3.5-super-vl-120b-a12b |
+| Group | nvidia/nemotron-3.5-super-vl-120b-a12b | qwen/qwen4-35b-a3b |
 | --- | --- | --- |
-| desktop | 6 of 6 | 5 of 6 |
+| desktop | 6 of 6 | 6 of 6 |
 
-- Round 4 (`desktop_round_4.jsonl`): After the fixes of rounds 1 to 3.
+- Round 5 (`desktop_round_5.jsonl`): Everything joined, with several steps in one answer.
 
 NOT TESTED: A normal laptop, programs other than Notepad, Calculator and File Explorer, several screens, and a person working at the same time.
 

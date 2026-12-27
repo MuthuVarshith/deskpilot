@@ -6,9 +6,9 @@ Tell it a task by typing or speaking. DeskPilot plans the steps, works in your a
 
 **Made by Varshith Muthu** · [muthuvarshith290@gmail.com](mailto:muthuvarshith290@gmail.com) · [MIT licence](LICENSE)
 
-[![DeskPilot plans a sum, does it in Calculator and proves the result](docs/media/demo.gif)](docs/media/demo.mp4)
+[![DeskPilot hears a sentence, writes it in Notepad with a real AI model, checks it and answers](docs/media/demo.gif)](docs/media/demo.mp4)
 
-[Watch the demo video](docs/media/demo.mp4), about one minute.
+[Watch the demo video](docs/media/demo.mp4) with sound, about two and a half minutes: a spoken task, short commands without AI, Hindi, Telugu and Kannada, a sum with its plan and proof, and a booking that stops before the payment.
 
 ## Why DeskPilot
 
@@ -170,4 +170,4 @@ DeskPilot is free to use, change and share under the [MIT licence](LICENSE). The
 
 Varshith Muthu, [muthuvarshith290@gmail.com](mailto:muthuvarshith290@gmail.com)
 
-<sub>About the pictures: the video and the pictures of the plan, Calculator and the booking come from one run on GitHub's Windows Server 2025, with a real AI model and invented data. A program pressed the panel's buttons in the place of a person. Waiting is shown faster, and the video says so. The conversation and the short commands are not in the video yet. The picture with four languages shows the real panel and DeskPilot's own sentences, but the spoken requests were put in by hand on Linux. The picture of the three ways to connect a model shows parts of the real panel on Linux, before anything was connected. DeskPilot normally keeps its panel out of screenshots; for these it was allowed.</sub>
+<sub>About the pictures: the video comes from one run on GitHub's Windows Server 2025 on 27 December 2026, with a real AI model and invented data. The pictures of the plan, Calculator and the booking come from an earlier run there. A program pressed the panel's buttons in the place of a person, and the spoken sentence is a made voice. Waiting is shown faster, and the video says so. The picture with four languages shows the real panel and DeskPilot's own sentences, but the spoken requests were put in by hand on Linux. The picture of the three ways to connect a model shows parts of the real panel on Linux, before anything was connected. DeskPilot normally keeps its panel out of screenshots; for these it was allowed.</sub>

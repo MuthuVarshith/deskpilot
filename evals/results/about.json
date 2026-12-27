@@ -24,6 +24,11 @@
   "machine": "GitHub Windows Server 2025, model at NVIDIA",
   "note": "After the fixes of rounds 1 to 3."
  },
+ "desktop_round_5.jsonl": {
+  "date": "27 December 2026",
+  "machine": "GitHub Windows Server 2025, model at NVIDIA",
+  "note": "Everything joined, with several steps in one answer."
+ },
  "local_models_round_1.jsonl": {
   "date": "26 December 2026",
   "machine": "GitHub Linux, 2 processors, no graphics card, model on the same machine",

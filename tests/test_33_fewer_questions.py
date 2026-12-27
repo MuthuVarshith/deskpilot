@@ -155,7 +155,7 @@ def test_what_the_person_or_an_outside_program_decides_is_never_named_ahead(name
 # -- exact commands -----------------------------------------------------------------------------
 
 @pytest.mark.parametrize("line, app", [
-    ("Open Notepad", "notepad"), ("please open the calculator app.", "calculator"),
+    ("Open Notepad", "notepad"), ("Open Notebad.", "notepad"), ("please open the calculator app.", "calculator"),
     ("Could you open File Explorer?", "explorer"), ("नोटपैड खोलो", "notepad"),
     ("कैलकुलेटर को खोलो।", "calculator"), ("notepad kholo", "notepad"),
     ("నోట్‌ప్యాడ్ తెరువు", "notepad"), ("నోట్ప్యాడ్‌ని తెరవండి", "notepad"),

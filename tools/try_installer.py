@@ -112,9 +112,12 @@ def uninstall() -> None:
 
 
 def family() -> list[psutil.Process]:
-    main = [p for p in psutil.process_iter(["exe"])
-            if (p.info["exe"] or "").lower() == str(APP / "python/pythonw.exe").lower()]
-    return [*main, *(c for p in main for c in p.children(recursive=True))]
+    found = []
+    for p in psutil.process_iter(["exe"]):
+        if (p.info["exe"] or "").lower() == str(APP / "python/pythonw.exe").lower():
+            with contextlib.suppress(psutil.NoSuchProcess):    # it ended while it was looked at
+                found += [p, *p.children(recursive=True)]
+    return found
 
 
 def windows(title: str, pids: set[int]) -> list[int]:
