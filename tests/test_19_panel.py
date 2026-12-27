@@ -100,7 +100,13 @@ class Running:
 
     def find(self, log):
         """If the panel ended at its start, the core opens another one. The output then says so."""
-        port = self.until(self._port, 30)
+        try:
+            port = self.until(self._port, 30)
+        except AssertionError:
+            there = self.e.data / "shell"
+            print("NO WINDOW:", log.read_text(errors="replace")[-3000:] if log.exists() else "",
+                  sorted(str(x.relative_to(there)) for x in there.glob("*/*"))[:40])
+            raise
         try:
             return self.look(port)
         except (AssertionError, Closed) as why:
