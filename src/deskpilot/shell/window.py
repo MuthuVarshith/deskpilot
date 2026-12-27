@@ -125,7 +125,8 @@ class Window:
         from System import IntPtr
         from System.Drawing import ColorTranslator
         self.show = show
-        options = W.CoreWebView2EnvironmentOptions(self.arguments or None)
+        # All five are given. With fewer, Python picks a constructor that is not for us.
+        options = W.CoreWebView2EnvironmentOptions(self.arguments or None, None, None, False, None)
         environment = self._await(W.CoreWebView2Environment.CreateAsync(None, self.data, options))
         self.controller = c = self._await(
             environment.CreateCoreWebView2ControllerAsync(IntPtr(self.hwnd)))
