@@ -32,7 +32,7 @@ jobs:
           npx --no-install install-electron
           npm run build
       - run: python -m deskpilot.setup_voice
-      - name: A made Telugu sentence, so that nobody's own voice is needed
+      - name: A made English sentence, so that nobody's own voice is needed
         shell: bash
         run: python -m venv speaker && . speaker/Scripts/activate && pip install -q piper-tts && python -m evals.say said
       - name: Put the key into this machine's Credential Manager
@@ -43,4 +43,4 @@ jobs:
         timeout-minutes: 15
         run: |
           pip install -q imageio-ffmpeg==0.6.0
-          python -m evals.demo said/te-notepad-maya.wav --out demo-out
+          python -m evals.demo said/en-notepad-lessac.wav --out demo-out
