@@ -249,7 +249,7 @@ The core compares the whole request with a fixed list of sentences in English, H
 - open Notepad and write a quoted text;
 - a sum of two whole numbers in Calculator.
 
-No English word is guessed and no spelling is corrected. Everything else goes to the model as before. These steps pass the same gateway and need the same evidence.
+No English word is guessed and no spelling is corrected. Only the three words that the speech model was seen to write for Notepad (“notebad”, “notecad”, “notyard”) are in the list too; no other program has such a name. Everything else goes to the model as before. These steps pass the same gateway and need the same evidence.
 
 - **Order.** A command for the window in front comes first. Then a saved task. Then the other exact commands, but only if the person taught nothing that might matter. Then the model.
 - **They are not saved** as tasks, because they never need a model.
