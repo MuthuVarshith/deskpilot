@@ -334,14 +334,15 @@ def test_a_talk_without_any_speech_model_here(env):
 
 
 @pytest.mark.parametrize("laptop", [False, True])
-def test_while_a_website_waits_nothing_that_is_said_leaves(env, monkeypatch, laptop):
+def test_while_a_website_waits_nothing_that_is_said_leaves(env, laptop):
     """A sign-in code goes to no service. With speech on this computer it can still be said."""
     from deskpilot.core import main as module
-    rows, e, fake = [], env(), FakeWeb()
-    monkeypatch.setattr(module.api, "write_audit", lambda core, row: rows.append(row))
+    e, fake = env(), FakeWeb()
     row = {"request_id": "r", "provider": "gemini", "model": "ear", "bytes_out": 9}
 
     def body(core, e):
+        rows = []                                 # here, because this runs in the core's process
+        module.api.write_audit = lambda core, row: rows.append(row)
         fake.attach(core)
         web.register(core.registry, {})
         p, x = small(core, e)
@@ -363,7 +364,7 @@ def test_while_a_website_waits_nothing_that_is_said_leaves(env, monkeypatch, lap
         if laptop:
             x.hear("four eight two nine one three")
             private = p.talk.queue[-1]
-            monkeypatch.setattr(p.talk, "where", lambda: "ONLINE")     # answered on the screen now
+            p.talk.where = lambda: "ONLINE"       # answered on the screen now
             item = p.talk.next()
             out |= {"pcm": "pcm" in item, "aloud": x.said[-1],
                     "out": p.talk.give_out(private["id"]), "shown": item["text"]}
