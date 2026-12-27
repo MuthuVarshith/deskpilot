@@ -1,4 +1,4 @@
-"""Step 2.5: the floating button and panel, as the real program started by the supervisor.
+"""Step 2.5: the window, as the real program started by the supervisor.
 
 The test drives the real page through a debugging port. Only the test lab opens that port.
 """
@@ -6,7 +6,7 @@ The test drives the real page through a debugging port. Only the test lab opens 
 import functools
 import json
 import os
-import shutil
+import re
 import subprocess
 import sys
 import threading
@@ -27,28 +27,13 @@ from testlab.setup_core import register
 
 DESKTOP = Path(__file__).parents[1] / "desktop"
 WINDOWS = sys.platform == "win32"
-ELECTRON = DESKTOP / "node_modules" / "electron" / "dist" / (
-    "electron.exe" if WINDOWS else "electron")
+LIBRARY = DESKTOP.parent / "src" / "deskpilot" / "shell" / "bin" / "WebView2Loader.dll"
 pytestmark = pytest.mark.skipif(
-    not (ELECTRON.exists() and (DESKTOP / "dist" / "main.js").exists())
-    or not (WINDOWS or shutil.which("Xvfb")), reason="the panel is not built here")
-
-
-@pytest.fixture(scope="module", autouse=True)
-def screen():
-    if WINDOWS:
-        yield
-        return
-    r, w = os.pipe()
-    x = subprocess.Popen(["Xvfb", "-displayfd", str(w), "-screen", "0", "1280x800x24"],
-                         pass_fds=[w], stderr=subprocess.DEVNULL)
-    os.close(w)
-    with os.fdopen(r) as f:
-        os.environ["DISPLAY"] = ":" + f.readline().strip()
-    yield
-    x.terminate()
-    x.wait()                                       # or it takes the next one's socket away
-    os.environ.pop("DISPLAY")                      # another file starts its own
+    not (DESKTOP / "dist" / "panel.html").exists() or (WINDOWS and not LIBRARY.exists()),
+    reason="the panel is not built here")
+# The real window on Windows. Linux has the same page and bridge in a browser without a screen.
+PANEL = [sys.executable, "-X", "utf8", "-m", "testlab.panel_window",
+         "--use-fake-device-for-media-stream"]               # a beeping microphone
 
 
 @pytest.fixture(scope="module")
@@ -77,11 +62,14 @@ def hears(real):
     return call
 
 
+OPENER = re.compile("^(Open DeskPilot|DeskPilot (needs|is) )")     # its name says what is going on
+
+
 class Running:
     """DeskPilot as a person sees it: a page to look at and press."""
 
     def __init__(self, e, tool, agent, script=None, settings=None, shell_start=None,
-                 change=None):
+                 change=None, shape="bar"):
         self.e, self.settings = e, settings
         data, base, mode, docs = e.data, e.base, e.mode, str(e.docs)
         sink = str(data.parent / "sent.jsonl")
@@ -97,10 +85,7 @@ class Running:
                 change(p)
             p.run()
             os._exit(0)
-        shell = [str(ELECTRON), str(DESKTOP), "--remote-debugging-port=0",
-                 "--use-fake-device-for-media-stream"]        # a beeping microphone
-        if not WINDOWS:
-            shell.append("--no-sandbox")          # Linux tests run as root. Never on Windows
+        shell = [*PANEL, *([f"--shape={shape}"] if shape else [])]
         begun = time.monotonic()
         self.supervisor, self.wait = launch.start(data, core_main, panel=shell)
         self.tool = tool
@@ -109,13 +94,19 @@ class Running:
 
     def again(self, script):
         """The same installation, started once more with another pretend model."""
-        (self.e.data / "shell" / "DevToolsActivePort").unlink(missing_ok=True)     # the old port
+        self._port_file().unlink(missing_ok=True)     # the old port
         return Running(self.e, self.tool, {"provider": "fake", "model": "fake-1"}, script,
                        self.settings)
 
     def find(self, log):
         """If the panel ended at its start, the core opens another one. The output then says so."""
-        port = self.until(self._port, 30)
+        try:
+            port = self.until(self._port, 30)
+        except AssertionError:
+            there = self.e.data / "shell"
+            print("NO WINDOW:", log.read_text(errors="replace")[-3000:] if log.exists() else "",
+                  sorted(str(x.relative_to(there)) for x in there.glob("*/*"))[:40])
+            raise
         try:
             return self.look(port)
         except (AssertionError, Closed) as why:
@@ -130,7 +121,8 @@ class Running:
         self.until(lambda: self._window(port), 30)
         self.browser = self.tool.chromium.connect_over_cdp(f"http://127.0.0.1:{port}")
         self.page = self.browser.contexts[0].pages[0]
-        self.page.get_by_role("button", name="Open DeskPilot").wait_for()
+        self.page.get_by_role("button", name="Open DeskPilot").or_(
+            self.page.get_by_role("heading", name="DeskPilot")).wait_for()
 
     @staticmethod
     def _window(port):
@@ -143,17 +135,19 @@ class Running:
             return False
 
     def shell_pid(self):
-        return next(p.pid for p in psutil.Process(self.supervisor).children(recursive=True)
-                    if "electron" in p.name() and "--type=" not in " ".join(p.cmdline()))
+        return [p.pid for p in psutil.Process(self.supervisor).children(recursive=True)
+                if p.status() != "zombie" and "testlab.panel_window" in p.cmdline()][-1]
 
     def shot(self, name):
         if folder := os.environ.get("DESKPILOT_SHOTS"):
             self.page.screenshot(path=f"{folder}/{name}.png")
 
+    def _port_file(self):
+        return self.e.data / "shell" / ("EBWebView" if WINDOWS else "") / "DevToolsActivePort"
+
     def _port(self):
-        f = self.e.data / "shell" / "DevToolsActivePort"
         try:
-            return int(f.read_text().splitlines()[0])
+            return int(self._port_file().read_text().splitlines()[0])
         except (OSError, IndexError, ValueError):
             return None
 
@@ -167,7 +161,7 @@ class Running:
         raise AssertionError("waited too long")
 
     def open(self):
-        self.page.get_by_role("button", name="DeskPilot").click()
+        self.page.get_by_role("button", name=OPENER).click()
         self.page.get_by_role("heading", name="DeskPilot").wait_for()
 
     def details(self):
@@ -190,6 +184,16 @@ class Running:
             self.details()
         self.page.get_by_role("button", name="Quit").click()
         assert self.wait() == 0
+        self.until(self._files_are_free)           # the window's browser parts end a moment later
+
+    def _files_are_free(self):
+        try:
+            for f in (self.e.data / "shell").rglob("*"):
+                if f.is_file():
+                    f.read_bytes()
+        except OSError:                            # still in use, or removed just now
+            return False
+        return True
 
 
 @pytest.fixture
@@ -197,7 +201,7 @@ def desk(env, browser_tool):
     made = []
 
     def new(count=2, mode="M1", agent="", script=None, settings=None, shell_start=None,
-            change=None, **kw):
+            change=None, shape="bar", **kw):
         e = env(mode, **kw)
         make_sheet(e.docs / "in.xlsx", people_for(1, count))
         what = {"sheet": str(e.docs / "in.xlsx"), "report": str(e.docs / "out.csv"),
@@ -206,7 +210,7 @@ def desk(env, browser_tool):
         made.append(d)                             # also ended when its start goes wrong
         d.__init__(e, browser_tool, {
             "dies": {"test": 1}, "none": {}, "model": {"provider": "fake", "model": "fake-1"}
-            }.get(agent, what), script, settings, shell_start, change)
+            }.get(agent, what), script, settings, shell_start, change, shape)
         return d
     yield new
     for d in made:
@@ -218,18 +222,17 @@ def desk(env, browser_tool):
 
 def test_a_task_from_the_button_to_the_proof(desk):
     d = desk()
-    size = d.page.evaluate("[innerWidth, innerHeight]")
-    assert size == [72, 72]
+    d.until(lambda: d.page.evaluate("[innerWidth, innerHeight < 60]") == [340, True])
     print(json.dumps({"start_up_seconds": round(d.start_up, 2)}))
     assert d.start_up < 15                        # the target is 5 on a laptop
     d.open()
     d.until(lambda: d.page.evaluate("innerWidth") == 400)
-    assert d.page.evaluate("innerHeight") < 110               # one line to write in, no dashboard
+    assert d.page.evaluate("innerHeight") < 110               # one line to write in
     d.shot("open")
     d.ask()
     d.page.get_by_role("heading", name="DeskPilot").wait_for(state="detached")
     d.page.get_by_text("Done, every action proven").wait_for(timeout=30_000)
-    d.until(lambda: d.page.evaluate("[innerWidth, innerHeight < 60]") == [300, True])
+    d.until(lambda: d.page.evaluate("[innerWidth, innerHeight < 60]") == [340, True])
     d.shot("done")
     d.open()
     d.details()
@@ -237,9 +240,50 @@ def test_a_task_from_the_button_to_the_proof(desk):
     d.shot("details")
     assert len(d.e.truth("SAVED", collection="customers")) == 2
     d.page.get_by_role("button", name="Close").click()
-    d.until(lambda: d.page.evaluate("innerWidth") == 72)
+    d.until(lambda: d.page.evaluate("innerWidth") == 340)
     d.open()
     d.quit()
+
+
+def test_it_opens_as_a_full_window_and_gets_small(desk):
+    """Everything is seen at once and larger. While it works, only a bar is in the way."""
+    d = desk(agent="model", shape="", script=[
+        adds("Asha Rao", "asha@one.example"), says("finish"), "KEY_REFUSED"])
+    page = d.page
+    width = lambda: page.evaluate("innerWidth")  # noqa: E731
+    page.get_by_role("navigation", name="Main").wait_for()
+    assert width() > 760 and page.get_by_text("What should I do?").count() == 1
+    d.shot("full-first")
+    page.get_by_role("button", name="What is 47 plus 38 in Calculator?").click()       # an example
+    assert page.get_by_label("What should DeskPilot do?").input_value().startswith("What is 47")
+    d.ask('Add the customer "Asha Rao" with asha@one.example from "Blue Sky"')
+    d.until(lambda: width() == 340)                               # out of the way by itself
+    page.get_by_text("Done, every action proven").wait_for(timeout=30_000)
+
+    page.get_by_role("button", name="Full window").click()
+    page.get_by_label("Steps").get_by_text("Proven (A)").wait_for()
+    d.until(lambda: width() > 760)
+    d.shot("full-done")
+    d.ask("Tidy up")
+    d.until(lambda: width() == 340)
+    page.get_by_text("This could not be done").wait_for(timeout=30_000)
+    page.get_by_role("button", name="Full window").click()        # and why, in one sentence
+    page.get_by_text("The service refused the key.").wait_for()
+    earlier = page.get_by_label("Earlier")
+    assert "Asha Rao" in earlier.inner_text() and "1 of 1 proven" in earlier.inner_text()
+    d.shot("full-why")
+    for place in ("Saved tasks", "Planned", "Settings"):
+        page.get_by_role("button", name=place).click()
+        page.get_by_role("heading", name=place).wait_for()
+        d.shot(f"full-{place.split()[0].lower()}")
+    page.get_by_role("button", name="Make small").click()
+    d.until(lambda: width() == 340)
+    d.open()
+    page.get_by_text("The service refused the key.").wait_for()
+    page.get_by_role("button", name="Full window").click()
+    page.get_by_role("button", name="Settings").click()
+    page.get_by_role("button", name="Quit DeskPilot").click()
+    assert d.wait() == 0
 
 
 MICROPHONE = """async () => { try { (await navigator.mediaDevices.getUserMedia({audio: true}))
@@ -470,10 +514,10 @@ def test_the_page_has_no_power_of_its_own(desk):
     assert d.page.evaluate("[typeof require, typeof process, typeof module]") == ["undefined"] * 3
     names = d.page.evaluate("Object.keys(window.deskpilot).sort()")
     assert names == ["allowTool", "blockTool", "checkAgain", "clearStop", "decide", "forget",
-                     "giveCode", "goOn", "hear", "listen", "models", "onOpen", "onView",
+                     "giveCode", "goOn", "hear", "listen", "models", "onShape", "onView",
                      "planTask", "quit",
-                     "runNow", "runSaved", "save", "saveByItself", "services", "setOpen", "setSize", "start",
-                     "stop", "talkGo", "talkHeard", "talkNext", "talkOff", "talkOn", "talkPause",
+                     "runNow", "runSaved", "save", "saveByItself", "services", "setShape", "setSize",
+                     "speakLanguages", "start", "stop", "talkGo", "talkHeard", "talkNext", "talkOff", "talkOn", "talkPause",
                      "teach",
                      "tools", "unplan", "unteach", "useModel"]
     assert d.page.evaluate(
@@ -484,7 +528,8 @@ def test_the_page_has_no_power_of_its_own(desk):
     d.page.evaluate("location.href = 'https://example.com/'")
     time.sleep(0.5)
     assert d.page.url == here
-    assert d.page.evaluate("window.open('https://example.com/')") is None
+    if WINDOWS:                                   # only the real window answers this
+        assert d.page.evaluate("window.open('https://example.com/')") is None
     d.page.evaluate("void setTimeout(window.deskpilot.quit, 50)")   # the tool still waits for that page change
     assert d.wait() == 0
 
@@ -506,11 +551,11 @@ def test_a_dead_panel_comes_back_and_a_dead_agent_is_not_success(desk):
 def test_a_panel_that_never_connected_is_started_again(desk, tmp_path, monkeypatch, how):
     """Seen on Windows at the very first start. The core had not met this panel yet, so nothing told
     it that the panel was gone."""
-    real, once = str(ELECTRON), tmp_path / "once"
+    once = tmp_path / "once"
     code = (f"import os,sys,time\nfirst = not os.path.exists({str(once)!r})\n"
             f"open({str(once)!r}, 'a').write('x')\n"
             f"if first: {'sys.exit(1)' if how == 'ends' else 'time.sleep(600)'}\n"
-            f"import subprocess\nsys.exit(subprocess.call([{real!r}, *sys.argv[1:]],"
+            f"import subprocess\nsys.exit(subprocess.call([sys.executable, *sys.argv[1:]],"
             f" stdin=sys.stdin))\n")
     (tmp_path / "panel.py").write_text(code)
     monkeypatch.setattr(launch, "start", functools.partial(started_with, launch.start, [
@@ -568,7 +613,7 @@ def test_w5_the_button_leaves_the_users_window_alone(desk):
     assert ctypes.windll.user32.GetWindowDisplayAffinity(button, ctypes.byref(hidden))
     assert hidden.value == 0x11                   # WDA_EXCLUDEFROMCAPTURE
     # A task runs and an approval arrives while the person works in another window.
-    d.page.evaluate("window.deskpilot.start('Add the people in the sheet to the CRM')")
+    d.page.evaluate("window.deskpilot.start('Add the people in the sheet to the CRM', false, false)")
     d.page.get_by_label("DeskPilot needs your answer").wait_for(timeout=45_000)
     win32gui.PumpWaitingMessages()
     assert win32gui.GetForegroundWindow() == mine
@@ -584,7 +629,7 @@ def test_w5_the_button_leaves_the_users_window_alone(desk):
     win32gui.DestroyWindow(mine)
 
 
-@pytest.mark.skipif(not WINDOWS, reason="as root on Linux, Electron needs a switch we never add")
+@pytest.mark.skipif(not WINDOWS, reason="the real window is for Windows")
 def test_the_real_start_command(tmp_path):
     e = {**os.environ, "LOCALAPPDATA": str(tmp_path)}
     begun = time.monotonic()
@@ -592,7 +637,7 @@ def test_the_real_start_command(tmp_path):
 
     def ready():
         family = [c for c in psutil.Process(p.pid).children(recursive=True)
-                  if c.name() == "electron.exe"]
+                  if c.name() == "msedgewebview2.exe"]
         lines = [" ".join(c.cmdline()) for c in family]
         return lines if any("--type=renderer" in x for x in lines) else None
     lines = Running.until(ready, 30)

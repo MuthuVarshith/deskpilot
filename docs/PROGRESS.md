@@ -9,7 +9,7 @@
 | 2.1 NVIDIA and Gemini adapters, key storage (W-6) | Built. NVIDIA works with real models. Gemini has only been tested against a local stand-in |
 | 2.2 Planner that uses a model | Built. Tested with invented models and three real ones |
 | 2.3 Live check of real models | Done for NVIDIA, 26 December 2026. See below |
-| 2.4 Browser through Playwright | Built. Tested on a mock web CRM on Linux, and with Edge on Windows Server. No sign-in, and no real site yet |
+| 2.4 Hidden browser (first through Playwright, since 27 December 2026 with a small tool of its own) | Built. Tested on a mock web CRM on Linux, and with Edge on Windows Server. No sign-in, and no real site yet |
 | 2.5 Floating button (W-5) | Built, with the program that starts everything (`python -m deskpilot`). Tested on Linux and on Windows Server: start a task, approve, refuse, Stop by button and by shortcut, a crashed panel, hostile text, focus. Ready in 1.2 to 1.5 seconds there. NOT TESTED on a real laptop. |
 | 3.1 Thirty office tasks with real models | One round done: 90 runs, three models. Five runs for each task are paused, see the roadmap |
 | Mouse and keyboard, moved forward by Varshith Muthu | Built for Notepad, Calculator and File Explorer, with a visible pointer. Works on Windows Server 2025, and on Windows 11 without a model. NOT TESTED on a normal laptop. See below |
@@ -97,6 +97,16 @@ Varshith Muthu's laptop: Windows 11 Home 26H2, Notepad 11.2609, Calculator 11.26
 | The same with a third sentence | Stopped before the first letter, because the mouse was moved. This is intended |
 
 Two letters were lost once. The cause is not proven: either letters came faster than this Notepad takes them, or a key was pressed at the same time. DeskPilot now waits 30 instead of 12 milliseconds after each letter. Whether that helps is NOT TESTED. Chrome is not installed there, so DeskPilot now takes Edge in that case.
+
+## Full window, small bar and a small installer, 27 December 2026
+
+Varshith Muthu decided that DeskPilot opens as a large window like a dashboard, and that it can be made small like a navigation bar while it works. It also had to become much smaller, and to know more languages. What the window shows is in PRODUCT_REQUIREMENTS.md, how it is made in TECHNICAL_DESIGN.md, the languages in VOICE.md section 8, and the measured sizes in INSTALLER.md.
+
+- The size came from two large tools and from the speech programs. Electron (a whole browser) was replaced by WebView2, which Windows 11 already has. Playwright was replaced by a small tool of DeskPilot's own. The speech programs now come with the voices, only for people who want to speak.
+- When a task ends because of the AI service, the window says why in one sentence.
+- On Linux the same page and the same rules run in a full Chromium. The real window, its shapes, its focus and the installed program are tested on GitHub's Windows machine.
+- A security test was changed on purpose: the worker of the hidden browser may now start one program, the browser. A new test checks that it can start nothing else (SECURITY_MODEL.md).
+- **NOT TESTED:** a normal laptop, the nine new languages with real speech models or a person's voice, and Windows 10 without WebView2.
 
 ## First look at real models
 

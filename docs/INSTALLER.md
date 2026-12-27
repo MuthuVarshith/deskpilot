@@ -2,7 +2,7 @@
 
 Owner of: what is installed, where it goes, what stays after removing it, and how the installer is made.
 
-One file, `DeskPilot-Setup-<version>.exe`, installs DeskPilot for the Windows user who runs it. It asks for no administrator rights and needs no other program: Python, SQLite and the panel are inside. Microsoft Edge, which comes with Windows, is used for browser tasks.
+One file, `DeskPilot-Setup-<version>.exe`, installs DeskPilot for the Windows user who runs it. It asks for no administrator rights and needs no other program: Python, SQLite and the window's page are inside. Microsoft Edge and its WebView2, which come with Windows 11, are used for browser tasks and for the window. If WebView2 is missing, as on some Windows 10 computers, DeskPilot says so at its start.
 
 ## 1. What goes where
 
@@ -16,11 +16,11 @@ One file, `DeskPilot-Setup-<version>.exe`, installs DeskPilot for the Windows us
 
 The uninstaller says that these stay. To remove them too, delete the folder and the entry in Credential Manager by hand.
 
-Installing and removing stop while DeskPilot is running and ask to quit it first (panel, Details, Quit). A quiet installation then ends with an error and changes nothing.
+Installing and removing stop while DeskPilot is running and ask to quit it first (Settings, Quit DeskPilot). A quiet installation then ends with an error and changes nothing.
 
 ## 2. First start
 
-DeskPilot opens its panel without any setting. When a task is started without an AI model, it says so and shows the place to connect one.
+DeskPilot opens its window without any setting. When a task is started without an AI model, it says so and shows the place to connect one.
 
 “Set up DeskPilot” (`python -m deskpilot.setup`) opens a console window. The installer also offers it at its end. It
 
@@ -29,23 +29,34 @@ DeskPilot opens its panel without any setting. When a task is started without an
 3. reads the list of models that this key can use, and lets the user choose by number, by a part of the name or by the whole name;
 4. writes the service, the model and, if none was chosen before, the folder `Documents\DeskPilot` into `config.json`. Other settings stay;
 5. asks the model for one word and for one invented action, and says whether it answers and in the form DeskPilot needs. Only fixed, invented text is sent;
-6. offers the speech models for listening and speaking (VOICE.md), about 760 MB.
+6. offers the speech models for listening and speaking (VOICE.md), about 790 MB.
 
-It can be run again at any time, for example to change the model or the key. The panel can do the same for the model without a restart (Details, “AI model”). It does not choose a folder; until the setup program or the user has put one into the settings, DeskPilot reads and writes no files. DeskPilot reads its settings when it starts.
+It can be run again at any time, for example to change the model or the key. The panel can do the same for the model without a restart (Settings, “AI model”). It does not choose a folder; until the setup program or the user has put one into the settings, DeskPilot reads and writes no files. DeskPilot reads its settings when it starts.
 
 ## 3. What is inside
 
 - The official Python package for embedding, from python.org. Its `python313._pth` file lists the only places it loads from, so `PYTHONPATH`, another Python and the user's own packages change nothing.
 - The packages in `requirements-runtime.lock`, checked by hash: the tested versions from `requirements.lock` without the test tools. Make it again together with `requirements.lock`; the first lines of the file show the command.
-- The same layout as the repository, so the program finds the panel in one way everywhere.
+- Not inside: a browser and the programs that listen and speak. The window and browser tasks use what Windows has. numpy and sherpa-onnx come with the voice models (VOICE.md), so only people who want to speak have them. Parts of packages that DeskPilot never loads are left out (`UNUSED` in `tools/build_installer.py`).
+- The same layout as the repository, so the program finds the page in one way everywhere.
 
 “DeskPilot” starts with `pythonw.exe`, which has no console. A reason not to start is therefore shown in a message window, and an error goes to `data\stderr.log`. Everything the supervisor starts uses `python.exe` with a hidden console, because otherwise each console program below it would open a window.
 
 ## 4. Making it
 
-Push to `main` with `[installer]` in the commit message. `.github/workflows/installer.yml` then makes the installer (`tools/build_installer.py`, `installer/deskpilot.iss`, Inno Setup 6), keeps it as an artifact for 7 days, and tries it (`tools/try_installer.py`): install with the administrator group switched off, look at the files and entries, start from the Start menu, press the buttons, set up an invented key in the console window, update, remove, and check what stayed. No secret is used. Python, SQLite and Inno Setup are fixed by version and SHA-256 or SHA3-256.
+Push to `main` or a `claude/` branch with `[installer]` in the commit message. `.github/workflows/installer.yml` then makes the installer (`tools/build_installer.py`, `installer/deskpilot.iss`, Inno Setup 6), keeps it as an artifact for 7 days, and tries it (`tools/try_installer.py`): install with the administrator group switched off, look at the files and entries, start from the Start menu, press the buttons, set up an invented key in the console window, update, remove, and check what stayed. No secret is used. Python, SQLite and Inno Setup are fixed by version and SHA-256 or SHA3-256.
 
-Measured there on 27 December 2026 (Windows Server 2025, one run, commit 7a37e37): installer 202 MB, 746 MB installed, installing takes 25 seconds, the button is there 1.2 seconds after the click, and all idle processes together use 181 MB of memory.
+Measured there on 27 December 2026 (Windows Server 2025, one run each):
+
+| | Before (7a37e37) | Now |
+| --- | --- | --- |
+| Installer | 202 MB | 32 MB |
+| Installed | 746 MB | 121 MB |
+| Time to install | 25 s | 11 s |
+| Window after the click | 1.2 s | 10 s the first time, 2.3 s later |
+| Memory of all idle processes | 181 MB, button only | 267 MB, full window |
+
+The voices are a separate download of about 790 MB, only for people who want to speak.
 
 ## 5. What it does not do
 

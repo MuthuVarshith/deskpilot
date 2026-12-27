@@ -43,14 +43,13 @@ KEY = "nvapi-Q7hT2kLm9XwPz4RbN8vYc3JdF6sGaE1u"          # invented
 QUIET = ["/VERYSILENT", "/SUPPRESSMSGBOXES", "/NORESTART"]
 # Run by the installed Python: every module loads, and the installed Edge opens.
 PARTS = """
-import importlib, pkgutil, sys, deskpilot, sherpa_onnx
+import importlib, pkgutil, sys, deskpilot
 found = [m.name for m in pkgutil.walk_packages(deskpilot.__path__, "deskpilot.")
          if m.name not in ("deskpilot.supervisor.supervisor", "deskpilot.supervisor.process_control")
          and "migrations" not in m.name]      # those two are only for Linux
 for name in found: importlib.import_module(name)
-from playwright.sync_api import sync_playwright
-with sync_playwright() as p:
-    b = p.chromium.launch(channel="msedge"); edge = b.version; b.close()
+from deskpilot.shell.window import webview
+edge = webview().CoreWebView2Environment.GetAvailableBrowserVersionString()
 print(sys.version.split()[0], len(found), "modules, Edge", edge, "from", sys.prefix, sys.path)
 """
 
@@ -137,8 +136,8 @@ class Panel:
         os.startfile(MENU / "DeskPilot.lnk")
         # The window is shown only after the shell and the core have proved themselves to each other.
         self.window = until(lambda: windows("DeskPilot", {p.pid for p in family()}), 60,
-                            "the button")[0]
-        say(f"the button is there after {time.monotonic() - begun:.1f} seconds")
+                            "the window")[0]
+        say(f"the window is there after {time.monotonic() - begun:.1f} seconds")
         self.uia = comtypes.client.CreateObject(U.CUIAutomation8, interface=U.IUIAutomation2)
         self.uia.AutoSetFocus = False
 
@@ -175,7 +174,8 @@ class Panel:
                 U.IUIAutomationExpandCollapsePattern).Expand()
 
     def ask(self, text: str) -> None:
-        self.press("Open DeskPilot")
+        if "Make small" not in self.texts():     # it opens as the full window
+            self.press("Open DeskPilot")
         self.find(U.UIA_EditControlTypeId, "What should DeskPilot do?").GetCurrentPattern(
             U.UIA_ValuePatternId).QueryInterface(U.IUIAutomationValuePattern).SetValue(text)
         self.press("Start")
@@ -186,9 +186,11 @@ class Panel:
 
     def quit(self) -> None:
         everyone = family()
-        if "Quit" not in self.texts():            # Details opens by itself when no model is connected
-            self.press("Details")
-        self.press("Quit")
+        full = "Make small" in self.texts()
+        name = "Quit DeskPilot" if full else "Quit"
+        if name not in self.texts():              # it opens by itself when no model is connected
+            self.press("Settings" if full else "Details")
+        self.press(name)
         left = psutil.wait_procs(everyone, 20)[1]
         assert not left, left
         say("it quit, and none of its", len(everyone), "processes is left")
@@ -198,11 +200,12 @@ def check_processes() -> None:
     everyone = family()
     names = sorted(p.name() for p in everyone)
     say("running:", names)
-    assert names.count("pythonw.exe") == 1 and names.count("python.exe") >= 2
-    assert names.count("electron.exe") >= 3
+    assert names.count("pythonw.exe") == 1 and names.count("python.exe") >= 3
+    assert names.count("msedgewebview2.exe") >= 3
     libraries = set()
     for p in everyone:
-        assert Path(p.exe()).is_relative_to(APP) or p.name() == "conhost.exe", p.exe()
+        assert Path(p.exe()).is_relative_to(APP) or p.name() in (
+            "conhost.exe", "msedgewebview2.exe"), p.exe()        # those two are parts of Windows
         if p.name().startswith("python"):
             libraries |= {m.path.lower() for m in p.memory_maps()}
     ours = [x for x in libraries if "sqlite3.dll" in x or "\\python3" in x]
@@ -340,4 +343,9 @@ def main() -> None:
 
 
 if __name__ == "__main__":
-    main()
+    try:
+        main()
+    except BaseException:
+        log = DATA / "data/stderr.log"
+        print("stderr.log:", log.read_text(errors="replace")[-3000:] if log.exists() else "none")
+        raise

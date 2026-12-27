@@ -20,7 +20,9 @@ deskpilot/
   model_gateway/  outbound rules, providers
   agent_host/     scripted agent, later the model planner
   workers/        files, api, browser, desktop
-  desktop/        Electron, React, TypeScript, Tailwind
+  shell/          the window: WebView2, and the calls that its page may make
+  languages.py    the languages a person can speak to it
+  desktop/        the page in the window: React, TypeScript, Tailwind
   testlab/        mock CRM, tasks, mail, truth record, faults
   evals/          runner, scorer, reports
   tests/
@@ -53,7 +55,7 @@ The last two have two versions because Phase 1 development runs on Linux. The Li
 
 `python -m deskpilot` runs the supervisor. It starts the core (`core/main.py`), which starts the model gateway, the shell, and one agent for each task. Only one copy can run for each user. Settings are in `config.json` in DeskPilot's folder (`%LOCALAPPDATA%\DeskPilot`): provider, model, allowed providers, folders and applications. Keys are never in it.
 
-The panel is built with `npm ci`, `npx install-electron` and `npm run build` in `desktop`. INSTALLER.md describes the installed program and the setup program.
+The page is built with `npm ci` and `npm run build` in `desktop`. On Windows, `python tools/get_webview.py` fetches the two files that connect Python with WebView2. Tests open the window with `testlab/panel_window.py`: the real one on Windows, and the same page and calls in Chromium on Linux. INSTALLER.md describes the installed program and the setup program.
 
 ## 4. Dependencies and compatibility
 
@@ -74,9 +76,10 @@ Versions are the latest on PyPI and npm on 25 December 2026. The Phase 1 rows we
 | Hypothesis | 6.179.0 | Python 3.11 | MPL-2.0 | Generated tests, development only | 1 |
 | pywin32 | 312 | Windows, Python 3.9 | PSF | Pipes, Job Objects | 1, Windows |
 | keyring | 25.7.0 | Python 3.9 | MIT | Credential Manager | 2 |
-| Playwright | 1.66.1 | Python 3.10 | Apache-2.0 | Browser | 2 |
+| Playwright | 1.66.1 | Python 3.10 | Apache-2.0 | Tests only. The product drives Edge itself (`workers/browser.py`) | 2 |
 | google-genai | 3.12.0 | Python 3.11 | Apache-2.0 | Gemini | 2 |
-| Electron | 45.8.2 | Node 22.12 to install | MIT | Shell | 2 |
+| WebView2 | Part of Windows 11; the SDK is 1.0.4443.33 | Windows | BSD-style for the SDK | Window | Smaller DeskPilot |
+| pythonnet | 3.2.1 | .NET Framework 4, part of Windows | MIT | Calls WebView2 | Smaller DeskPilot |
 | React, TypeScript, Tailwind | 19.3.1, 7.1.2, 4.3.5 | | MIT, Apache-2.0, MIT | Shell | 2 |
 | pywinauto | 0.6.9 | Windows | BSD-3-Clause | Candidate only | Experiment |
 | comtypes | 1.5.1 | Windows, Python 3.10 | MIT | Candidate only | Experiment |

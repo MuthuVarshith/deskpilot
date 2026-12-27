@@ -2,11 +2,12 @@
 import { useEffect, useLayoutEffect, useRef, useState, useSyncExternalStore, type ReactNode }
   from "react";
 import { createRoot } from "react-dom/client";
+import { bridge } from "./bridge";
 import { inParts, pcm16, Talk, type Mood } from "./talk";
-import type { Answer, Approval, Bridge, Planned, Saved, Service, Step, ToolServer, View } from "./types";
+import type { Answer, Approval, Bridge, Language, Planned, Saved, Service, Shape, Step, ToolServer, View } from "./types";
 
 declare global { interface Window { deskpilot: Bridge } }
-const dp = window.deskpilot;
+const dp = window.deskpilot = bridge;
 const talk = new Talk(dp);                                  // goes on while the panel is closed
 const useTalk = () => { useSyncExternalStore(talk.subscribe, talk.look); return talk; };
 const HOLD = 700;     // ms before Allow can be pressed, so a click meant for elsewhere cannot allow
@@ -158,7 +159,7 @@ function Ask({ a }: { a: Approval }) {
   };
   return (
     <section aria-label="Needs your answer" className="rounded-lg bg-amber-well p-3">
-      <h2 className="text-[15px] font-semibold">{action(a.action)} in {a.application}?</h2>
+      <h2 className="text-[.9375rem] font-semibold">{action(a.action)} in {a.application}?</h2>
       <p className="text-xs text-soft">
         {a.record === "new" ? "Makes a new record." : `Record: ${a.record}`}{" "}
         {a.can_be_undone}.
@@ -219,7 +220,7 @@ function YourTurn({ a }: { a: Approval }) {
   };
   return (
     <section aria-label="Needs your answer" className="rounded-lg bg-amber-well p-3">
-      <h2 className="text-[15px] font-semibold">{title}</h2>
+      <h2 className="text-[.9375rem] font-semibold">{title}</h2>
       <p className="mt-1 break-words text-sm font-semibold">{get("site")}</p>
       <p className="my-1 text-sm">{text}</p>
       <form onSubmit={(e) => { e.preventDefault(); void done(); }}>
@@ -251,7 +252,7 @@ const when = (s: string) => new Date(s).toLocaleString(undefined,
 function PlannedTask({ p, failed }: { p: Planned; failed: (why: string) => void }) {
   const run = async () => {
     const r = await dp.runNow(p.id).catch((): Answer => ({ refused: "" }));
-    if (r.refused === undefined) dp.setOpen(false); else failed(r.refused);
+    if (r.refused === undefined) dp.setShape("bar"); else failed(r.refused);
   };
   return (
     <li className="flex items-start gap-2 py-1.5 text-sm">
@@ -278,11 +279,11 @@ function Question({ q }: { q: NonNullable<View["question"]> }) {
   const say = (yes: boolean) => {
     setSent(true);
     dp.goOn(q.task_id, q.kind, yes).catch(() => setSent(false));
-    if (yes) dp.setOpen(false);
+    if (yes) dp.setShape("bar");
   };
   return (
     <section aria-label="Needs your answer" className="rounded-lg bg-amber-well p-3">
-      <h2 className="text-[15px] font-semibold">
+      <h2 className="text-[.9375rem] font-semibold">
         {plan ? "Start with this plan?" : "The saved steps no longer fit"}</h2>
       {plan ? <ol className="my-2 list-decimal space-y-1 pl-5 text-sm select-text">
         {q.lines.map((x, i) => <li key={i}>{x}</li>)}</ol>
@@ -344,8 +345,34 @@ const NOT_CONNECTED: Record<string, string> = {
   NO_MODEL_NAME: "Choose a model, or type its exact name.",
   NO_SAFE_STORE: "The key could not be saved in Windows Credential Manager.",
   BAD_OUTPUT: "The model answered, but not as expected. Another one may do better.",
+  HELD_BACK: "DeskPilot did not send the question, because its privacy rules forbid it.",
   NOT_SAVED: "The settings could not be saved.",
 };
+
+/** Which languages the person speaks. More than they need makes mistakes harder to notice. */
+function Languages({ all, failed }: { all: Language[]; failed: (why: string) => void }) {
+  const [now, setNow] = useState<string[] | null>(null);    // until the core has answered
+  const on = now ?? all.filter((x) => x.on).map((x) => x.code);
+  const set = async (code: string, yes: boolean) => {
+    const next = yes ? [...on, code] : on.filter((x) => x !== code);
+    if (!next.length) return;
+    setNow(next);
+    const r = await dp.speakLanguages(next).catch((): Answer => ({ refused: "" }));
+    if (r.refused !== undefined) failed("The languages could not be saved.");
+    setTimeout(() => setNow(null), 600);
+  };
+  return (
+    <fieldset className="mt-3">
+      <legend className="text-xs font-semibold text-soft">Languages I speak</legend>
+      <div className="mt-1 grid grid-cols-2 gap-x-3 gap-y-1 text-xs">
+        {all.map((x) => <Tick key={x.code} on={on.includes(x.code)}
+          set={(yes) => void set(x.code, yes)}>{x.name}{x.code !== "en" && `, ${x.own}`}</Tick>)}
+      </div>
+      <p className="mt-1 text-xs text-soft">Tick only yours, so that DeskPilot notices better when it
+        heard something wrong. It does not speak {all.filter((x) => !x.voice).map((x) => x.name)
+          .join(" and ")} yet, and shows its answers instead.</p>
+    </fieldset>);
+}
 
 /** Connects any AI model. The key is kept only in this form until it is sent, and then cleared. */
 function Model({ now }: { now: string | null }) {
@@ -442,7 +469,7 @@ function SavedTask({ s, film, failed }:
   const [values, setValues] = useState(s.inputs);
   const run = async () => {
     const r = await dp.runSaved(s.saved_id, values, film).catch((): Answer => ({ refused: "" }));
-    if (r.refused === undefined) dp.setOpen(false); else failed(r.refused);
+    if (r.refused === undefined) dp.setShape("bar"); else failed(r.refused);
   };
   const parts = s.request.split(SLOT);                       // text, number, text, number ...
   return (
@@ -597,10 +624,13 @@ function Microphone({ heard, failed, using }: {
     </button>);
 }
 
-function Panel({ v }: { v: View | null }) {
+type Place = "" | "details" | "saved" | "planned";
+
+/** `full`: the normal window. Otherwise the small one, which opens above the bar. */
+function Panel({ v, full }: { v: View | null; full: boolean }) {
   const [text, setText] = useState("");
   const [problem, setProblem] = useState("");
-  const [shown, setShown] = useState<"" | "details" | "saved">("");
+  const [shown, setShown] = useState<Place>("");
   const details = shown === "details";
   const [teaching, setTeaching] = useState(false);           // the line takes a correction now
   const [plan, setPlan] = useState(() => localStorage.getItem("plan") === "yes");
@@ -636,7 +666,7 @@ function Panel({ v }: { v: View | null }) {
       return setNote("Planned. You can see it under Saved.");
     }
     const r = await dp.start(text, plan, film).catch((): Answer => ({ refused: "" }));
-    if (r.refused === undefined) return dp.setOpen(false);   // out of the way while it works
+    if (r.refused === undefined) return dp.setShape("bar");   // out of the way while it works
     failed(r.refused);
     if (r.refused === "NO_MODEL") setShown("details");
   };
@@ -654,67 +684,45 @@ function Panel({ v }: { v: View | null }) {
   const browser = v?.browser === "msedge" ? "Edge" : "Chrome";
   const planned = v?.planned ?? [];
   const missed = planned.some((p) => p.state === "MISSED");
-  return (
-    <main className="w-[400px] rounded-xl border border-line bg-card p-2">
-      <h1 className="sr-only">DeskPilot</h1>
-      {(asks.length > 0 || v?.stopped || v?.question || shown || noBrowser) && (
-        <div className="mb-2 max-h-[440px] space-y-3 overflow-y-auto">
-          {v?.stopped && (
+  const urgent = <>
+    {v?.stopped && (
             <section role="alert" className="p-1">
-              <h2 className="text-[15px] font-semibold text-red">Stopped</h2>
+              <h2 className="text-[.9375rem] font-semibold text-red">Stopped</h2>
               <p className="mb-2 text-sm">Nothing new can be sent. An action that an application had
                 already accepted cannot be called back.</p>
               <Button onClick={() => void dp.clearStop()}>Clear Stop</Button>
             </section>)}
-          {v?.question && <Question key={v.question.task_id + v.question.kind} q={v.question} />}
-          {asks.map((a) => a.action === "web.your_turn" ? <YourTurn key={a.fingerprint} a={a} />
+    {v?.question && <Question key={v.question.task_id + v.question.kind} q={v.question} />}
+    {asks.map((a) => a.action === "web.your_turn" ? <YourTurn key={a.fingerprint} a={a} />
             : <Ask key={a.approval_id} a={a} />)}
-          {noBrowser && <section role="alert" className="p-1 text-sm">
-            <h2 className="text-[15px] font-semibold">{browser} could not be reached</h2>
+    {noBrowser && <section role="alert" className="p-1 text-sm">
+            <h2 className="text-[.9375rem] font-semibold">{browser} could not be reached</h2>
             <p>Open {browser} and go to{" "}
               <b className="select-text">{browser.toLowerCase()}://inspect/#remote-debugging</b>.
               Switch on remote debugging, start the task again, and press Allow when {browser} asks.</p>
-          </section>}
-          {details && (
-            <section aria-label="Details" className="p-1">
-              {v?.task && <>
-                <p className="line-clamp-3 text-sm select-text">{v.task.request}</p>
-                <ol className="mt-1 divide-y divide-line">
-                  {v.task.steps.map((s) => <Row key={s.operation_id} s={s} />)}</ol>
-                {v.task.film && <p className="mt-1 break-all text-xs text-soft select-text">
-                  Recording: {v.task.film}</p>}
-                {v.task.film === "" && <p className="mt-1 text-xs text-soft">
-                  Nothing could be recorded in this run.</p>}</>}
-              {!busy && v && <Model now={v.model} />}
-              {!busy && !!v?.tool_servers && <Tools failed={failed} />}
-              <div className="mt-2 text-xs">
-                <Tick on={saves ?? !!v?.saves_by_itself} set={(on) => { setSaves(on);
+          </section>}</>;
+  const settings = <>
+    {!busy && v && <Model now={v.model} />}
+    {!busy && !!v?.tool_servers && <Tools failed={failed} />}
+    <div className="mt-2 text-xs">
+      <Tick on={saves ?? !!v?.saves_by_itself} set={(on) => { setSaves(on);
                   dp.saveByItself(on).catch(() => { setSaves(null); failed(""); }); }}>
                   Save finished tasks and use them again</Tick></div>
-              <div className="mt-2 flex items-center gap-2 text-xs text-soft">
-                <span className="min-w-0 flex-1">{!v ? "" : v.shortcut ? `Stop: ${v.shortcut}`
-                  : "The keys for Stop are used by another program. Use the Stop button."}</span>
-                <Button onClick={() => void dp.quit()}>Quit</Button>
-              </div>
-            </section>)}
-          {shown === "saved" && (
-            <section aria-label="Saved" className="p-1">
-              {planned.length > 0 && <>
-                <h2 className="text-xs font-semibold text-soft">At a set time</h2>
-                <ul className="mb-3 divide-y divide-line">{planned.map((p) =>
-                  <PlannedTask key={p.id} p={p} failed={failed} />)}</ul></>}
-              <ul className="divide-y divide-line">{v?.saved.map((s) =>
+    {!!v && <Languages all={v.languages} failed={setProblem} />}</>;
+  const keys = !v ? "" : v.shortcut ? `Stop: ${v.shortcut}`
+                  : "The keys for Stop are used by another program. Use the Stop button.";
+  const savedTasks = <>
+    <ul className="divide-y divide-line">{v?.saved.map((s) =>
                 <SavedTask key={s.saved_id} s={s} film={film} failed={failed} />)}</ul>
-              {!!v?.lessons.length && <>
+    {!!v?.lessons.length && <>
                 <h2 className="mt-3 text-xs font-semibold text-soft">What you taught it</h2>
                 <ul>{v.lessons.map((x) => <li key={x.lesson_id} className="flex gap-2 py-1 text-sm">
                   <span className="min-w-0 flex-1 break-words">{x.lesson}</span>
                   <button type="button" className="text-xs underline"
-                    onClick={() => void dp.unteach(x.lesson_id)}>Forget</button></li>)}</ul></>}
-              <div className="mt-2 text-xs"><Tick on={film} set={setFilm}>Record the run</Tick></div>
-            </section>)}
-        </div>)}
-      {t.mood !== "off" && (
+                    onClick={() => void dp.unteach(x.lesson_id)}>Forget</button></li>)}</ul></>}</>;
+  const plannedTasks = <ul className="mb-3 divide-y divide-line">{planned.map((p) =>
+                  <PlannedTask key={p.id} p={p} failed={failed} />)}</ul>;
+  const talking = t.mood !== "off" && (
         <section aria-label="Talk" className="mb-1.5 px-1 text-sm">
           {v?.talk?.lines.slice(-3).map((x, i) => (
             <p key={i} className={`line-clamp-3 break-words select-text ${
@@ -722,19 +730,20 @@ function Panel({ v }: { v: View | null }) {
               <span className="sr-only">{x.who === "YOU" ? "You: " : "DeskPilot: "}</span>{x.text}</p>))}
           <p className={`text-xs font-semibold ${t.mood === "speaking" ? "text-pine" : "text-red"}`}>
             {MOODS[t.mood]}</p>
-        </section>)}
-      {(problem || t.problem) && <p role="alert" className="mb-1 px-1 text-sm text-red">
-        {problem || (REFUSED[t.problem] ?? REFUSED["TALK"])}</p>}
-      {!busy && <div className="flex items-center gap-2">
-        <span className="drag"><Mark tone="text-pine" busy={false} size={30} /></span>
+        </section>);
+  const trouble = (problem || t.problem) && <p role="alert" className="mb-1 px-1 text-sm text-red">
+        {problem || (REFUSED[t.problem] ?? REFUSED["TALK"])}</p>;
+  const write = <>
+    {!busy && <div className="flex items-center gap-2">
+        {!full && <span className="drag"><Mark tone="text-pine" busy={false} size={30} /></span>}
         <label htmlFor="task" className="sr-only">
           {teaching ? "What should it do differently next time?" : "What should DeskPilot do?"}</label>
         <input id="task" ref={box} value={text}
           placeholder={teaching ? "What should be different next time?" : "What should DeskPilot do?"}
           autoComplete="off" onChange={(e) => setText(e.target.value)}
           onKeyDown={(e) => { if (e.key === "Enter" && !e.nativeEvent.isComposing) void send();
-            if (e.key === "Escape") dp.setOpen(false); }}
-          className="min-w-0 flex-1 bg-transparent py-1.5 text-[15px] outline-none
+            if (e.key === "Escape" && !full) dp.setShape("bar"); }}
+          className="min-w-0 flex-1 bg-transparent py-1.5 text-[.9375rem] outline-none
             placeholder:text-soft" />
         <Microphone heard={(t) => { setText((old) => (old.trim() ? `${old.trim()} ` : "") + t);
             box.current?.focus(); }}
@@ -744,7 +753,7 @@ function Panel({ v }: { v: View | null }) {
         <Button kind="main" disabled={!text.trim()} onClick={() => void send()}>
           {teaching ? "Remember" : later ? "Plan" : "Start"}</Button>
       </div>}
-      {!busy && !teaching && text.trim() && (
+    {!busy && !teaching && text.trim() && (
         <div className="flex gap-4 px-1 pt-1.5 text-xs">
           {!later && <><Tick on={plan} set={(on) => { setPlan(on);
             localStorage.setItem("plan", on ? "yes" : "no"); }}>Show me the plan first</Tick>
@@ -757,22 +766,67 @@ function Panel({ v }: { v: View | null }) {
           <select value={repeat} aria-label="How often" className={FIELD}
             onChange={(e) => setRepeat(e.target.value as Planned["repeat"])}>
             {Object.entries(REPEATS).map(([k, t]) => <option key={k} value={k}>{t}</option>)}
-          </select></div>)}
-      {ended?.kept && !note && !text.trim() && !teaching && (
+          </select></div>)}</>;
+  const after = <>
+    {ended?.why && !note && !text.trim() && (
+        <p className="px-1 pt-1.5 text-sm text-red">The AI model did not go on.{" "}
+          {NOT_CONNECTED[ended.why] ?? "Its service gave no answer."}</p>)}
+    {ended?.kept && !note && !text.trim() && !teaching && (
         <p className="px-1 pt-1.5 text-xs">
           Saved. Next time I repeat these steps {ended.kept.needs_model
             ? "and ask the AI model only where it is needed." : "without the AI model."}
           {ended.kept.by_itself && <>{" "}<button type="button" className="text-soft underline"
             aria-label="Forget these steps" onClick={() => void forget(ended.kept!.saved_id)}>
             Forget</button></>}</p>)}
-      {ended && !text.trim() && (
+    {ended && !text.trim() && (
         <div className="flex gap-4 px-1 pt-1.5 text-xs">
           {ended.status === "COMPLETE" && !note && !ended.kept && !ended.repeats && <button type="button"
             className="font-semibold text-pine underline" onClick={() => void save()}>
             Save this task</button>}
           <button type="button" className="text-soft underline"
             onClick={() => { setTeaching(!teaching); setNote(""); box.current?.focus(); }}>
-            {teaching ? "Back" : "Correct it"}</button></div>)}
+            {teaching ? "Back" : "Correct it"}</button></div>)}</>;
+  if (full) return (
+    <Large v={v} shown={shown} go={setShown} note={note} missed={missed} pick={(x) => {
+        setShown(""); setText(x); box.current?.focus(); }}
+      parts={{ urgent, settings, keys, savedTasks, plannedTasks, talking, trouble, write, after }}
+      film={<Tick on={film} set={setFilm}>Record the run</Tick>}
+      stop={() => void stopNow(setProblem)} />);
+  return (
+    <main className="w-[400px] bg-card p-2">
+      <h1 className="sr-only">DeskPilot</h1>
+      {(asks.length > 0 || v?.stopped || v?.question || shown || noBrowser) && (
+        <div className="mb-2 max-h-[440px] space-y-3 overflow-y-auto">
+          {urgent}
+          {details && (
+            <section aria-label="Details" className="p-1">
+              {v?.task && <>
+                <p className="line-clamp-3 text-sm select-text">{v.task.request}</p>
+                <ol className="mt-1 divide-y divide-line">
+                  {v.task.steps.map((s) => <Row key={s.operation_id} s={s} />)}</ol>
+                {v.task.film && <p className="mt-1 break-all text-xs text-soft select-text">
+                  Recording: {v.task.film}</p>}
+                {v.task.film === "" && <p className="mt-1 text-xs text-soft">
+                  Nothing could be recorded in this run.</p>}</>}
+              {settings}
+              <div className="mt-2 flex items-center gap-2 text-xs text-soft">
+                <span className="min-w-0 flex-1">{keys}</span>
+                <Button onClick={() => void dp.quit()}>Quit</Button>
+              </div>
+            </section>)}
+          {shown === "saved" && (
+            <section aria-label="Saved" className="p-1">
+              {planned.length > 0 && <>
+                <h2 className="text-xs font-semibold text-soft">At a set time</h2>
+                {plannedTasks}</>}
+              {savedTasks}
+              <div className="mt-2 text-xs"><Tick on={film} set={setFilm}>Record the run</Tick></div>
+            </section>)}
+        </div>)}
+      {talking}
+      {trouble}
+      {write}
+      {after}
       <div className="flex items-center gap-3 px-1 pt-1 text-xs">
         <span role="status" className={`min-w-0 flex-1 ${note ? "text-pine" : tone}`}>
           {note || status}</span>
@@ -784,7 +838,9 @@ function Panel({ v }: { v: View | null }) {
         <button type="button" className="text-soft underline" aria-expanded={details}
           onClick={() => setShown(details ? "" : "details")}>Details</button>
         <button type="button" className="text-soft underline"
-          onClick={() => dp.setOpen(false)}>Close</button>
+          onClick={() => dp.setShape("full")}>Full window</button>
+        <button type="button" className="text-soft underline"
+          onClick={() => dp.setShape("bar")}>Close</button>
         {busy && <TalkButton off={false} />}
         {busy && <Button kind="stop" onClick={() => void stopNow(setProblem)}>Stop</Button>}
       </div>
@@ -792,43 +848,190 @@ function Panel({ v }: { v: View | null }) {
   );
 }
 
-/** Closed: a round button, or a thin strip while there is something to say. */
-function Closed({ v, seen }: { v: View | null; seen: string }) {
+const SMALLER = "M9 4v5H4M15 20v-5h5M9 9 4 4M15 15l5 5", LARGER = "M14 4h6v6M10 20H4v-6M20 4l-6 6M4 20l6-6";
+
+function Icon({ d, size = 18 }: { d: string; size?: number }) {
+  return <svg width={size} height={size} viewBox="0 0 24 24" fill="none" stroke="currentColor"
+    strokeWidth="2" strokeLinecap="round" strokeLinejoin="round" aria-hidden><path d={d} /></svg>;
+}
+
+/** What was done, in its order. A full mark means that the result was read back and is proven. */
+function Trail({ steps }: { steps: Step[] }) {
+  return (
+    <ol aria-label="Steps" className="mt-4">
+      {steps.map((s, i) => {
+        const [label, tone] = s.detail === "PERSON_SAID_NO" ? ["You said no", "text-soft"]
+          : STATES[s.state] ?? ["Working", "text-pine"];
+        const proven = s.state === "VERIFIED", working = !(s.state in STATES);
+        return (
+          <li key={s.operation_id} className="relative flex items-start gap-4 pb-4">
+            {i < steps.length - 1 && <span aria-hidden className={`absolute bottom-0 left-[.6875rem]
+              top-6 w-0.5 ${proven ? "bg-pine" : "bg-line"}`} />}
+            <svg viewBox="0 0 24 24" aria-hidden className={`size-6 shrink-0 ${tone} ${
+              working ? "turning" : ""}`}>
+              <circle cx="12" cy="12" r="9" fill={proven ? "currentColor" : "none"}
+                stroke="currentColor" strokeWidth="2.5"
+                strokeDasharray={working ? "16 42" : undefined} />
+              {proven && <path d="M8 12.4l2.7 2.7L16 9.6" fill="none" className="stroke-card"
+                strokeWidth="2.4" strokeLinecap="round" strokeLinejoin="round" />}</svg>
+            <span className="min-w-0 flex-1 text-base">{action(s.tool)}
+              <span className={`block text-sm ${tone}`}
+                title={s.grade ? `Evidence grade ${s.grade}` : s.detail ?? ""}>{label}
+                {proven && s.grade ? ` (${s.grade})` : ""}
+                {s.state === "UNCERTAIN" && <button type="button" className="ml-3 underline"
+                  onClick={() => void dp.checkAgain(s.operation_id)}>Check again</button>}
+              </span></span>
+          </li>);
+      })}
+    </ol>);
+}
+
+const EXAMPLES = ["What is 47 plus 38 in Calculator?", 'Open Notepad and write "Hello"',
+  "Make a list of the files in my DeskPilot folder"];
+type Parts = Record<"urgent" | "settings" | "keys" | "savedTasks" | "plannedTasks" | "talking"
+  | "trouble" | "write" | "after", ReactNode>;
+
+function Large({ v, shown, go, note, missed, pick, parts, film, stop }: { v: View | null;
+  shown: Place; go: (to: Place) => void; note: string; missed: boolean;
+  pick: (text: string) => void; parts: Parts; film: ReactNode; stop: () => void }) {
+  const [status, tone] = line(v), task = v?.task ?? null, busy = task?.status === "RUNNING";
+  const earlier = (v?.recent ?? []).filter((x) => x.task_id !== task?.task_id);
+  const nav = (to: Place, name: string, d: string, mark = 0) => (
+    <button type="button" aria-current={shown === to ? "page" : undefined} onClick={() => go(to)}
+      className={`flex w-full items-center gap-3 rounded-md px-3 py-2 text-left text-base ${
+        shown === to ? "bg-pine font-semibold text-pine-ink" : "hover:bg-line"}`}>
+      <Icon d={d} size={20} /><span className="flex-1">{name}</span>
+      {mark > 0 && <span className="text-sm">{mark}</span>}</button>);
+  const page = "mx-auto w-full max-w-[46rem] px-8 py-8";
+  return (
+    <div className="flex h-full bg-card">
+      <nav aria-label="Main" className="flex w-60 shrink-0 flex-col gap-1 bg-well p-4">
+        <div className="mb-6 flex items-center gap-2 px-1">
+          <Mark tone="text-pine" busy={busy && !v?.stopped} size={38} />
+          <h1 className="text-xl font-semibold">DeskPilot</h1></div>
+        {nav("", "Work", "M4 5h16M4 12h16M4 19h9")}
+        {nav("saved", "Saved tasks", "M6 4h12v16l-6-4-6 4z", v?.saved.length)}
+        {nav("planned", missed ? "Planned, one missed" : "Planned",
+          "M12 7v5l3 2M12 3a9 9 0 1 0 0 18 9 9 0 0 0 0-18", v?.planned.length)}
+        {nav("details", "Settings", "M4 7h9M17 7h3M4 17h3M11 17h9M15 5v4M9 15v4")}
+        <div className="mt-auto space-y-3">
+          <button type="button" onClick={() => dp.setShape("bar")} className="flex w-full items-center
+            gap-3 rounded-md border border-line px-3 py-2 text-left text-base hover:bg-line">
+            <Icon d={SMALLER} size={20} />Make small</button>
+          <p className="px-1 text-xs text-soft">{parts.keys}</p></div>
+      </nav>
+      <main className="min-w-0 flex-1 overflow-y-auto">
+        {shown === "" && <div className={page}>
+          <div className="mb-5 flex items-center gap-4">
+            <p role="status" className={`min-w-0 flex-1 text-3xl font-semibold ${
+              note ? "text-pine" : tone === "text-soft" ? "text-ink" : tone}`}>
+              {note || (status === "Ready" ? "What should I do?" : status)}</p>
+            {busy && <TalkButton off={false} />}
+            {busy && <Button kind="stop" className="px-5 py-2.5 text-base" onClick={stop}>
+              Stop</Button>}</div>
+          {!busy && <div className="mb-4 rounded-xl border-2 border-line bg-card px-3 py-2
+            focus-within:border-pine">{parts.write}</div>}
+          {parts.trouble}
+          {parts.talking}
+          <div className="space-y-4">{parts.urgent}</div>
+          {task && <section aria-label="This task" className="mt-6">
+            <p className="line-clamp-4 break-words text-lg select-text">{task.request}</p>
+            <div className="-mx-1">{parts.after}</div>
+            <Trail steps={task.steps} />
+            {task.film && <p className="break-all text-sm text-soft select-text">
+              Recording: {task.film}</p>}
+            {task.film === "" && <p className="text-sm text-soft">
+              Nothing could be recorded in this run.</p>}
+          </section>}
+          {!task && !earlier.length && <section aria-label="Examples" className="mt-6">
+            <h2 className="mb-2 text-base text-soft">Some things to try</h2>
+            <ul className="space-y-1">{EXAMPLES.map((x) => <li key={x}>
+              <button type="button" onClick={() => pick(x)} className="text-left text-lg underline
+                decoration-line underline-offset-4 hover:decoration-pine">{x}</button></li>)}</ul>
+          </section>}
+          {earlier.length > 0 && <section aria-label="Earlier" className="mt-8">
+            <h2 className="mb-1 text-base font-semibold">Earlier</h2>
+            <ul className="divide-y divide-line">{earlier.map((x) => {
+              const [how, color] = OUTCOMES[x.status] ?? [words(x.status), "text-soft"];
+              return <li key={x.task_id} className="flex items-baseline gap-4 py-2">
+                <button type="button" title="Write this again" onClick={() => pick(x.request)}
+                  className="min-w-0 flex-1 truncate text-left text-base hover:underline">
+                  {x.request}</button>
+                <span className={`text-sm ${color}`} title={how}>
+                  {x.steps ? `${x.proven} of ${x.steps} proven` : "Nothing done"}</span>
+                <time className="w-36 text-right text-sm text-soft">{when(x.at)}</time></li>;
+            })}</ul></section>}
+        </div>}
+        {shown === "saved" && <section aria-label="Saved" className={page}>
+          <h2 className="mb-1 text-3xl font-semibold">Saved tasks</h2>
+          <p className="mb-5 text-base text-soft">DeskPilot repeats these with the steps it learned.
+          </p>{parts.trouble}
+          {v?.saved.length || v?.lessons.length ? <>{parts.savedTasks}
+            <div className="mt-4 text-sm">{film}</div></>
+            : <p className="text-base">Nothing yet. A task is saved here when every action in it was
+              proven.</p>}
+        </section>}
+        {shown === "planned" && <section aria-label="Planned" className={page}>
+          <h2 className="mb-1 text-3xl font-semibold">Planned</h2>
+          <p className="mb-5 text-base text-soft">These start by themselves while DeskPilot is open.
+          </p>{parts.trouble}
+          {v?.planned.length ? parts.plannedTasks : <p className="text-base">Nothing yet. Write a
+            task under Work and tick “At a set time”.</p>}
+        </section>}
+        {shown === "details" && <section aria-label="Settings" className={page}>
+          <h2 className="mb-5 text-3xl font-semibold">Settings</h2>
+          {parts.trouble}
+          {busy && <p className="text-base text-soft">The AI model can be changed when this task has
+            ended.</p>}
+          {parts.settings}
+          <div className="mt-8 flex items-center gap-4 border-t border-line pt-4">
+            <p className="flex-1 text-sm text-soft">Closing the window only makes DeskPilot small.
+              Quit ends it, and planned tasks do not start.</p>
+            <Button onClick={() => void dp.quit()}>Quit DeskPilot</Button></div>
+        </section>}
+      </main>
+    </div>);
+}
+
+/** The bar: what it does now, Stop, and the ways to open it. */
+function Bar({ v }: { v: View | null }) {
   const [problem, setProblem] = useState("");
   const waiting = (v?.waiting.length ?? 0) + (v?.question ? 1 : 0), busy = v?.task?.status === "RUNNING";
   const [status, tone] = line(v), mood = useTalk().mood;
   const says = v?.stopped ? "DeskPilot is stopped" : waiting ? "DeskPilot needs your answer"
     : busy ? "DeskPilot is working" : "Open DeskPilot";
   const label = mood === "off" ? says : `${says}. The microphone is on. ${MOODS[mood]}`;
-  const strip = v?.stopped || waiting || busy || (v?.task && v.task.task_id !== seen);
-  const mark = mood !== "off" ? <TalkMark mood={mood} size={strip ? 34 : 46} /> : <Mark tone={v?.stopped || waiting ? tone : "text-pine"}
-    busy={busy && !v?.stopped && !waiting} size={strip ? 34 : 46} />;
-  if (!strip) return (
-    <button type="button" aria-label={label} title={label} onClick={() => dp.setOpen(true)}
-      className="m-1 grid size-16 place-items-center rounded-full border border-line bg-card">
-      {mark}</button>);
+  const mark = mood !== "off" ? <TalkMark mood={mood} size={34} /> : <Mark
+    tone={v?.stopped || waiting ? tone : "text-pine"} busy={busy && !v?.stopped && !waiting}
+    size={34} />;
   return (
-    <div className="flex w-[300px] items-center gap-2 rounded-full border border-line bg-card p-1.5
-      pr-2">
-      <button type="button" aria-label={label} title={label} onClick={() => dp.setOpen(true)}
-        className="flex min-w-0 flex-1 items-center gap-2 text-left">
-        {mark}<span className={`truncate text-sm ${tone}`}>{problem || status}</span></button>
+    <div className="flex w-[340px] items-center gap-2 bg-card p-1.5 pr-2">
+      <span className="drag" title="Move">{mark}</span>
+      <button type="button" aria-label={label} title={label} onClick={() => dp.setShape("panel")}
+        className="flex min-w-0 flex-1 items-center self-stretch text-left">
+        <span className={`truncate text-sm ${tone}`}>{problem || status}</span></button>
       {busy && !v?.stopped && <Button kind="stop" onClick={() => void stopNow(setProblem)}>
         Stop</Button>}
+      {(!busy || mood !== "off") && <TalkButton off={false} />}
+      <button type="button" aria-label="Full window" title="Full window"
+        onClick={() => dp.setShape("full")} className="grid size-9 shrink-0 place-items-center
+          rounded-full bg-well"><Icon d={LARGER} /></button>
     </div>
   );
 }
 
 function App() {
   const [v, setView] = useState<View | null>(null);
-  const [open, setOpen] = useState(false);
-  const [seen, setSeen] = useState("");                      // the finished task already looked at
+  const [shape, setShape] = useState<Shape | null>(null);
   useEffect(() => {
     dp.onView((x) => { setView(x); talk.seen(x); });
-    dp.onOpen(setOpen);
+    dp.onShape(setShape);
   }, []);
-  const ended = v?.task && v.task.status !== "RUNNING" ? v.task.task_id : "";
-  useEffect(() => { if (open && ended) setSeen(ended); }, [open, ended]);
-  return <Fit>{open ? <Panel v={v} /> : <Closed v={v} seen={seen} />}</Fit>;
+  useLayoutEffect(() => {
+    document.documentElement.classList.toggle("large", shape === "full");
+  }, [shape]);
+  if (!shape) return null;
+  if (shape === "full") return <Panel v={v} full />;
+  return <Fit key={shape}>{shape === "panel" ? <Panel v={v} full={false} /> : <Bar v={v} />}</Fit>;
 }
 createRoot(document.getElementById("root")!).render(<App />);

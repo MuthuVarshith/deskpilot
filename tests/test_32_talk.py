@@ -95,7 +95,7 @@ def small(core, e):
     p = Program.__new__(Program)
     p.core, p.data, p.current, p.question = core, e.data, None, None
     p.agent_config, p.lock, p.films, p.servers = {"model": "m"}, threading.Lock(), {}, {}
-    p.begun, p.leaning = [], set()
+    p.begun, p.leaning, p.earlier = [], set(), {}
     p.start_agent = lambda task_id, steps=None, plan=False: p.begun.append(core.asked(task_id))
     p.simple = lambda text: text in ("open chrome", "నోట్‌ప్యాడ్")
     p.talk = Talk(p)

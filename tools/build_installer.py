@@ -1,7 +1,8 @@
 """Windows only: put DeskPilot, its own Python and the panel into one folder, and make the
 installer from it. Everything downloaded here is checked against a fixed hash.
 
-    python tools/get_sqlite.py                      first, and build the panel in desktop
+    python tools/get_sqlite.py                      first
+    python tools/get_webview.py                     and build the panel in desktop
     python tools/build_installer.py                 writes build/DeskPilot-Setup-<version>.exe
 """
 
@@ -26,7 +27,9 @@ INNO = ("https://github.com/jrsoftware/issrc/releases/download/is-6_7_1/innosetu
 # These lines are all that the installed Python looks at. PYTHONPATH, another Python on the
 # computer and the user's own packages play no part. Paths start at the python folder.
 PATHS = "python313.zip\n.\n..\\src\nimport site\n"
-PANEL = ("package.json", "dist", "node_modules/electron/dist")
+# Parts of the packages that DeskPilot never loads: AVIF pictures, help pages, a text editor, tests.
+UNUSED = ("PIL/_avif*.pyd", "PyWin32.chm", "pythonwin/scintilla.dll", "*/test", "*/tests",
+          "**/demos", "**/*.pyi", "**/*.lib")
 
 
 def fetch(url: str, sha256: str) -> bytes:
@@ -41,18 +44,14 @@ def copy_program(root: Path, app: Path) -> None:
     """The same layout as in the repository, so the program finds its parts in the same way."""
     if not (root / "src/deskpilot/core/db/bin/sqlite3.dll").exists():
         sys.exit("SQLite is missing. Run: python tools/get_sqlite.py")
+    if not (root / "src/deskpilot/shell/bin/WebView2Loader.dll").exists():
+        sys.exit("WebView2 is missing. Run: python tools/get_webview.py")
+    if not (root / "desktop/dist/panel.html").exists():
+        sys.exit("The panel is not built. In desktop: npm ci, then npm run build")
     shutil.copytree(root / "src/deskpilot", app / "src/deskpilot",
                     ignore=shutil.ignore_patterns("__pycache__"))
     shutil.copy2(root / "LICENSE", app / "LICENSE")
-    for name in PANEL:
-        source, target = root / "desktop" / name, app / "desktop" / name
-        if source.is_dir():
-            shutil.copytree(source, target)
-        elif source.exists():
-            target.parent.mkdir(parents=True, exist_ok=True)
-            shutil.copy2(source, target)
-        else:
-            sys.exit(f"The panel is not built: {source} is missing")
+    shutil.copytree(root / "desktop/dist", app / "desktop/dist")
 
 
 def add_python(app: Path) -> None:
@@ -64,6 +63,11 @@ def add_python(app: Path) -> None:
                     "--only-binary", ":all:", "--no-compile", "--target", str(packages),
                     "-r", str(ROOT / "requirements-runtime.lock")], check=True)
     shutil.rmtree(packages / "bin", ignore_errors=True)      # start scripts for this machine
+    for part in {x for pattern in UNUSED for x in packages.glob(pattern)}:
+        if part.is_dir():
+            shutil.rmtree(part)
+        else:
+            part.unlink(missing_ok=True)
     # Compiled once here, so the first start is not slow. File times change on the way.
     subprocess.run([str(python / "python.exe"), "-m", "compileall", "-q", "-j", "0",
                     "--invalidation-mode", "unchecked-hash",

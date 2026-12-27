@@ -174,7 +174,7 @@ export class Talk {
 
   /** What counts at once: a stop, or a simple command that the core has started. */
   private async act(s: Session, r: Heard): Promise<string> {
-    if (r.started) this.dp.setOpen(false);                  // out of the way while it works
+    if (r.started) this.dp.setShape("bar");                  // out of the way while it works
     if (!r.stop) return "";
     this.drop(s);
     if (await this.dp.stop().catch(() => false)) return "";
@@ -300,6 +300,6 @@ export class Talk {
     }
     if (this.s !== s) return;
     if (r?.refused !== undefined) this.tell(r.refused);
-    else this.dp.setOpen(false);                            // out of the way while it works
+    else this.dp.setShape("bar");                            // out of the way while it works
   }
 }

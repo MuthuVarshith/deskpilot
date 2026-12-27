@@ -8,22 +8,22 @@ license-files = ["LICENSE"]
 requires-python = ">=3.12"
 dependencies = [
   "alembic>=1.20,<2",
-  "playwright==1.66.1",
   "openpyxl>=3.1,<4",
   "pydantic>=2.14,<3",
   "rfc8785>=0.1.4,<0.2",
   "sqlalchemy>=2.1,<2.2",
   "keyring>=25.7,<26",
   "mcp==2.4.1",
-  "numpy>=2.5,<3",
   "pillow>=12,<13",
-  "sherpa-onnx==2.0.4",
   "pywin32>=312; sys_platform == 'win32'",
   "comtypes==1.5.1; sys_platform == 'win32'",
+  "pythonnet==3.2.1; sys_platform == 'win32'",
 ]
 
 [project.optional-dependencies]
-dev = ["fastapi>=0.168", "uvicorn>=0.58", "pytest>=9", "hypothesis>=6.179", "psutil>=7",
+# Not in the installer. setup_voice.py fetches the same files together with the speech models.
+speech = ["numpy>=2.5,<3", "sherpa-onnx==2.0.4"]
+dev = ["playwright==1.66.1", "fastapi>=0.168", "uvicorn>=0.58", "pytest>=9", "hypothesis>=6.179", "psutil>=7",
   "cloudpickle>=3.1; sys_platform == 'win32'"]
 
 [build-system]

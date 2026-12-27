@@ -11,12 +11,21 @@ from pathlib import Path
 from .config import home, settings
 
 DESKTOP = Path(__file__).parents[2] / "desktop"       # the installer keeps the same layout
+LIBRARY = Path(__file__).parent / "shell" / "bin"     # tools/get_webview.py
 RUNNING = "DeskPilotRunning"                          # the installer looks for this name
 
 
 def shell_command() -> list[str]:
-    exe = "electron.exe" if sys.platform == "win32" else "electron"
-    return [str(DESKTOP / "node_modules" / "electron" / "dist" / exe), str(DESKTOP)]
+    exe = sys.executable
+    if sys.platform == "win32":
+        from .supervisor.windows_job import interpreter
+        exe = interpreter()[0]
+    return [exe, "-X", "utf8", "-m", "deskpilot.shell.main"]
+
+
+def ready() -> bool:
+    return (DESKTOP / "dist" / "panel.html").exists() and (
+        sys.platform != "win32" or (LIBRARY / "WebView2Loader.dll").exists())
 
 
 def only_one(data: Path):
@@ -44,8 +53,9 @@ def main() -> int:
     data.mkdir(parents=True, exist_ok=True, mode=0o700)
     held = only_one(data)                         # noqa: F841 - open until this process ends
     config, shell = settings(folder), shell_command()
-    if not Path(shell[0]).exists() or not (DESKTOP / "dist" / "main.js").exists():
-        raise SystemExit("The panel is not built. In desktop: npm ci, then npm run build")
+    if not ready():
+        raise SystemExit("The panel is not built. Run python tools/get_webview.py, and in desktop: "
+                         "npm ci, then npm run build")
     if sys.platform == "win32":
         from .supervisor.windows import WindowsSupervisor
         return WindowsSupervisor(data, "deskpilot.core.main",
@@ -71,7 +81,7 @@ def start() -> int:
         try:
             code = main()
             if code:
-                tell("DeskPilot has closed, because its button could not stay open. The reason may "
+                tell("DeskPilot has closed, because its window could not stay open. The reason may "
                      f"be in {data / 'stderr.log'}")
             return code
         except SystemExit as why:

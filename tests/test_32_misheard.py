@@ -14,7 +14,6 @@ from tests.test_19_panel import (  # noqa: F401
     desk,
     pytestmark,
     says,
-    screen,
 )
 
 HEARD = 'Open calcolator and write "Good morning"'
