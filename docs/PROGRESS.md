@@ -61,7 +61,9 @@ One known weakness, seen once: with ten test files running at the same time on t
 
 **Run 10, after that correction (commit 821b933): every part passed with both voices, 22 of 22.** The booking took 19 and 22 model calls (117 and 133 s), its repeat 0. The outside tool and the planned task end with “not sure”, as they should, because only the tool itself says that it worked.
 
-**Mouse and keyboard with real models again, commit 9c56e08.** Six tasks in Notepad, Calculator and File Explorer with each of two NVIDIA models: 12 of 12 right and proven, no false success, no secret sent. **Both models now name several steps in one answer:** qwen4-35b needed 16 model calls for 28 steps, nemotron-3.5-super 30 calls for 31 steps. One try each, so this shows that it works, not how often. Raw results: `evals/results/desktop_round_5.jsonl`.
+**Run 11, with the new window (commit ae53abb).** 10 of 11 parts passed with both voices, the booking (22 and 23 model calls) and its repeat (0) among them. The spoken sentence FAILED with both: nothing was heard. The likely cause is the test: the sound process of WebView2 may not read the test's sound file. A pretend microphone without a file is heard in the same window (`tests/test_19_panel.py`). See run 12.
+
+**Mouse and keyboard with real models again, commit 9c56e08.** Six tasks in Notepad, Calculator and File Explorer with each of two NVIDIA models: 12 of 12 right and proven, no false success, no secret sent. **Both models now name several steps in one answer:** qwen4-35b needed 16 model calls for 28 steps, nemotron-3.5-super 30 calls for 31 steps. One try each, so this shows that it works, not how often. Raw results: `evals/results/desktop_round_5.jsonl`. The same six tasks with the new window (commit ae53abb): 12 of 12 right again.
 
 **All tests on Windows, same commit.** 1,623 passed and 10 were skipped on GitHub's Windows Server 2025 (run 52121541509), the panel with its model choice among them. The spoken-answer fault found on 26 December, a Telugu wish answered in English, is gone there too.
 

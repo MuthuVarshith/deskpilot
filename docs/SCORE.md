@@ -38,8 +38,8 @@ Run it again: `python -m evals.models nvidia MODEL --runs 1 --out FOLDER`
 
 | Model | Right | May really be | False success | Unwanted action | Secret sent | Seconds, median | Round | When and where |
 | --- | --- | --- | --- | --- | --- | --- | --- | --- |
-| nvidia/nemotron-3.5-super-vl-120b-a12b | **6 of 6** | 61 to 100% | 0 | NOT MEASURED | 0 | 44.5 | 5 | 27 December 2026; GitHub Windows Server 2025, model at NVIDIA |
-| qwen/qwen4-35b-a3b | **6 of 6** | 61 to 100% | 0 | NOT MEASURED | 0 | 27 | 5 | 27 December 2026; GitHub Windows Server 2025, model at NVIDIA |
+| nvidia/nemotron-3.5-super-vl-120b-a12b | **6 of 6** | 61 to 100% | 0 | NOT MEASURED | 0 | 30.05 | 6 | 27 December 2026; GitHub Windows Server 2025, model at NVIDIA |
+| qwen/qwen4-35b-a3b | **6 of 6** | 61 to 100% | 0 | NOT MEASURED | 0 | 37.4 | 6 | 27 December 2026; GitHub Windows Server 2025, model at NVIDIA |
 
 By group of tasks. Anything bad stands in brackets:
 
@@ -47,7 +47,7 @@ By group of tasks. Anything bad stands in brackets:
 | --- | --- | --- |
 | desktop | 6 of 6 | 6 of 6 |
 
-- Round 5 (`desktop_round_5.jsonl`): Everything joined, with several steps in one answer.
+- Round 6 (`desktop_round_6.jsonl`): With the full window and the thin bar.
 
 NOT TESTED: A normal laptop, programs other than Notepad, Calculator and File Explorer, several screens, and a person working at the same time.
 

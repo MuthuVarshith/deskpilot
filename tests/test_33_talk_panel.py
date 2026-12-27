@@ -304,9 +304,9 @@ def test_a_talk_goes_on_while_the_panel_is_closed(talk):
 def test_speaking_over_it_pauses_and_a_noise_lets_it_go_on(talk):
     t = talk()
     t.put("answers", [{"refused": "NOTHING_HEARD"}])
+    t.start()                                             # first, or “Listening” may be over at once
     t.put("says", [{"id": "a", "text": "A long answer", "seconds": 3, "starts": False},
                    {"id": "b", "text": "and its end", "seconds": 0.3, "starts": False}])
-    t.start()
     t.state("Speaking")
     begun = time.time()
     t.say(0.5)
@@ -321,8 +321,8 @@ def test_speaking_over_it_pauses_and_a_noise_lets_it_go_on(talk):
 def test_real_words_drop_the_rest(talk):
     t = talk()
     t.put("answers", [{"text": "no, the other file"}])
-    t.put("says", [{"id": "a", "text": "A very long answer", "seconds": 8, "starts": True}])
     t.start()
+    t.put("says", [{"id": "a", "text": "A very long answer", "seconds": 8, "starts": True}])
     t.state("Speaking")
     begun = time.time()
     t.say(0.5)
