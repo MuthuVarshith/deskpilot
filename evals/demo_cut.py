@@ -1,6 +1,8 @@
 """The short film and the pictures for README.md, from what evals/demo.py brought back:
 
-    python -m evals.demo_cut FOLDER docs/media
+    python -m evals.demo_cut FOLDER docs/media [PART ...]
+
+With names of parts, only those are used.
 
 Nothing is staged here: parts are left out or played faster without sound, and the line below the
 picture says how much faster. A part that did not pass is not shown at all, and is named in the
@@ -34,16 +36,19 @@ def cuts(marks: list[dict], passed: set[str], length: float) -> list[tuple]:
         go, done = at("talk", "started"), at("talk", "done")
         back = at("talk", "read back")
         out += [(at("talk", "begin"), back, 1,
-                 "Talk to it, here in Telugu: “open Notepad and write namaskaram”"),
+                 "Talk to it: “Open Notepad and write good morning”"),
                 (back, go, 1, "It says what it heard, and leaves time to object"),
                 (go, done, 2, "A real AI model works with mouse and keyboard"),
                 (done, at("talk", "end"), 1, "It reads Notepad again, then answers aloud")]
     if "quick" in passed:
         out.append((at("quick", "begin"), at("quick", "end"), 1,
                     "Short commands start at once, without any AI model"))
+    if "others" in passed:
+        out.append((at("others", "begin"), at("others", "end"), 1,
+                    "The same in Hindi, Telugu and Kannada"))
     if "plan" in passed:
         a, b, yes, done = (at("plan", x) for x in ("model", "shown", "yes", "done"))
-        out += [(at("plan", "begin"), a, 1, "Or type, and ask for the plan first"),
+        out += [(at("plan", "begin"), a, 1, "Type a task, and ask for the plan first"),
                 (a, b, 4, "The AI model makes a plan"),
                 (b, yes, 1, "Nothing starts before the yes"),
                 (yes, done, 4, "A sum in Calculator"),
@@ -93,8 +98,10 @@ def run(*args: object) -> None:
 
 def main() -> int:
     got, out = map(Path, sys.argv[1:3])
+    only = set(sys.argv[3:])
     told = json.loads((got / "marks.json").read_text("utf-8"))
-    passed = {r["part"] for r in told["results"] if r["result"] == "PASSED"}
+    passed = {r["part"] for r in told["results"] if r["result"] == "PASSED"
+              and (not only or r["part"] in only)}
     left_out = [r["part"] for r in told["results"] if r["part"] not in passed]
     film = got / "screen.mp4"
     length = float(subprocess.run(

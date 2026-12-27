@@ -24,7 +24,7 @@ import wave
 from array import array
 from pathlib import Path
 
-from evals.whole import GREETING, NotTested, Site, Whole, notepad_texts, until
+from evals.whole import NotTested, Site, Whole, notepad_texts, until
 
 SIZE = (1280, 720)
 SHOW = Path(__file__).parents[1] / "testlab" / "show_panel.js"
@@ -33,6 +33,8 @@ SHOW = Path(__file__).parents[1] / "testlab" / "show_panel.js"
 SUM, RESULT = "Open the calculator and work out 1234 times 56.", "69104"
 QUICK = ('Open Notepad and write "Call Asha on Monday".', "What is 24 times 17?",
          "Put calculator on the right")
+OTHERS = ("कैलकुलेटर खोलो", "నోట్‌ప్యాడ్ తెరువు", "ಕ್ಯಾಲ್ಕುಲೇಟರ್ ತೆರೆ")       # open Calculator, Notepad
+SPOKEN = "good morning"                            # what the made voice wants in Notepad
 # Remembers when the page opened the microphone and what it played. It changes nothing.
 LISTEN = """() => { window.heard = { mic: 0, said: [] };
   const mic = navigator.mediaDevices.getUserMedia.bind(navigator.mediaDevices);
@@ -201,12 +203,41 @@ class Demo(Whole):
         lines = said.all_inner_texts()
         self.picture("panel-answer")
         self.button("End the talk").click()
-        return says == "COMPLETE" and [x.strip() for x in found] == [GREETING], {
+        return says == "COMPLETE" and [x.strip(" .\r\n").lower() for x in found] == [SPOKEN], {
             "deskpilot_says": says, "in_notepad": found, "talk": lines}
 
     def sum_shown(self) -> bool:
         from evals.desktop import shown
         return shown(RESULT)(self.docs)
+
+    def command(self, words: str) -> list:
+        self.ready()
+        self.line.press_sequentially(words, delay=45)
+        self.page.get_by_label("Show me the plan first").uncheck()
+        time.sleep(0.5)
+        before, begun = self.tasks(), time.monotonic()
+        self.button("Start", exact=True).click()
+        until(lambda: self.tasks() > before, 20)
+        says = self.ended(60)
+        took = round(time.monotonic() - begun, 1)
+        time.sleep(1.5)
+        return [words, says, took]
+
+    def others(self):
+        """The same without a model in Hindi, Telugu and Kannada."""
+        from evals.desktop import windows as shown
+        calls, took, opened = self.model_calls(), [], []
+        for i, words in enumerate(OTHERS):
+            tidy()
+            took.append(self.command(words))
+            kinds = {kind for _, kind, _ in shown()}
+            opened.append(("Notepad" if i == 1 else "CalcFrame") in kinds)
+            self.open()
+            time.sleep(1)
+            self.close()
+        calls = self.model_calls() - calls
+        return not calls and all(opened) and all(x[1] == "COMPLETE" for x in took), {
+            "seconds": took, "model_calls": calls, "really_opened": opened}
 
     def quick(self):
         """Three short commands, and what the computer shows after them."""
@@ -214,18 +245,8 @@ class Demo(Whole):
         import win32gui
 
         from evals.desktop import shown
-        calls, took = self.model_calls(), []
-        for words in QUICK:
-            self.ready()
-            self.line.press_sequentially(words, delay=45)
-            self.page.get_by_label("Show me the plan first").uncheck()
-            time.sleep(0.5)
-            before, begun = self.tasks(), time.monotonic()
-            self.button("Start", exact=True).click()
-            until(lambda n=before: self.tasks() > n, 20)
-            says = self.ended(60)
-            took.append([words, says, round(time.monotonic() - begun, 1)])
-            time.sleep(1.5)
+        calls = self.model_calls()
+        took = [self.command(words) for words in QUICK]
         left = win32gui.GetWindowRect(win32gui.FindWindow("CalcFrame", None))[0]
         found, right = notepad_texts(), shown("408")(self.docs)
         calls = self.model_calls() - calls
@@ -366,6 +387,7 @@ def main() -> int:
             t.part("talk", t.talk)
             tidy()
             t.part("quick", t.quick)
+            t.part("others", t.others)
             tidy()
             t.part("plan", t.plan)
             t.part("again", t.again)

@@ -2,24 +2,34 @@
 
 **A Windows desktop agent that proves what it did.** Tell it a task by typing or speaking. An AI model proposes each step, a separate part checks it and carries it out, and then DeskPilot reads the application again to see what really happened. If it cannot tell, it says so.
 
-[![DeskPilot doing a task on a Windows test machine](docs/media/demo.gif)](docs/media/demo.mp4)
+**Made by Varshith Muthu** · [muthuvarshith290@gmail.com](mailto:muthuvarshith290@gmail.com)
 
-[Watch the demo video](docs/media/demo.mp4). It shows the real program on a test machine, with invented data.
+[![DeskPilot plans a sum, does it in Calculator and proves the result](docs/media/demo.gif)](docs/media/demo.mp4)
+
+[Watch the demo video](docs/media/demo.mp4), about one minute. It shows the real program on a test machine, with invented data.
 
 | | |
 | --- | --- |
-| ![The talk in the panel: what was heard, and DeskPilot's answers](docs/media/panel-answer.png) | ![The plan of a task, with Start and Don't start](docs/media/panel-plan.png) |
-| Talk with it, in one of four languages | The plan is shown first, if you want that |
-| ![Calculator with the right sum, and the proof of each step in the panel](docs/media/desktop.png) | ![A booking on an invented bus site, filled in up to the payment](docs/media/booking.png) |
-| It uses real programs, and proves each step | A booking on an invented site, up to the payment |
+| ![The plan of a task, with Start and Don't start](docs/media/panel-plan.png) | ![Calculator with the right sum, and the proof of each step in the panel](docs/media/desktop.png) |
+| The plan is shown first, if you want that | It uses real programs, and proves each step |
 
-These pictures and the video come from one run on GitHub's Windows Server 2025, with a real NVIDIA model. A program pressed the panel's buttons in the place of a person, the voice in the talk is a made one, and the bus site is invented. The short commands came later and are not in the video yet. Waiting is shown faster, and the video says so. DeskPilot normally keeps its panel out of screenshots; for these it was allowed.
+![A booking on an invented bus site, filled in up to the payment](docs/media/booking.png)
+
+A booking on an invented site. DeskPilot fills it in and stops before the payment.
+
+## English, Hindi, Telugu and Kannada
+
+![The same conversation in the panel in English, Hindi, Telugu and Kannada](docs/media/languages.png)
+
+Type or speak in any of the four. DeskPilot reads back what it heard and answers in the same language.
+
+<sub>The video and the first three pictures come from one run on GitHub's Windows Server 2025, with a real NVIDIA model. A program pressed the panel's buttons in the place of a person, and the bus site is invented. Waiting is shown faster, and the video says so. The conversation and the short commands are not in the video yet. The picture with four languages shows the real panel and DeskPilot's own sentences, but the spoken requests were put in by hand on Linux. DeskPilot normally keeps its panel out of screenshots; for these it was allowed.</sub>
 
 ## What it can do
 
 - **Work in applications** with a visible mouse pointer and the keyboard: Notepad, Calculator and File Explorer.
 - **Work on websites** in your own Chrome, in a tab of its own. It fills in forms and stops before the payment.
-- **Listen** in English, Telugu, Kannada and Hindi. Speech becomes text on your computer.
+- **Listen** in English, Hindi, Telugu and Kannada. Speech becomes text on your computer.
 - **Repeat without AI.** A proven task is saved by itself. Asked for again, it runs from the saved steps while they fit.
 - **Start later:** once, every day or every week, while the computer is on and DeskPilot is running.
 - **Use outside tools (MCP)** that run on your computer, after you allow each one.
@@ -130,4 +140,6 @@ $env:PYTHONPATH = "src"; python -m deskpilot
 | `testlab`, `evals` | Test applications, tasks, the scorer and the results |
 | `docs` | Design and results; start with [docs/README.md](docs/README.md) |
 
-Made by Varshith Muthu.
+## Contact
+
+Varshith Muthu, [muthuvarshith290@gmail.com](mailto:muthuvarshith290@gmail.com)

@@ -4,7 +4,7 @@ The first release. DeskPilot is a Windows desktop agent that proves what it did:
 
 ## What is in it
 
-- Tasks typed or spoken in English, Telugu, Kannada and Hindi. Speech is turned into text on your computer.
+- Tasks typed or spoken in English, Hindi, Telugu and Kannada. Speech is turned into text on your computer.
 - A spoken conversation, if you switch it on: DeskPilot reads back what it heard, leaves time to object, and answers aloud. The voices run on your computer. A spoken yes never answers an approval or a payment.
 - Short commands such as "open Chrome" or "scroll down" without an AI model, in the four languages.
 - Mouse and keyboard work in Notepad, Calculator and File Explorer, with a visible pointer.
@@ -40,3 +40,5 @@ The lists of words are not complete, and a page can disguise a paying button. Do
 - A real shop or booking site beyond its first page. The one try, at Dick Smith, ended at a CAPTCHA.
 
 All measured results, failures included, are in [SCORE.md](https://github.com/MuthuVarshith/deskpilot/blob/main/docs/SCORE.md) and [PROGRESS.md](https://github.com/MuthuVarshith/deskpilot/blob/main/docs/PROGRESS.md).
+
+Made by Varshith Muthu, muthuvarshith290@gmail.com.
