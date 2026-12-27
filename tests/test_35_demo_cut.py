@@ -24,3 +24,11 @@ def test_pieces_follow_each_other_and_a_question_is_shown_at_its_own_speed():
     assert all(a[1] <= b[0] for a, b in zip(got, got[1:], strict=False))
     assert next(s for a, _, s, _ in got if a == 50) == 1
     assert got[-1][1] == 92                         # not past the end of the film
+
+
+def test_the_full_window_comes_first():
+    got = cuts([mark(0, "begin", part="window"), mark(5, "started"), mark(9, "done"),
+                mark(14, "settings"), mark(20, "end", part="window"),
+                *({**m, "at": m["at"] + 20} for m in MARKS)], {"window", "plan"}, 200)
+    assert [x[:2] for x in got[:4]] == [(0, 5), (5, 9), (9, 14), (14, 20)]
+    assert got[4][0] == 21

@@ -69,7 +69,7 @@ One known weakness, seen once: with ten test files running at the same time on t
 
 **Joined with the simple commands and the spoken ones (26 December, 22:48 UTC).** On Linux every test passes, and the 708 runs of the sweep have 0 bad. On Windows (run 52019385999, the same program code) the main tests, the website tests (147) and the commands in real windows pass; in the panel part 44 of 45 pass. The one that fails showed a real fault: after a wish in Telugu, steps done without a model were answered with an English sentence. That is corrected. The rest was tested on 27 December, see run 9 above.
 
-Seventeen tries in ten runs. The booking with a real model was filled in right in 10 of 11 tries on the invented site, and DeskPilot said so itself in 8. This shows that it can work, not how often. In run 2 the waiting was for NVIDIA's free service, which answered much more slowly. The saved task does not depend on it.
+Nineteen tries in eleven runs. The booking with a real model was filled in right in 12 of 13 tries on the invented site, and DeskPilot said so itself in 10. This shows that it can work, not how often. In run 2 the waiting was for NVIDIA's free service, which answered much more slowly. The saved task does not depend on it.
 
 **Found in the safety check of the new code and fixed:** in Notepad's “Save as” and “Open” windows the model could name any file on the computer. It could have written a program file or DeskPilot's own settings, or read a text file outside the user's folders. Now only the full path of a text file inside the chosen folders is accepted (SECURITY_MODEL.md section 8, `tests/test_28_file_dialog.py`).
 

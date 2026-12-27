@@ -30,6 +30,7 @@ SIZE = (1280, 720)
 
 
 SUM, RESULT = "Open the calculator and work out 1234 times 56.", "69104"
+EXAMPLE = "What is 47 plus 38 in Calculator?"      # one that DeskPilot's own window offers
 QUICK = ('Open Notepad and write "Call Asha on Monday".', "What is 24 times 17?",
          "Put calculator on the right")
 OTHERS = ("कैलकुलेटर खोलो", "నోట్‌ప్యాడ్ తెరువు", "ಕ್ಯಾಲ್ಕುಲೇಟರ್ ತೆರೆ")       # open Calculator, Notepad
@@ -149,15 +150,15 @@ class Demo(Whole):
         print("MARK", json.dumps(self.marks[-1], ensure_ascii=False), flush=True)
 
     def picture(self, name: str) -> None:
-        """The panel alone, drawn by itself at three times its size, on nothing."""
+        """The panel alone, drawn by itself larger than it is, on nothing."""
         self.mark("picture", name=name)
-        box = self.page.locator("main").bounding_box()
+        box = self.page.locator("#root > *").first.bounding_box()
         assert box
         self.lens.send("Emulation.setDefaultBackgroundColorOverride",
                        {"color": {"r": 0, "g": 0, "b": 0, "a": 0}})
         try:
             r = self.lens.send("Page.captureScreenshot", {
-                "format": "png", "clip": {**box, "scale": 3}})
+                "format": "png", "clip": {**box, "scale": 3 if box["width"] < 500 else 2}})
         finally:
             self.lens.send("Emulation.setDefaultBackgroundColorOverride")
         (self.out / f"{name}.png").write_bytes(base64.b64decode(r["data"]))
@@ -177,7 +178,43 @@ class Demo(Whole):
             self.picture("panel-your-turn")
         return super().answer()
 
+    def large(self) -> None:
+        self.button("Full window").click()
+        self.page.get_by_role("navigation", name="Main").wait_for()
+
+    def small(self) -> None:
+        self.button("Make small").click()
+        self.button("Full window").wait_for()
+
     # -- the parts ----------------------------------------------------------------------
+
+    def window(self):
+        """The full window: an example is pressed, it makes itself small, and shows the proof."""
+        from evals.desktop import shown
+        self.large()
+        time.sleep(3)
+        self.picture("window-first")
+        self.button(EXAMPLE).click()
+        time.sleep(1.5)
+        before = self.tasks()
+        self.button("Start", exact=True).click()
+        until(lambda: self.tasks() > before, 20)
+        self.mark("started")
+        says, right = self.ended(300), shown("85")(self.docs)
+        self.mark("done")
+        time.sleep(2)
+        self.large()
+        time.sleep(3)
+        self.picture("window-done")
+        self.mark("settings")
+        self.button("Settings").click()
+        time.sleep(3)
+        self.picture("window-settings")
+        self.button("Work", exact=True).click()
+        time.sleep(1)
+        self.small()
+        return says == "COMPLETE" and right, {
+            "deskpilot_says": says, "right_sum_in_calculator": right}
 
     def talk(self):
         """One spoken sentence: read back, done, and answered aloud."""
@@ -282,13 +319,11 @@ class Demo(Whole):
             "model_calls": self.model_calls() - calls}
 
     def proof(self, of: str) -> None:
-        """What the panel says at the end, with every step."""
-        self.open()
-        time.sleep(1)
-        self.button("Details").click()
-        time.sleep(3)
-        self.picture(f"panel-proof-{of}")
-        self.button("Details").click()
+        """What the full window says at the end, with every step."""
+        self.large()
+        time.sleep(4)
+        self.picture(f"window-proof-{of}")
+        self.small()
 
     def again(self):
         """The same words again: from the saved steps."""
@@ -319,7 +354,6 @@ class Demo(Whole):
         self.mark("done")
         time.sleep(2)
         self.proof("book")
-        self.close()
         return r
 
     def sounds(self) -> None:
@@ -384,6 +418,8 @@ def main() -> int:
             screen = Screen(out / "screen.mp4")
             t = Demo(page, folder, docs, seconds, tool, site, screen, out)
             time.sleep(2)
+            t.part("window", t.window)
+            tidy()
             t.part("talk", t.talk)
             tidy()
             t.part("quick", t.quick)

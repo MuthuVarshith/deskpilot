@@ -4,9 +4,11 @@ The first release. DeskPilot is a Windows desktop agent that proves what it did:
 
 ## What is in it
 
-- Tasks typed or spoken in English, Hindi, Telugu and Kannada. Speech is turned into text on your computer.
+- A full window with your work and its proof, saved tasks, planned tasks and settings. While DeskPilot works, it is only a thin bar with the current step and Stop.
+- Tasks typed or spoken. Speech is turned into text on your computer, in 13 languages: English, Hindi, Telugu, Kannada, Tamil, Malayalam, Marathi, Bengali, Gujarati, Punjabi, Odia, Assamese and Nepali.
+- The AI model of your choice, with your own key or on your own computer.
 - A spoken conversation, if you switch it on: DeskPilot reads back what it heard, leaves time to object, and answers aloud. The voices run on your computer. A spoken yes never answers an approval or a payment.
-- Short commands such as "open Chrome" or "scroll down" without an AI model, in the four languages.
+- Short commands such as "open Chrome" or "scroll down" without an AI model, in English, Hindi, Telugu and Kannada.
 - Mouse and keyboard work in Notepad, Calculator and File Explorer, with a visible pointer.
 - Websites in your own Chrome, in a tab of DeskPilot's own.
 - A plan before the start, a recording of a run if you ask for it, and tasks at a set time.
@@ -28,16 +30,18 @@ The lists of words are not complete, and a page can disguise a paying button. Do
 
 ## Before you install
 
-- Windows 10 or 11 on a normal (x64) processor. No administrator rights are needed.
+- Windows 10 or 11 on a normal (x64) processor. No administrator rights are needed. The installer is 32 MB and installs 121 MB. The voices are a separate download of about 790 MB, only for people who want to speak.
 - **The installer is not signed.** Windows warns about an unknown publisher: "More info", then "Run anyway". Compare the file with the SHA-256 text next to it:
   `Get-FileHash DeskPilot-Setup-0.1.0.exe`
-- New tasks need an AI model: your own API key for one of ten well-known services or any service with an OpenAI-style address, or a model on your own computer (Ollama, LM Studio, llama.cpp). Choose it in "Set up DeskPilot" or in the panel under Details.
+- New tasks need an AI model: your own API key for one of ten well-known services or any service with an OpenAI-style address, or a model on your own computer (Ollama, LM Studio, llama.cpp). Choose it in "Set up DeskPilot" or in the window under Settings.
 - A provider's own terms apply. NVIDIA's trial terms, for example, exclude production use and personal or confidential data.
 
 ## Not tested
 
 - Windows 10 and 11 with the installer. The tests ran on GitHub's Windows Server 2025 machines, and there was one short try on a Windows 11 laptop without an AI model.
-- Saving a key from the panel on Windows, and websites in Microsoft Edge, which DeskPilot takes where Chrome is missing.
+- The languages other than English, Hindi, Telugu and Kannada with real speech.
+- Windows 10 without Microsoft's WebView2. DeskPilot needs it for its window and says so when it is missing. Windows 11 has it.
+- Websites in Microsoft Edge, which DeskPilot takes where Chrome is missing.
 - Any AI service other than NVIDIA with its real service. The others were tried only against stand-ins that speak their format.
 - A person's own voice, a real microphone and real speakers. The fixed Hindi, Telugu and Kannada sentences were not checked by a native speaker.
 - A real shop or booking site beyond its first page. The one try, at Dick Smith, ended at a CAPTCHA.

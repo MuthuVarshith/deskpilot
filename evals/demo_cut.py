@@ -32,6 +32,12 @@ def cuts(marks: list[dict], passed: set[str], length: float) -> list[tuple]:
     def at(name: str, what: str) -> float:
         return next(m["at"] for m in part[name] if m["what"] == what)
     out = []
+    if "window" in passed:
+        go, done, more = (at("window", x) for x in ("started", "done", "settings"))
+        out += [(at("window", "begin"), go, 1, "The full window. Press an example, or write a task"),
+                (go, done, 2, "While it works, it is only a small bar"),
+                (done, more, 1, "Every step has its proof"),
+                (more, at("window", "end"), 1, "Settings: your AI model and your languages")]
     if "talk" in passed:
         go, done = at("talk", "started"), at("talk", "done")
         back = at("talk", "read back")
@@ -130,14 +136,14 @@ def main() -> int:
             "".join(f"file '{i:03}.mp4'\n" for i in range(len(pieces))))
         run("-f", "concat", "-i", folder / "list.txt", "-c", "copy", "-movflags", "+faststart",
             out / "demo.mp4")
-    for part, name, after in (("plan", "desktop", 4), ("book", "booking", 1)):
+    for part, name, after in (("plan", "desktop", 1), ("book", "booking", 1)):
         if part in passed:                         # a still of the whole screen
             begun = next(m["at"] for m in told["marks"] if m.get("part") == part)
             at = next(m["at"] for m in told["marks"] if m["what"] == "done" and m["at"] > begun)
             run("-ss", at + after, "-i", film, "-frames:v", 1, out / f"{name}.png")
-    # The short moving picture at the top of the page: up to the proof, smaller and without sound.
-    first = sum((b - a) / s for a, b, s, w in pieces if "bus booking" not in w and "asks" not in w
-                and w not in ASKED.values() and "payment" not in w)
+    # The short moving picture at the top of the page: the first parts, smaller and without sound.
+    first = sum((b - a) / s for a, b, s, _ in cuts(
+        told["marks"], passed & {"window", "talk"} or passed, length))
     run("-an", "-t", first, "-i", out / "demo.mp4", "-filter_complex",
         "setpts=PTS/1.5,fps=8,scale=800:-1:flags=lanczos,split[a][b];[a]palettegen=128:"
         "stats_mode=diff[p];[b][p]paletteuse=dither=none:diff_mode=rectangle", out / "demo.gif")
