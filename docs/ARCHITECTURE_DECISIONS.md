@@ -8,11 +8,11 @@ Status of all entries below: **proposed in this revision**, except those marked 
 
 | ID | Decision | Reason | Reconsider if |
 | --- | --- | --- | --- |
-| AD-01 | Kept: local-first, Python backend, thin Electron shell, SQLite, Playwright, no training, harness before model | Agreed earlier | A measured need appears |
-| AD-02 | Kept: floating button, no dashboard, background first | Varshith Muthu's choice | |
+| AD-01 | Kept: local-first, Python backend, thin desktop shell, SQLite, no training. Electron and Playwright were replaced, see AD-17, harness before model | Agreed earlier | A measured need appears |
+| AD-02 | Changed on 27 December 2026: a full window that becomes a thin bar, background first. Before: only a floating button | Varshith Muthu's choice | |
 | AD-03 | The two gateways are separate processes | One protects data, one protects applications. A mistake in one should not open the other | Memory target is missed by a wide margin |
 | AD-04 | The supervisor starts first and owns the workers | Stop must outlive every other part | |
-| AD-05 | Named pipe instead of a local web server | Removes a whole class of browser attacks | Electron or Python cannot use it reliably on Windows |
+| AD-05 | Named pipe instead of a local web server | Removes a whole class of browser attacks | Python cannot use it reliably on Windows |
 | AD-06 | FastAPI only for mocks and an optional HTTP mode | Follows from AD-05; Uvicorn has no named-pipe option | AD-05 changes |
 | AD-07 | Effect key in addition to operation ID | A planner could repeat the same work with a new ID | |
 | AD-08 | Only grades A and B are VERIFIED | Required by Varshith Muthu | |
@@ -24,6 +24,7 @@ Status of all entries below: **proposed in this revision**, except those marked 
 | AD-14 | MCP trust rules in Phase 1, connections in Phase 6 | Rules belong in the harness, and need no protocol | |
 | AD-15 | Windows driver not chosen | No measurement exists | After W-8 |
 | AD-16 | Four target modes in the test lab | A mock that blocks duplicates would hide a harness fault | |
+| AD-17 | The window is WebView2 of Windows, called from Python. The browser worker drives Edge by itself, without Playwright. The speech programs come with the voice models | DeskPilot was 202 MB to download and 746 MB installed, mostly a second browser, a driver for browsers and speech programs that not everybody uses | WebView2 is missing on many computers |
 
 ## 2. Conflicts found and how they were settled
 

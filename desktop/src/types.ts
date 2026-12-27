@@ -27,6 +27,8 @@ export type Said = { id: string; text: string; pcm: string; rate: number; starts
   refused?: undefined };
 /** An AI service. `key`: whether one is saved, or null if it needs none. */
 export type Service = { name: string; title: string; page: string; key: boolean | null };
+/** `on`: the person speaks it. `voice`: DeskPilot can say something in it. */
+export type Language = { code: string; name: string; own: string; voice: boolean; on: boolean };
 export type View = {
   stopped: boolean;
   model: string | null;
@@ -35,20 +37,26 @@ export type View = {
   tool_servers: number;
   waiting: Approval[];
   task: { task_id: string; status: string; request: string; steps: Step[]; saved_id: string | null;
+    why: string | null;                           // the AI service's reason, if that ended it
     film?: string | null; declined: boolean; your_turn: "PAYMENT" | null;
     repeats: boolean;                             // steps that DeskPilot found itself
     kept: Saved | null } | null;                  // what was saved by itself after this task
   question: { task_id: string; kind: "PLAN" | "STUCK"; lines: string[] } | null;
   saved: Saved[];
   saves_by_itself: boolean;
+  languages: Language[];
   planned: Planned[];
   talk?: { on: boolean; waiting: number; lines: { who: "YOU" | "DESKPILOT"; text: string }[] };
+  recent: { task_id: string; request: string; status: string; at: string; proven: number;
+    steps: number }[];                            // finished ones, the newest first
   lessons: { lesson_id: string; saved_id: string | null; lesson: string }[];
 };
+/** A normal window with everything, a small one to write and answer in, or a thin strip. */
+export type Shape = "full" | "panel" | "bar";
 export type Bridge = {
   onView(f: (v: View | null) => void): void;      // null: the core cannot be reached
-  onOpen(f: (open: boolean) => void): void;
-  setOpen(open: boolean): void;
+  onShape(f: (shape: Shape) => void): void;
+  setShape(shape: Shape): void;
   setSize(width: number, height: number): void;
   start(request: string, plan: boolean, film: boolean): Promise<Answer>;
   save(taskId: string, name: string): Promise<Answer>;
@@ -80,6 +88,7 @@ export type Bridge = {
   /** Nothing is changed unless the model answers. `fits`: also in the form DeskPilot needs. */
   useModel(service: string, address: string | null, key: string | null, model: string):
     Promise<{ model?: string; fits?: boolean; refused?: string }>;
+  speakLanguages(codes: string[]): Promise<Answer>;
   unplan(id: string): Promise<Answer>;
   runNow(id: string): Promise<Answer>;
   stop(): Promise<boolean>;

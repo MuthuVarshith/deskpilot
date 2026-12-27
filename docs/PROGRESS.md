@@ -9,7 +9,7 @@
 | 2.1 NVIDIA and Gemini adapters, key storage (W-6) | Built. NVIDIA works with real models. Gemini has only been tested against a local stand-in |
 | 2.2 Planner that uses a model | Built. Tested with invented models and three real ones |
 | 2.3 Live check of real models | Done for NVIDIA, 26 December 2026. See below |
-| 2.4 Browser through Playwright | Built. Tested on a mock web CRM on Linux, and with Edge on Windows Server. No sign-in, and no real site yet |
+| 2.4 Hidden browser (first through Playwright, since 27 December 2026 with a small tool of its own) | Built. Tested on a mock web CRM on Linux, and with Edge on Windows Server. No sign-in, and no real site yet |
 | 2.5 Floating button (W-5) | Built, with the program that starts everything (`python -m deskpilot`). Tested on Linux and on Windows Server: start a task, approve, refuse, Stop by button and by shortcut, a crashed panel, hostile text, focus. Ready in 1.2 to 1.5 seconds there. NOT TESTED on a real laptop. |
 | 3.1 Thirty office tasks with real models | One round done: 90 runs, three models. Five runs for each task are paused, see the roadmap |
 | Mouse and keyboard, moved forward by Varshith Muthu | Built for Notepad, Calculator and File Explorer, with a visible pointer. Works on Windows Server 2025, and on Windows 11 without a model. NOT TESTED on a normal laptop. See below |
@@ -59,13 +59,15 @@ One known weakness, seen once: with ten test files running at the same time on t
 
 **Run 9, 27 December, everything joined (commit 9c56e08).** With one voice every part passed, 11 of 11: speech, plan, Notepad (4 model calls), recording, the repeat without a model (3.5 s), the outside tool, the booking up to the payment (24 model calls, 116 s, nothing paid, the code kept nowhere), **the same booking again from its saved steps (0 model calls, 42 s)**, and the planned task at its time. With the other voice the same parts passed, the booking with 20 model calls in 153 s, but its repeat was NOT TESTED: before it, the test wanted to close a Notepad that had already closed, and ended there. That is a mistake of the test, now corrected.
 
-**Mouse and keyboard with real models again, same commit.** Six tasks in Notepad, Calculator and File Explorer with each of two NVIDIA models: 12 of 12 right and proven, no false success, no secret sent. **Both models now name several steps in one answer:** qwen4-35b needed 16 model calls for 28 steps, nemotron-3.5-super 30 calls for 31 steps. One try each, so this shows that it works, not how often. Raw results: `evals/results/desktop_round_5.jsonl`.
+**Run 10, after that correction (commit 821b933): every part passed with both voices, 22 of 22.** The booking took 19 and 22 model calls (117 and 133 s), its repeat 0. The outside tool and the planned task end with “not sure”, as they should, because only the tool itself says that it worked.
+
+**Mouse and keyboard with real models again, commit 9c56e08.** Six tasks in Notepad, Calculator and File Explorer with each of two NVIDIA models: 12 of 12 right and proven, no false success, no secret sent. **Both models now name several steps in one answer:** qwen4-35b needed 16 model calls for 28 steps, nemotron-3.5-super 30 calls for 31 steps. One try each, so this shows that it works, not how often. Raw results: `evals/results/desktop_round_5.jsonl`.
 
 **All tests on Windows, same commit.** 1,623 passed and 10 were skipped on GitHub's Windows Server 2025 (run 52121541509), the panel with its model choice among them. The spoken-answer fault found on 26 December, a Telugu wish answered in English, is gone there too.
 
 **Joined with the simple commands and the spoken ones (26 December, 22:48 UTC).** On Linux every test passes, and the 708 runs of the sweep have 0 bad. On Windows (run 52019385999, the same program code) the main tests, the website tests (147) and the commands in real windows pass; in the panel part 44 of 45 pass. The one that fails showed a real fault: after a wish in Telugu, steps done without a model were answered with an English sentence. That is corrected. The rest was tested on 27 December, see run 9 above.
 
-Fifteen tries in nine runs. The booking with a real model was filled in right in 8 of 9 tries on the invented site, and DeskPilot said so itself in 6. This shows that it can work, not how often. In run 2 the waiting was for NVIDIA's free service, which answered much more slowly. The saved task does not depend on it.
+Seventeen tries in ten runs. The booking with a real model was filled in right in 10 of 11 tries on the invented site, and DeskPilot said so itself in 8. This shows that it can work, not how often. In run 2 the waiting was for NVIDIA's free service, which answered much more slowly. The saved task does not depend on it.
 
 **Found in the safety check of the new code and fixed:** in Notepad's “Save as” and “Open” windows the model could name any file on the computer. It could have written a program file or DeskPilot's own settings, or read a text file outside the user's folders. Now only the full path of a text file inside the chosen folders is accepted (SECURITY_MODEL.md section 8, `tests/test_28_file_dialog.py`).
 
@@ -79,7 +81,7 @@ Varshith Muthu decided that the user must be able to connect any AI model with t
 
 - Tested on Linux against stand-ins that speak each service's format: what is sent, that the key is in one header only, masking, refusals, the simpler forms of asking, half and strange answers, lists of models, addresses, and a changed address that does not get the key.
 - The same choice in the panel, under Details, was tested on Linux in the real panel with an invented service: the list of models, a refused key, connecting, and a task with the new model. No key was found in any file. On Windows the same test passed too, with the invented key saved in and read from Credential Manager (27 December, commit 9c56e08).
-- With its real service, only NVIDIA was ever tried, also after this change (run 9). **All other services: NOT TESTED**, because there is no key for them. The set-up program in a Windows console: NOT TESTED since the change.
+- With its real service, only NVIDIA was ever tried, also after this change (run 9). **All other services: NOT TESTED**, because there is no key for them. The set-up program with its new questions passed in a Windows console with an invented key, as part of the installer's test (27 December, commit 7a37e37).
 
 ## First run on a normal laptop, 27 December 2026
 
@@ -95,6 +97,16 @@ Varshith Muthu's laptop: Windows 11 Home 26H2, Notepad 11.2609, Calculator 11.26
 | The same with a third sentence | Stopped before the first letter, because the mouse was moved. This is intended |
 
 Two letters were lost once. The cause is not proven: either letters came faster than this Notepad takes them, or a key was pressed at the same time. DeskPilot now waits 30 instead of 12 milliseconds after each letter. Whether that helps is NOT TESTED. Chrome is not installed there, so DeskPilot now takes Edge in that case.
+
+## Full window, small bar and a small installer, 27 December 2026
+
+Varshith Muthu decided that DeskPilot opens as a large window like a dashboard, and that it can be made small like a navigation bar while it works. It also had to become much smaller, and to know more languages. What the window shows is in PRODUCT_REQUIREMENTS.md, how it is made in TECHNICAL_DESIGN.md, the languages in VOICE.md section 8, and the measured sizes in INSTALLER.md.
+
+- The size came from two large tools and from the speech programs. Electron (a whole browser) was replaced by WebView2, which Windows 11 already has. Playwright was replaced by a small tool of DeskPilot's own. The speech programs now come with the voices, only for people who want to speak.
+- When a task ends because of the AI service, the window says why in one sentence.
+- On Linux the same page and the same rules run in a full Chromium. The real window, its shapes, its focus and the installed program are tested on GitHub's Windows machine.
+- A security test was changed on purpose: the worker of the hidden browser may now start one program, the browser. A new test checks that it can start nothing else (SECURITY_MODEL.md).
+- **NOT TESTED:** a normal laptop, the nine new languages with real speech models or a person's voice, and Windows 10 without WebView2.
 
 ## First look at real models
 

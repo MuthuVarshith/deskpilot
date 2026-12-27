@@ -25,6 +25,7 @@ jobs:
           python-version: "3.13"
       - run: pip install --require-hashes -r requirements.lock
       - run: python tools/get_sqlite.py
+      - run: python tools/get_webview.py
       - uses: actions/setup-node@v5
         with:
           node-version: "22"
@@ -32,7 +33,6 @@ jobs:
         working-directory: desktop
         run: |
           npm ci --ignore-scripts
-          npx --no-install install-electron
           npm run build
       - run: python -m deskpilot.setup_voice
       - name: A made Telugu sentence, so that nobody's own voice is needed

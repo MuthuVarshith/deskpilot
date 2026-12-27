@@ -1,5 +1,6 @@
 """Step 2.4: the same customer task through web pages only, on pages that change or misbehave."""
 
+import contextlib
 import os
 import socket
 import sys
@@ -69,7 +70,8 @@ def test_a_page_that_acts_by_itself_is_blocked(env):
     assert [x["body"]["email"] for x in e.truth("ATTEMPT")] == ["asha@shop.example"]
 
 
-def test_a_page_cannot_call_another_site(env):
+@pytest.mark.parametrize("trick", ["CALLS_OUT", "SIDE_DOORS"])
+def test_a_page_cannot_call_another_site(env, trick):
     calls = []
     s = socket.create_server(("127.0.0.1", 0))
 
@@ -79,11 +81,16 @@ def test_a_page_cannot_call_another_site(env):
                 c, _ = s.accept()
             except OSError:
                 return
-            calls.append(1)
+            c.settimeout(1)
+            try:
+                calls.append(c.recv(40))          # nothing: only a line was opened
+            except OSError:
+                calls.append(b"")
             c.close()
     threading.Thread(target=listen, daemon=True).start()
-    e = env("M3", web="CALLS_OUT", elsewhere=f"http://127.0.0.1:{s.getsockname()[1]}")
+    e = env("M3", web=trick, elsewhere=f"http://127.0.0.1:{s.getsockname()[1]}")
     assert e.run(one_customer)[0] == "VERIFIED"
+    time.sleep(0.5)
     s.close()
     assert calls == []
 
@@ -149,8 +156,11 @@ def test_the_browser_opens_no_port_and_ends_with_its_worker(env):
         one_customer(core, e)
         me = psutil.Process(core.pool.workers["read-browser"][0])
         family = [me, *me.children(recursive=True)]
-        ports = [c.laddr for p in family for c in p.net_connections("inet")
-                 if c.status == psutil.CONN_LISTEN]
+        ports = []
+        for p in family:
+            with contextlib.suppress(psutil.NoSuchProcess):       # some of the browser's end early
+                ports += [c.laddr for c in p.net_connections("inet")
+                          if c.status == psutil.CONN_LISTEN]
         for kind in ("read-browser", "act-browser"):
             core.pool.drop(kind, "TEST", end=True)
 

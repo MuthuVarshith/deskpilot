@@ -21,12 +21,12 @@ def mouth(tmp_path):
 
     def load(folder, model):
         loaded.append(model)
-        rate = {"en": 44100, "te": 22050}[model]
+        rate = {"supertonic": 44100, "rasa": 22050}[model]
 
         def say(text, lang):
             said.append((lang, text))
             t = np.arange(int(rate * seconds[0])) / rate
-            tone = np.sin(t * 440 * 6.283) * {"en": 0.9, "te": 0.02}[model]
+            tone = np.sin(t * 440 * 6.283) * {"supertonic": 0.9, "rasa": 0.02}[model]
             quiet = np.zeros(rate, np.float32)
             return np.concatenate([quiet, tone, quiet]).tolist(), rate
         return say
@@ -56,7 +56,7 @@ def test_each_part_goes_to_the_voice_that_can_read_it():
 def test_two_voices_in_one_sentence_fit_together(mouth):
     r = mouth.ask("Notepad తెరిచాను", "te")
     x, rate = sound(r), r["body"]["rate"]
-    assert (r["outcome"], rate, mouth.loaded) == ("RESPONDED", RATE, ["en", "te"])
+    assert (r["outcome"], rate, mouth.loaded) == ("RESPONDED", RATE, ["supertonic", "rasa"])
     assert 2.1 < len(x) / rate < 2.5                      # the silence of the models is short now
     tenth = rate // 10
     first, second = x[tenth:6 * tenth], x[-6 * tenth:-tenth]        # one was 45 times as loud
@@ -68,10 +68,10 @@ def test_two_voices_in_one_sentence_fit_together(mouth):
 def test_a_model_is_loaded_when_first_needed_and_once(mouth):
     mouth.ask("hello")
     mouth.ask("नमस्ते", "hi")
-    assert mouth.loaded == ["en"]
+    assert mouth.loaded == ["supertonic"]
     mouth.ask(WRITE, "kn")
     mouth.ask(NOTE, "te")
-    assert mouth.loaded == ["en", "te"]
+    assert mouth.loaded == ["supertonic", "rasa"]
     assert mouth.said == [("en", "hello"), ("hi", "नमस्ते"), ("kn", WRITE), ("te", NOTE.replace("\u200c", ""))]
 
 

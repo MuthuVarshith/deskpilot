@@ -23,7 +23,8 @@ Compression=lzma2/max
 SolidCompression=yes
 LZMAUseSeparateProcess=yes
 WizardStyle=modern
-UninstallDisplayIcon={app}\desktop\node_modules\electron\dist\electron.exe
+SetupIconFile=..\src\deskpilot\shell\deskpilot.ico
+UninstallDisplayIcon={app}\src\deskpilot\shell\deskpilot.ico
 
 [Messages]
 ConfirmUninstall=Remove %1 from this computer?%n%nYour own data stays: the folder AppData\Local\DeskPilot, the files DeskPilot made for you, and the key in Windows Credential Manager.
@@ -44,8 +45,8 @@ Type: filesandordirs; Name: "{app}\desktop"
 Source: "{#App}\*"; DestDir: "{app}"; Flags: recursesubdirs createallsubdirs ignoreversion
 
 [Icons]
-Name: "{userprograms}\DeskPilot\DeskPilot"; Filename: "{app}\python\pythonw.exe"; Parameters: "-X utf8 -m deskpilot"; WorkingDir: "{app}"; IconFilename: "{app}\desktop\node_modules\electron\dist\electron.exe"
-Name: "{userprograms}\DeskPilot\Set up DeskPilot"; Filename: "{app}\python\python.exe"; Parameters: "-X utf8 -m deskpilot.setup"; WorkingDir: "{app}"; IconFilename: "{app}\desktop\node_modules\electron\dist\electron.exe"
+Name: "{userprograms}\DeskPilot\DeskPilot"; Filename: "{app}\python\pythonw.exe"; Parameters: "-X utf8 -m deskpilot"; WorkingDir: "{app}"; IconFilename: "{app}\src\deskpilot\shell\deskpilot.ico"
+Name: "{userprograms}\DeskPilot\Set up DeskPilot"; Filename: "{app}\python\python.exe"; Parameters: "-X utf8 -m deskpilot.setup"; WorkingDir: "{app}"; IconFilename: "{app}\src\deskpilot\shell\deskpilot.ico"
 Name: "{userprograms}\DeskPilot\Uninstall DeskPilot"; Filename: "{uninstallexe}"
 
 [Run]

@@ -14,7 +14,7 @@ from pathlib import Path
 
 import pytest
 from deskpilot.core.talk import SAY
-from test_19_panel import DESKTOP, browser_tool, desk, pytestmark, screen  # noqa: F401
+from test_19_panel import DESKTOP, browser_tool, desk, pytestmark  # noqa: F401
 
 NODE = shutil.which("node")
 
@@ -340,7 +340,7 @@ def test_a_task_starts_only_when_the_person_does_not_object(talk):
     t.start()
     (at, _, said), (went, _, go) = t.count("next", 1)[0], t.count("go", 1)[0]
     assert said["id"] == go["id"] == "a" and went - at > 0.3 + 1.1
-    t.d.until(lambda: t.page.evaluate("innerHeight") == 72)       # out of the way
+    t.d.until(lambda: t.page.evaluate("innerHeight") < 60)       # out of the way
 
     t.page.evaluate("""() => { const real = window.setTimeout;        // a slow test needs longer
         window.setTimeout = (f, ms, ...x) => real(f, ms === 1200 ? 4000 : ms, ...x); }""")
@@ -385,7 +385,7 @@ def test_a_simple_command_and_a_stop_count_at_the_first_pause(talk):
     t.start()
     t.say(0.5)
     at = t.count("pause", 1)[0][0]
-    t.d.until(lambda: t.page.evaluate("innerHeight") == 72)       # out of the way at once
+    t.d.until(lambda: t.page.evaluate("innerHeight") < 60)       # out of the way at once
     t.count("heard", 1)
     (same_at, _, same), = t.log("same")                   # not recognised a second time
     assert same["id"] == "p1" and same_at - at > 0.3

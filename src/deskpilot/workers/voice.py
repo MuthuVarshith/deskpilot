@@ -12,28 +12,24 @@ from collections.abc import Callable
 from pathlib import Path
 from typing import Any
 
+from ..languages import USUAL, other_letters
+from ..setup_voice import use_program
+
 RATE, LONGEST = 16000, 30                          # sounds a second, seconds
 PART = 12                                         # seconds given to the model at once, at most
 LESS_SILENT = 1.0                                 # against words that are left out
 QUIET = (0.5, 0.25, 1.0)                          # seconds of silence around a part; see heard_well
 DETECTOR = "silero_vad.onnx"                      # finds out whether anybody speaks
-Hear = Callable[[Any], str]
+Hear = Callable[[Any, tuple[str, ...]], str]        # the sound, the person's languages
 
 
-def other_letters(text: str) -> bool:
-    """Letters that none of the four languages uses, such as Tamil ones: a sure sign of a mistake."""
-    return any(unicodedata.category(c)[0] in "LM" and not (
-        c < "\u0250" or "\u0300" <= c < "\u0370" or "\u0900" <= c < "\u0980"
-        or "\u0c00" <= c < "\u0d00") for c in text)
-
-
-def heard_well(hear_with: Callable[[float], str]) -> str:
+def heard_well(hear_with: Callable[[float], str], spoken: tuple[str, ...] = USUAL) -> str:
     """Listens again, with another length of silence around the same sound, when the letters show a
     mistake. The words are still only the model's. If no try is better, the first one counts."""
     tries: list[str] = []
     for quiet in QUIET:
         tries.append(hear_with(quiet))
-        if not other_letters(tries[-1]):
+        if not other_letters(tries[-1], spoken):
             return tries[-1]
     return tries[0]
 
@@ -70,8 +66,8 @@ def sherpa(folder: Path) -> Hear:
         r.decode_stream(s)
         return s.result.text
 
-    def hear(sound) -> str:
-        return " ".join(heard_well(lambda quiet, i=i: once(pieces(sound, quiet)[i]))
+    def hear(sound, spoken=USUAL) -> str:
+        return " ".join(heard_well(lambda quiet, i=i: once(pieces(sound, quiet)[i]), spoken)
                         for i in range(len(pieces(sound))))
     return hear
 
@@ -122,6 +118,9 @@ class Ear:
             self.sound.clear()
             return {"outcome": outcome, "detail_code": code, **kw}
         folder = Path(req["folder"])
+        spoken = tuple(req.get("languages") or USUAL)
+        if not use_program(folder):
+            return done("NOT_SENT", "NO_SPEECH_MODEL")
         if req.get("load") is True:               # so that the first sentence need not wait for it
             try:
                 self.program = self.program or self.load(folder)
@@ -149,11 +148,11 @@ class Ear:
         try:
             if self.program is None:
                 self.program = self.load(folder)
-            text = self.program(sound)
+            text = self.program(sound, spoken)
         except Exception:                          # its words could repeat what was said
             return done("NOT_SENT", "SPEECH_PROGRAM_FAILED")
         text = " ".join("".join(c for c in unicodedata.normalize("NFC", str(text))
                                 if c.isprintable() or c in "\u200c\u200d").split())[:1000]
         return done("RESPONDED", "OK", body={
-            "text": text, "doubtful": other_letters(text)}) if text \
+            "text": text, "doubtful": other_letters(text, spoken)}) if text \
             else done("NOT_SENT", "NOTHING_HEARD")

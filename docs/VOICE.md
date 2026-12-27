@@ -17,7 +17,7 @@ These are the rules of the microphone button. Section 7 says what is different i
 
 ## 2. The model
 
-**SraVaani 1.5**, made by ARTPARK and the Indian Institute of Science for Indian languages, licence MIT, run by sherpa-onnx (Apache 2.0). It is 502 MB and is downloaded once, without an account: `python -m deskpilot.setup_voice`, or in “Set up DeskPilot”. The version is fixed, and each file must match its SHA-256 fingerprint before it is used. The files are another person's conversion of the original to the format that sherpa-onnx reads. A fingerprint proves that the file is the one tested here, not who made it.
+**SraVaani 1.5**, made by ARTPARK and the Indian Institute of Science for Indian languages, licence MIT, run by sherpa-onnx (Apache 2.0). It is 502 MB, with 34 MB for sherpa-onnx and numpy, and is downloaded once, without an account: `python -m deskpilot.setup_voice`, or in “Set up DeskPilot”. The version is fixed, and each file must match its SHA-256 fingerprint before it is used. The files are another person's conversion of the original to the format that sherpa-onnx reads. A fingerprint proves that the file is the one tested here, not who made it.
 
 Compared on 26 December 2026 with 30 public recordings for each language (FLEURS, many speakers, read aloud), on a GitHub Linux machine without a graphics card. Lower is better.
 
@@ -34,7 +34,7 @@ SraVaani was chosen for the fewest wrong words in Telugu, Kannada and Hindi and 
 - **It leaves out words.** In a made Telugu sentence “open the calculator, count twelve plus seven”, “twelve plus” was missing for two of three voices. So the text must be read before Start is pressed. This is the main reason why hearing starts nothing.
 - English is its weakest language of the four for names: “invoices” became “inwayses” with one voice, and “Notepad” became “note ped”.
 - It writes no capital letters and no full stops.
-- **It sometimes writes a word in the letters of a fifth language.** One made Telugu voice's “తెరిచి” (open) became the Tamil “தெரு” (street), and the model then typed the wrong words. So when letters appear that none of the four languages uses, DeskPilot listens to the same sound again, with a little more or less silence around it. If that does not help, the panel says that some words were not understood well. The rule itself is tested. That it helps with real sound is NOT TESTED: the made voices say a sentence a little differently each time, and the mistake did not come back in the next proof.
+- **It sometimes writes a word in the letters of a fifth language.** One made Telugu voice's “తెరిచి” (open) became the Tamil “தெரு” (street), and the model then typed the wrong words. So when letters appear that none of the person's languages (section 8) uses, DeskPilot listens to the same sound again, with a little more or less silence around it. If that does not help, the panel says that some words were not understood well. The rule itself is tested. That it helps with real sound is NOT TESTED: the made voices say a sentence a little differently each time, and the mistake did not come back in the next proof.
 - **The name of an application can come out wrong,** such as “notecad” with one made Telugu voice. The model is told that words may be misheard, and which applications there are. It must write the real name in the plan, so that the person sees what it understood and can say no. If it cannot tell, it must say so in the plan or give up. The code accepts only the exact names (SECURITY_MODEL.md section 8). How well a real model does this is NOT TESTED yet.
 - The heard text itself is never corrected automatically, because a guess could change what was asked.
 
@@ -57,7 +57,7 @@ The process `read-speak` turns one sentence of at most 160 characters into sound
 | Language | Model | Size | Licence |
 | --- | --- | --- | --- |
 | English, Hindi | **Supertonic 3**, by Supertone, in the version made for sherpa-onnx | 129 MB to download | OpenRAIL-M for the model |
-| Telugu, Kannada | **vits_rasa_13**, by AI4Bharat (Ashwin Sankar), converted for sherpa-onnx by Matias Lin; the voices TEL_F and KAN_F in the style CONV | 123 MB | CC BY 4.0 for the model, MIT for the converter |
+| Telugu, Kannada, Tamil, Malayalam, Marathi, Bengali, Punjabi, Assamese, Nepali | **vits_rasa_13**, by AI4Bharat (Ashwin Sankar), converted for sherpa-onnx by Matias Lin; the women's voices of these languages (TEL_F, KAN_F and so on) in the style CONV | 123 MB | CC BY 4.0 for the model, MIT for the converter |
 
 - **Why two.** Supertonic 3 has Hindi but neither Telugu nor Kannada, and vits_rasa_13 has no Hindi voice. Windows offers no Telugu or Kannada voice in Microsoft's [list](https://support.microsoft.com/en-us/Accessibility/windows/narrator/appendix-a-supported-languages-and-voices).
 - **What the licences ask.** CC BY 4.0 asks for the credit in the table and for saying what was changed: DeskPilot changes only loudness, silence and sound rate. OpenRAIL-M allows free use, also paid, but forbids uses such as deceiving, impersonating or harming people, and asks that generated content is not passed off as human. Whoever hands the model on must pass these rules on. DeskPilot does not contain the model; each user downloads it from its publisher. The download itself contains only an MIT licence text, so the stricter terms are assumed here.
@@ -87,7 +87,7 @@ NOT TESTED: how pleasant and clear the voices are to a person who speaks these l
 
 “Talk with DeskPilot” in the panel starts it, and the same button ends it. What each spoken sentence may and may not do is owned by SYSTEM_ARCHITECTURE.md, section 8.
 
-- **The microphone stays open from one press to the next.** The panel and the round button show it the whole time. It ends by itself after 3 minutes without words, and with Stop or Quit. DeskPilot never opens it by itself.
+- **The microphone stays open from one press to the next.** The window shows it the whole time, also as the bar. It ends by itself after 3 minutes without words, and with Stop or Quit. DeskPilot never opens it by itself.
 - **Only speech leaves the page.** `finder.ts` cuts out the pieces that are louder than the room, with 0.3 s before them and 0.7 s of quiet after them, at most 29 s. Everything else is forgotten at once. The pieces go to the voice process on the same computer, never further.
 - **It listens at each pause.** After 0.24 s of quiet, in the first 12 s of a sentence, the sound so far goes to the voice process already. “Stop” and simple commands count then. If nothing more is said, the words are known when the sentence ends and are not recognised a second time.
 - **What was heard is read back before it starts anything,** except a simple command that only opens, looks or scrolls (SYSTEM_ARCHITECTURE.md, section 8). Then there are 1.2 seconds to object. “No” drops it, other words replace it, and a doubtful sentence is asked for again.
@@ -98,3 +98,20 @@ NOT TESTED: how pleasant and clear the voices are to a person who speaks these l
 - One sentence is made while the last one is heard, so that the gaps are short.
 
 The panel, the core, the agent and pretend speech models are tested together in `tests/test_33_talk_panel.py`. NOT TESTED: real speakers next to a real microphone, a noisy room, and whether the fixed Hindi, Telugu and Kannada sentences in `core/talk.py` sound natural to a native speaker.
+
+## 8. Languages
+
+The person ticks the languages they speak in the settings; English, Hindi, Telugu and Kannada are ticked at first. The list is `languages.py`. All of them come with the same download.
+
+| Language | DeskPilot listens | It speaks | Its own fixed sentences |
+| --- | --- | --- | --- |
+| English, Hindi, Telugu, Kannada | Yes, tested (section 4) | Yes, tested (section 5) | Yes |
+| Tamil, Malayalam, Marathi, Bengali, Punjabi, Assamese, Nepali | Yes. Wrong words by the maker's own measurement of SraVaani: 19% to 31% | Yes | In English |
+| Gujarati, Odia | Yes, 19% and 26% by the same measurement | No. The answer is shown | In English |
+
+- **Why not all at once.** Letters of a language that nobody speaks here are the sign that something was misheard (section 3). Each extra tick makes this check weaker.
+- Hindi, Marathi and Nepali share their letters, and so do Bengali and Assamese. DeskPilot tells them apart by the ticks and by a few common words. When in doubt it takes the first one of the table.
+- “Stop”, “yes” and “no” are known in every one of them. A sign-in code can be said in digits of English, Hindi, Telugu and Kannada.
+- The maker's numbers are for an earlier publication of the model ([model page](https://huggingface.co/ARTPARK-IISc/SraVaani)), not for this conversion.
+
+NOT TESTED: how well the nine new languages work, and whether their words for stop, yes and no are the ones that people use.

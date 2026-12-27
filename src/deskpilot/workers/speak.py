@@ -1,7 +1,7 @@
 """Text to speech, on this computer only. A process of its own, without any other driver.
 
-Two models share the work (docs/VOICE.md): one speaks English and Hindi, the other Telugu and
-Kannada. Neither knows the other's letters, and an unknown letter would be left out silently. So a
+Two models share the work (docs/VOICE.md): one speaks English and Hindi, the other nine more Indian
+languages. Neither knows the other's letters, and an unknown letter would be left out silently. So a
 sentence is cut where its letters change, and each part is spoken by the model that can read it.
 Neither the text nor the sound is written to a file, the log or the database.
 """
@@ -14,16 +14,20 @@ from collections.abc import Callable
 from pathlib import Path
 from typing import Any
 
-LANGUAGES = ("en", "hi", "te", "kn")
+from ..languages import ALL, of_letter
+from ..setup_voice import use_program
+
+LANGUAGES = tuple(ALL)
 LONGEST_TEXT = 160
 RATE, LOWER_RATE = 24000, 16000                   # sounds a second; one message is limited
 MOST_SOUNDS = 14 * RATE                           # in one answer, about 900 KB as text
 SMALLEST_SOUND = 1e-3                             # below this the model gave only silence
 LOUDNESS, LOUDEST = 0.07, 0.95
 GAP, PAUSE = 0.05, 0.22                           # seconds between two parts, after a comma
-MARKER = {"en": "supertonic/tts.json", "te": "rasa/tokens.txt"}
-SAME_MODEL = {"en": "en", "hi": "en", "te": "te", "kn": "te"}
-SPEAKER, STYLE = {"te": 19, "kn": 8}, 4           # TEL_F and KAN_F, in the style of a conversation
+MARKER = {"supertonic": "supertonic/tts.json", "rasa": "rasa/tokens.txt"}
+# The women's voices of the second model (TEL_F and so on), in the style of a conversation.
+SPEAKER, STYLE = {"te": 19, "kn": 8, "ta": 18, "ml": 11, "mr": 12, "bn": 2, "pa": 15, "as": 0,
+                  "ne": 14}, 4
 Say = Callable[[str, str], tuple[Any, int]]       # (text, language) gives (sound, sounds a second)
 
 
@@ -31,29 +35,27 @@ class NoModel(Exception):
     pass
 
 
-def language_of(c: str) -> str | None:
-    """The language whose voice can read this character. None: a sign that goes with its neighbour."""
-    if "\u0900" <= c < "\u0980":
-        return None if c in "\u0964\u0965" else "hi"
-    if "\u0c00" <= c < "\u0c80":
-        return "te"
-    if "\u0c80" <= c < "\u0d00":
-        return "kn"
+def language_of(c: str, lang: str = "") -> str | None:
+    """The language whose voice can read this character. None: a sign that goes with its neighbour.
+    `lang` decides between two languages with the same letters."""
+    if c in "\u0964\u0965":
+        return None
     if c.isascii() and c.isalnum() or c.isalpha() and c < "\u0250":
         return "en"
-    return None
+    found = [k for k in of_letter(c) if k != "en"]
+    return lang if lang in found else found[0] if found else None
 
 
 def parts(text: str, lang: str) -> list[tuple[str, str]]:
-    """Cut where the letters change: [("te", "నోట్"), ("en", "Notepad"), ...]. Numbers in Telugu
-    and Kannada are read in English, as people there often do; the Hindi voice reads its own."""
+    """Cut where the letters change: [("te", "నోట్"), ("en", "Notepad"), ...]. Numbers are
+    read in English, as people in India often do; only the Hindi voice reads its own."""
     out: list[list[str]] = []
     for c in text:
         if c.isdecimal():
             c = str(unicodedata.digit(c))
             wanted = "hi" if lang == "hi" and (not out or out[-1][0] != "en") else "en"
         else:
-            wanted = language_of(c)
+            wanted = language_of(c, lang)
         if out and wanted in (None, out[-1][0]):
             out[-1][1] += c
         elif out and not any(map(str.isalnum, out[-1][1])):      # only signs so far
@@ -94,7 +96,7 @@ def sherpa(folder: Path, model: str) -> Say:
     """The speech program sherpa-onnx with the models from setup_voice."""
     import sherpa_onnx as s
     threads = max(1, min(4, (os.cpu_count() or 2) - 1))     # the person waits for the sound
-    if model == "en":
+    if model == "supertonic":
         d = folder / "supertonic"
         config = s.OfflineTtsModelConfig(num_threads=threads, supertonic=(
             s.OfflineTtsSupertonicModelConfig(
@@ -110,7 +112,7 @@ def sherpa(folder: Path, model: str) -> Say:
 
     def say(text: str, lang: str):
         g = s.GenerationConfig()
-        if model == "en":
+        if model == "supertonic":
             g.num_steps, g.extra = 5, {"lang": lang}
         else:
             text = re.sub(r"[.?!।]+", ",", text).strip(" ,")       # it adds noise at a full stop
@@ -125,7 +127,9 @@ class Mouth:
         self.load, self.voices = load, {}
 
     def voice(self, folder: Path, lang: str) -> Say:
-        model = SAME_MODEL[lang]
+        if not ALL[lang].voice:
+            raise NoModel
+        model = "rasa" if lang in SPEAKER else "supertonic"
         if model not in self.voices:
             if not (folder / MARKER[model]).exists():
                 raise NoModel
@@ -143,9 +147,11 @@ class Mouth:
         todo = parts(" ".join(text.split()), lang)
         if not todo:
             return no("BAD_TEXT")
+        folder, sound = Path(req["folder"]), []
+        if not use_program(folder):
+            return no("NO_VOICE_MODEL")
         try:
             import numpy as np
-            folder, sound = Path(req["folder"]), []
             for i, (who, words) in enumerate(todo):
                 sound.append(even(*self.voice(folder, who)(words, who)))
                 if i < len(todo) - 1:

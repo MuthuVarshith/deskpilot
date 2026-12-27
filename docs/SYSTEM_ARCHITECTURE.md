@@ -8,7 +8,7 @@ Owner of: components, how they connect, routes and the capability registry.
 
 ```mermaid
 flowchart LR
-    U([User]) --> D[Desktop shell<br/>button, panel, pointer]
+    U([User]) --> D[Desktop shell<br/>window, bar, pointer]
     U -. Stop .-> S[Supervisor]
     D --> C
     A[Agent host<br/>scripted or model] -->|proposal| C

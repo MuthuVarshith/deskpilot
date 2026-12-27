@@ -1,6 +1,6 @@
 """Get the speech models, once: `python -m deskpilot.setup_voice`. No account and no key.
 
-First the model that listens, then the ones for a conversation: DeskPilot's own voices, and the
+First the program that runs the models and the model that listens, then the ones for a conversation: DeskPilot's own voices, and the
 check whether anybody speaks. If one of these cannot be had, listening still works without it.
 
 They are fixed versions, and each file is checked against its fingerprint (SHA-256) before
@@ -9,13 +9,16 @@ DeskPilot may use it. A broken download continues where it stopped. docs/VOICE.m
 
 import hashlib
 import http.client
+import importlib.util
 import os
+import re
 import shutil
 import sys
 import tarfile
 import time
 import urllib.error
 import urllib.request
+import zipfile
 from collections.abc import Callable
 from dataclasses import dataclass
 from pathlib import Path
@@ -78,6 +81,22 @@ CONVERSATION = (
              "tokens.txt": (                      # the last one, as above
                  9556, "32ad56b2533484ccd61f8c783cc32b1f90ae06e65469476548c2f832eb6d3a9c")}),
 )
+# The program that runs the models. Only somebody who wants to speak needs it, so it is not in the
+# installer. The same files as in requirements.lock (a test compares them).
+PROGRAM = "program-1"                             # another number when a file below changes
+PYPI = "https://files.pythonhosted.org/packages"
+WHEELS = {
+    "numpy-2.5.5-cp313-cp313-win_amd64.whl": (
+        "45/74/bb9161943fb65caf24e4bb04c788f5c7815e6cb78ac595e7f46781033c82", 12573354,
+        "e0608d1585557b68dcb6a70a41654f7536567960afad79d91752d2863b242b68"),
+    "sherpa_onnx-2.0.4-cp313-cp313-win_amd64.whl": (
+        "2a/75/c07ceae87b318f2dd462fb43914a4311ec2b050897a3708b603a390b724e", 2837009,
+        "b2ebde323122c5fc999fc12c86c928366345821b919055b6b46e5d172fea17c8"),
+    "sherpa_onnx_core-2.0.4-py3-none-win_amd64.whl": (
+        "17/1c/c257f40d17c228c627961f7d65fbb2aa4397c7393cb6779b99eeb32f9947", 18346926,
+        "c4ae7a06bedc35b52f1278c2dbddd5d33758ae0573a11357bcf87577c8502574"),
+}
+UNUSED = re.compile(r"\.data/|/tests?/|\.pyi$|\.lib$|/include/|-cxx-api\.")
 TRIES, PIECE = 5, 1 << 20
 
 
@@ -171,8 +190,45 @@ def get(folder: Path, say: Callable[[str], None] = print,
     return True
 
 
+def use_program(folder: Path) -> bool:
+    """Makes the speech program importable in this process. False: it is not here."""
+    if (there := folder / PROGRAM).is_dir() and str(there) not in sys.path:
+        sys.path.append(str(there))
+        importlib.invalidate_caches()
+    return all(importlib.util.find_spec(x) for x in ("numpy", "sherpa_onnx"))
+
+
+def has_program(folder: Path) -> bool:
+    return (folder / PROGRAM).is_dir() or all(
+        importlib.util.find_spec(x) for x in ("numpy", "sherpa_onnx"))
+
+
+def get_program(folder: Path, say: Callable[[str], None] = print, place: str = PYPI,
+                wheels: dict[str, tuple[str, int, str]] = WHEELS) -> bool:
+    """The folder gets its name only when everything in it is right and complete."""
+    if has_program(folder):
+        return False
+    folder.mkdir(parents=True, exist_ok=True)
+    say(f"The speech program, to download: {sum(w[1] for w in wheels.values()) / 1e6:.0f} MB")
+    new = folder / f"{PROGRAM}.new"
+    shutil.rmtree(new, ignore_errors=True)
+    for name, (path, size, sha256) in wheels.items():
+        download(folder, name, size, sha256, (f"{place}/{path}",), say)
+        with zipfile.ZipFile(folder / name) as z:
+            for m in z.namelist():
+                if not UNUSED.search(m):
+                    z.extract(m, new)
+        (folder / name).unlink()
+    os.replace(new, folder / PROGRAM)
+    for old in folder.glob("program-*"):
+        if old.name != PROGRAM:
+            shutil.rmtree(old, ignore_errors=True)
+    return True
+
+
 def get_all(folder: Path, say: Callable[[str], None] = print) -> bool:
     """False when something for a conversation is missing. Listening does not need it."""
+    get_program(folder, say)
     get(folder, say)
     everything = True
     for m in CONVERSATION:

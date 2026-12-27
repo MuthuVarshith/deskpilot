@@ -4,7 +4,7 @@ Owner of: what DeskPilot must do, for whom, and what it must not do.
 
 ## 1. Product
 
-DeskPilot is a free, local-first Windows agent. The user tells a small floating button what they want. DeskPilot plans the work, does it in the background, proves what it did, and asks when a decision belongs to the user. With each cycle of teaching and correction it needs less help.
+DeskPilot is a free, local-first Windows agent. The user tells it in a window what they want, and makes that window small while they work. DeskPilot plans the work, does it in the background, proves what it did, and asks when a decision belongs to the user. With each cycle of teaching and correction it needs less help.
 
 **First user:** a small-business operator who matches spreadsheets against a CRM, creates missing customers, adds follow-up tasks and drafts emails.
 
@@ -20,7 +20,7 @@ DeskPilot is a free, local-first Windows agent. The user tells a small floating 
 | P-4 | Stop works even when everything else is frozen | 1 |
 | P-5 | A crash never causes a blind repeat | 1 |
 | P-6 | Sensitive data is hidden on the computer before anything reaches an outside model | 1 for text, first vision use for images |
-| P-7 | The interface is a floating button. A click opens one line to write in. While DeskPilot works, only a thin strip shows the current step and Stop. The list of steps is hidden behind Details. There is no dashboard | 2 |
+| P-7 | DeskPilot opens as a full window: the task, its steps and their proof, earlier tasks, saved and planned ones, and the settings, all in large text. “Make small”, closing it or starting a task turns it into a thin bar with the current step and Stop. A click on the bar opens one line to write in, or the full window again (changed by Varshith Muthu on 27 December 2026; before, there was only a floating button) | 2 |
 | P-8 | Work runs in the background where the application allows it, with DeskPilot's own labelled pointer showing real actions | 2, 4 |
 | P-9 | The user can connect any AI model: a well-known service or any service with an OpenAI-style address, with their own key, or a model on their computer | 2 |
 | P-10 | DeskPilot records the user only while they teach it or step in, in one window they choose | 5 |

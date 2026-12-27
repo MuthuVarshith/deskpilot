@@ -5,7 +5,7 @@
 The real program is started as in evals/whole.py, and this program presses the panel's buttons in
 the place of a person, slowly enough to read. The speech is a made voice, the bus site is invented,
 the AI model is a real one at NVIDIA. Two things differ from normal use: the panel may be seen in
-pictures (testlab/show_panel.js), and the invented site has colours.
+pictures (testlab/panel_window.py), and the invented site has colours.
 
 screen.mp4 is the whole, uncut film without sound. said-*.wav is what DeskPilot's own panel played,
 taken from that panel, and voice.wav is what its microphone heard. marks.json says what happened at
@@ -27,7 +27,6 @@ from pathlib import Path
 from evals.whole import NotTested, Site, Whole, notepad_texts, until
 
 SIZE = (1280, 720)
-SHOW = Path(__file__).parents[1] / "testlab" / "show_panel.js"
 
 
 SUM, RESULT = "Open the calculator and work out 1234 times 56.", "69104"
@@ -52,9 +51,9 @@ SAID_ALL = """(from) => { const s = window.heard.said.at(-1); return s && s.at >
 
 def serve(sound: str) -> int:
     from deskpilot import __main__ as program
-    exe, desktop = program.shell_command()
+    exe = program.shell_command()[0]
     program.shell_command = lambda: [
-        exe, "-r", str(SHOW), desktop, "--remote-debugging-port=0",
+        exe, "-X", "utf8", "-m", "testlab.panel_window", "--shape=bar", "--pictures",
         "--use-fake-device-for-media-stream", f"--use-file-for-fake-audio-capture={sound}%noloop"]
     return program.main()
 
@@ -374,7 +373,7 @@ def main() -> int:
                          creationflags=subprocess.CREATE_NO_WINDOW)
     screen = None
     try:
-        file = folder / "data" / "shell" / "DevToolsActivePort"
+        file = folder / "data" / "shell" / "EBWebView" / "DevToolsActivePort"
         until(file.exists, 60)
         port = int(file.read_text().splitlines()[0])
         with sync_playwright() as tool:

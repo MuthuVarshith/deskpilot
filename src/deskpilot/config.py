@@ -6,8 +6,10 @@ import sys
 from pathlib import Path
 from typing import Any
 
+from .languages import ALL, chosen
+
 KNOWN = {"provider", "model", "allowed_providers", "local_only", "folders", "apps", "desktop_apps",
-         "tool_servers", "web", "services"}
+         "tool_servers", "web", "services", "languages"}
 
 
 def home() -> Path:
@@ -27,6 +29,8 @@ def checked(found: dict[str, Any], path: Path) -> dict[str, Any]:
         raise SystemExit(f"{path}: unknown settings {sorted(unknown)}")
     if ("provider" in found) != ("model" in found):
         raise SystemExit(f"{path}: give both provider and model, or neither")
+    if "languages" in found and not chosen(found["languages"]):
+        raise SystemExit(f"{path}: languages must be a list, from {', '.join(ALL)}")
     from .model_gateway.addresses import BUILT_IN, BadAddress, check
     try:
         check(services := found.get("services", {}))
