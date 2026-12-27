@@ -203,7 +203,7 @@ def test_switched_on_used_and_switched_off_in_the_window(desk):  # noqa: F811
     assert "online_speech" not in json.loads(config.read_text())
     s.script = [(200, {}, {"text": ""})]
     page.get_by_role("button", name="Switch on").click()
-    page.get_by_text("The microphone button sends your voice to").wait_for()
+    page.get_by_text("Switch it off to keep your voice").wait_for()
     assert tick.is_checked()
     assert json.loads(config.read_text())["online_speech"]["model"] == "whisper-x"
     d.shot("online-on")
