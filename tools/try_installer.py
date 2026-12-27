@@ -238,7 +238,13 @@ def set_up() -> None:
                     30, "the setup program")
     with contextlib.suppress(pywintypes.error):   # this program may have no console
         win32console.FreeConsole()
-    win32console.AttachConsole(program.pid)
+
+    def attached() -> bool:                       # it may have started, but not have its window yet
+        with contextlib.suppress(pywintypes.error):
+            win32console.AttachConsole(program.pid)
+            return True
+        return False
+    until(attached, 20, "its console window")
 
     def console(name: str):
         return win32console.PyConsoleScreenBufferType(win32file.CreateFile(
