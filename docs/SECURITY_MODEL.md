@@ -139,6 +139,7 @@ DeskPilot controls the browser of the browser worker through a pipe, not an open
 - Stop is checked again just before the button is pressed.
 - Acting and checking use two separate browsers, and each request gets a new session.
 - On Windows it uses the installed Edge, with its sandbox on.
+- The worker starts the browser itself. It is the only worker that may start a program, the program is always the installed Edge, and nothing in a request can change its switches except the registered address. A test checks this.
 - It reaches only the registered address, host and port. Other names cannot be looked up, other ports lead to a proxy that does not exist, and DeskPilot checks each request of a page as well.
 - Sites that need a sign-in do not work this way, because each session starts empty. Section 9 is for those.
 

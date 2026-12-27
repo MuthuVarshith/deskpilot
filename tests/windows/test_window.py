@@ -28,7 +28,10 @@ def note():
     done.wait(5)
 heard = []
 def hear(raw):
-    heard.append(json.loads(raw)["name"])
+    m = json.loads(raw)
+    heard.append(m["name"])
+    if m["name"] == "size":
+        w.size(*m["args"])
     if heard[-1] == "ready":
         threading.Thread(target=go, daemon=True).start()
 def go():

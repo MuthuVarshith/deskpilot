@@ -603,7 +603,23 @@ RULES = {
 def test_import_rules(part):
     for f in (SRC / part).rglob("*.py"):
         bad = [i for i in imports(f) for r in RULES[part] if i == r or i.startswith(r + ".")]
+        if f == SRC / "workers" / "browser.py":   # it starts Edge; see the next test
+            bad.remove("subprocess")
         assert not bad, (f, bad)
+
+
+def test_the_browser_worker_starts_only_the_browser():
+    """SECURITY_MODEL.md section 4. Nothing of a request can choose the program or a switch, apart
+    from the address of a registered application."""
+    text = (SRC / "workers" / "browser.py").read_text()
+    calls = [n for n in ast.walk(ast.parse(text)) if isinstance(n, ast.Call)]
+    assert [n.func.attr for n in calls if isinstance(n.func, ast.Attribute)
+            and getattr(n.func.value, "id", "") == "subprocess"
+            and n.func.attr != "STARTUPINFO"] == ["Popen"]
+    (start,), = [n.args for n in calls if getattr(n.func, "id", "") == "Pipe"]
+    assert ast.unparse(start.elts[0]) == "program()"
+    assert {n.id for n in ast.walk(start) if isinstance(n, ast.Name)} == {
+        "program", "self", "place", "url", "sys"}
 
 
 def test_no_code_execution_functions():

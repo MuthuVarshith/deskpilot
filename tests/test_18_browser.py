@@ -1,5 +1,6 @@
 """Step 2.4: the same customer task through web pages only, on pages that change or misbehave."""
 
+import contextlib
 import os
 import socket
 import sys
@@ -155,8 +156,11 @@ def test_the_browser_opens_no_port_and_ends_with_its_worker(env):
         one_customer(core, e)
         me = psutil.Process(core.pool.workers["read-browser"][0])
         family = [me, *me.children(recursive=True)]
-        ports = [c.laddr for p in family for c in p.net_connections("inet")
-                 if c.status == psutil.CONN_LISTEN]
+        ports = []
+        for p in family:
+            with contextlib.suppress(psutil.NoSuchProcess):       # some of the browser's end early
+                ports += [c.laddr for c in p.net_connections("inet")
+                          if c.status == psutil.CONN_LISTEN]
         for kind in ("read-browser", "act-browser"):
             core.pool.drop(kind, "TEST", end=True)
 
