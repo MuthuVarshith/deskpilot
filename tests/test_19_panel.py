@@ -184,6 +184,16 @@ class Running:
             self.details()
         self.page.get_by_role("button", name="Quit").click()
         assert self.wait() == 0
+        self.until(self._files_are_free)           # the window's browser parts end a moment later
+
+    def _files_are_free(self):
+        try:
+            for f in (self.e.data / "shell").rglob("*"):
+                if f.is_file():
+                    f.read_bytes()
+        except OSError:                            # still in use, or removed just now
+            return False
+        return True
 
 
 @pytest.fixture
