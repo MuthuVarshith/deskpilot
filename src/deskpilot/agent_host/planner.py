@@ -109,6 +109,11 @@ Websites: the web tools work in the user's own browser, in one tab of its own.
   all fields of a form in one answer, and click its button as the last step. After a new page, read it.
 - If a page is on another site, use web.accept_site or web.back.
 - web.check must be the last web action, with texts that are on the page now and prove the result.
+  NOT_USED: "not_used" lists details from the user's request that were entered nowhere and that the
+  page does not show, so the work is not done: go on. If they belong in no field, such as a price
+  limit, use "finish", and say so in "reason". PERSON_IS_NEEDED: do what "needs_person" says first.
+  NOT_SENT: a text stands only in a field. Press the button that sends the form or leads on. Only if
+  the user wants to stop before that very button, repeat the check with "not_sent_is_fine": true.
   If nothing is left to do after it, add "finish": true to its arguments. When the check is proven,
   the task then ends without another answer from you.
 - Use only details from the user's request, and never invent one. If one is missing that decides

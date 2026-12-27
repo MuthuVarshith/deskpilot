@@ -10,6 +10,7 @@ import re
 import sys
 import unicodedata
 from collections import Counter
+from collections.abc import Callable
 from ipaddress import ip_address
 from pathlib import Path
 from typing import Annotated, Any, Literal
@@ -18,9 +19,11 @@ from urllib.parse import urlsplit
 from pydantic import Field, StringConstraints
 
 from ..contract.models import Risk, Route, Strict
+from ..learning.saved import QUOTED
 from ..policy.approval_view import visible
 from ..privacy import on_screen
 from ..privacy.detectors import normalise
+from ..privacy.vault import PLACEHOLDER
 from ..verify.grade import Finding
 from .desktop import RISKY
 from .tools import Context, Reader, Tool
@@ -72,6 +75,11 @@ CAPTCHA = re.compile(
     r"captcha|not a robot|\bi(.m| am) human\b|verify (that )?you.?( a)?re( a)? human|"
     r"(characters|letters|text) (shown |you see )?in the (image|picture)|रोबोट|రోబో|ರೋಬೋ", re.I)
 UPI = re.compile(r"\bupi\b|\bvpa\b", re.I)
+MAIL = re.compile(r"[\w.+-]+@[\w-]+(?:\.[\w-]+)+")
+NUMBER = re.compile(r"(?<![\w])[1-9]\d+(?!\w)")
+YEAR = re.compile(r"20\d\d")
+WHO = re.compile(r"\b(?i:for|passengers?|travell?ers?|guests?|names?)(?: (?i:is|are))?:? "
+                 r"((?:[A-Z][\w'’-]+ ){1,3}[A-Z][\w'’-]+)")
 CLOCK = re.compile(r"\d{1,2}:\d{2}(?::\d{2})?|\d+ ?(?:seconds?|secs?|minutes?|mins?|s|m)\b", re.I)
 
 
@@ -118,6 +126,7 @@ class YourTurn(Strict):
 
 class Check(Strict):
     shows: Annotated[tuple[Words, ...], Field(min_length=1, max_length=10)]
+    not_sent_is_fine: bool = False
 
 
 # -- sites ---------------------------------------------------------------------------------
@@ -168,8 +177,14 @@ def named(host: str, request: str) -> bool:
 class Web:
     """Lives in memory only. After a restart DeskPilot no longer owns any tab."""
 
-    def __init__(self, request: str = "", local: tuple[str, ...] = (), vault: Any = None) -> None:
+    def __init__(self, request: str = "", local: tuple[str, ...] = (), vault: Any = None,
+                 later: tuple[str, ...] = (), others: Callable[[], list[str]] = list) -> None:
         self.request, self.local, self.vault = request, local, vault
+        self.later = later                                # what the person said after the request
+        self.others = others                              # what other tools were proven to enter
+        self.entered: list[str] = []                      # typed, chosen, pressed or opened
+        self.signed_in = False                            # the person did that part
+        self.missing: list[str] = []                      # details that the last check missed
         self.tabs: list[str] = []                         # the newest one is in use
         self.count, self.part = 0, 1
         self.shown: dict[str, Any] = {}                   # `last` as the agent got it, masked
@@ -611,6 +626,7 @@ def open_back(a: Open, ctx: Context, oid, reader: Reader, body) -> Finding:
         return Finding(False, detail="PAGE_NOT_READ")
     host = host_of(now["url"])
     fresh = w.before is None or now["loader"] != w.before["loader"]
+    w.entered.append(a.url)
     return Finding(True, [{"open": bool(host) and fresh}], authoritative=False,
                    detail="" if site_of(host) == site_of(host_of(a.url)) else "OTHER_SITE")
 
@@ -626,6 +642,8 @@ def changed_back(a: Any, ctx: Context, oid, reader: Reader, body) -> Finding:
         # In a field, the cursor is all that a click changes.
         x = next((x for x in now["elements"] if x["id"] == was["id"]), {})
         different = has_cursor(x) and not has_cursor(was)
+    if isinstance(a, Click) and different and ctx.web.target:
+        ctx.web.entered += labels(ctx.web.target)
     return Finding(True, [{"changed": different}], authoritative=False,
                    detail="" if different else "NOTHING_CHANGED")
 
@@ -649,6 +667,8 @@ def field_back(a: Any, ctx: Context, oid, reader: Reader, body) -> Finding:
         right = x["length"] == len(said) if a.replace else False
     else:
         right = tidy(have) == tidy(want)
+    if right:
+        ctx.web.entered.append(said)
     # The same text can stand there from before. That is no proof that it was added now.
     return Finding(True, [{key: said if right else have if have != said else None}],
                    authoritative=False,
@@ -663,6 +683,7 @@ def turn_back(a: YourTurn, ctx: Context, oid, reader: Reader, body) -> Finding:
     if a.what != "CODE":
         left = unsolved(now) if a.what == "CAPTCHA" else any(
             e.get("kind") == "PASSWORD" for e in now["elements"])
+        ctx.web.signed_in = ctx.web.signed_in or a.what == "SIGN_IN" and not left
         return Finding(True, [{"done": False}], detail="STILL_THERE") if left else \
             Finding(True, [{"done": True}], authoritative=False)
     before = ctx.web.before
@@ -702,8 +723,57 @@ def look_request(a: Look, ctx: Context) -> dict[str, Any]:
     return ask(ctx, "web_screen", 15.0)
 
 
+def details(text: str) -> list[str]:
+    """What the person gave to be entered, as far as its form alone tells: quoted text, addresses
+    for e-mail, a full name after a word such as "for", and numbers of two digits or more. Years
+    are often not shown, so they are left out."""
+    text = PLACEHOLDER.sub(" x ", text)            # a hidden secret is not for the page to show
+    quoted = [next(g for g in m.groups() if g) for m in QUOTED.finditer(text)]
+    rest = MAIL.sub(" ", QUOTED.sub(" ", text))
+    return [*quoted, *MAIL.findall(QUOTED.sub(" ", text)), *WHO.findall(rest),
+            *(n for n in NUMBER.findall(plain_digits(rest)) if not YEAR.fullmatch(n))]
+
+
+def plain_digits(text: str) -> str:
+    """1,240 and digits of another script, as 1240."""
+    return re.sub(r"(?<=\d),(?=\d)", "", "".join(
+        str(unicodedata.digit(c)) if c.isdecimal() else c for c in text))
+
+
+def not_used(w: Web, here: list[str]) -> list[str]:
+    """Details of the request that DeskPilot was not proven to enter anywhere, and that the page
+    does not show either. Then something is still missing, whatever else the page shows."""
+    old = set(w.first or [])
+    seen = [plain_digits(t) for t in (*w.entered, *w.others(), *(t for t in here if t not in old))]
+    flat, everything = [tidy(t) for t in seen], [tidy(plain_digits(t)) for t in here]
+
+    def used(d: str) -> bool:
+        if d.isdecimal():
+            whole = re.compile(rf"(?<!\w)0*{int(d)}(?:st|nd|rd|th)?(?!\w)")
+            return any(map(whole.search, seen)) or len(d) > 2 and any(d in t for t in flat) \
+                or w.signed_in and len(d) > 6      # their own number, typed by themselves
+        if any(tidy(plain_digits(d)) in t for t in (*flat, *everything)):
+            return True
+        # Some forms have a field for each part of a name.
+        return w.signed_in and "@" in d or d in names and all(
+            any(tidy(part) == t for t in flat) for part in d.split())
+    names = WHO.findall(w.request)
+    late = [d for t in w.later for d in details(t)]
+    missing = [d for d in dict.fromkeys(details(w.request)) if not used(d)]
+    # A detail that was given later can take the place of an earlier one.
+    return [] if late and not set(missing) & set(late) and len(missing) <= len(late) else missing
+
+
+def only_typed(s: dict[str, Any], shows: tuple[str, ...], shown: Callable) -> bool:
+    """Does a text stand only in a field? Then nobody has sent it yet."""
+    out = [t for t in (s["title"], *(e.get(k) for e in s["elements"] for k in (
+        ("name", "text") if writes_in(e) else ("name", "value", "text")))) if t]
+    return not all(shown(t, out) for t in shows)
+
+
 def check_back(a: Check, ctx: Context, oid, reader: Reader, body) -> Finding:
     w, now = ctx.web, read(ctx, reader)
+    w.missing = []
     if now is None:
         return Finding(False, detail="PAGE_NOT_READ")
     if not w.may_be_on(now["url"]):
@@ -720,6 +790,15 @@ def check_back(a: Check, ctx: Context, oid, reader: Reader, body) -> Finding:
         return Finding(True, [{"shows": False}], detail="NOT_SHOWN")
     if w.acted and all(count(t, here) <= count(t, w.first or []) for t in a.shows):
         return Finding(True, [{"shows": False}], detail="WAS_THERE_BEFORE")
+    if w.acted:
+        left = needs(now)
+        if left in ("CAPTCHA", "CODE"):
+            return Finding(True, [{"shows": False}], detail="PERSON_IS_NEEDED")
+        w.missing = not_used(w, here)
+        if w.missing:
+            return Finding(True, [{"shows": False}], detail="NOT_USED")
+        if left != "PAYMENT" and not a.not_sent_is_fine and only_typed(now, a.shows, count):
+            return Finding(True, [{"shows": False}], detail="NOT_SENT")
     return Finding(True, [{"shows": True}])
 
 
@@ -729,7 +808,10 @@ def after(a: Any, ctx: Context, reader: Reader) -> dict[str, Any] | None:
     if now is None:
         return {"page": "There is no page, or it cannot be read now."}
     ctx.web.add(now)
-    return for_model(ctx.web)
+    out = for_model(ctx.web)
+    if isinstance(a, Check) and ctx.web.missing:
+        out["not_used"] = ctx.web.missing
+    return out
 
 
 def show(a: Any, ctx: Context) -> dict[str, Any]:

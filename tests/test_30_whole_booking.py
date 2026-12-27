@@ -4,6 +4,7 @@ site are invented, and the person is played by the test."""
 import json
 import os
 import re
+import threading
 
 import pytest
 from playwright.sync_api import sync_playwright
@@ -12,6 +13,7 @@ from deskpilot.core.broker import web
 from deskpilot.core.ipc import api
 from testlab.chrome import Chrome, program
 from tests.test_17_planner import plan
+from tests.test_28_web_rules import Tab
 from tests.test_19_panel import browser_tool, desk, pytestmark as needs_panel, says  # noqa: F401
 
 if program() is None:
@@ -34,6 +36,48 @@ def person_ticks_the_box(browser):
         page = next(x for x in b.contexts[0].pages if "/bus/check" in x.url)
         page.get_by_label("I'm not a robot").check()
         b.close()
+
+
+def test_a_booking_without_the_traveller_is_not_finished(env, chrome):
+    """What a real model did on 27 December 2026: it stopped after the sign-in code, checked words
+    of that page, and the booking counted as finished and was saved."""
+    e = env("M3")
+    e.id_of_browser = chrome.browser
+
+    def body(core, e):
+        web.register(core.registry, {"browser": e.id_of_browser, "local_sites": ["127.0.0.1"]})
+        t = Tab(core, REQUEST)
+        t.click = lambda name: t("click", element=next(
+            x["n"] for x in t.seen if x["name"] == name and x["role"] not in ("Text", "Heading")))
+        t.put = lambda what, name, **kw: t(what, element=next(
+            x["n"] for x in t.seen if x["name"] == name and x["role"] not in ("Text", "Heading")),
+            **kw)
+        t("open", url=f"{e.base}/bus/home")
+        t.put("choose", "From", option="Hyderabad")
+        t.put("choose", "To", option="Bengaluru")
+        t.put("type", "Travel date", text="2027-01-15")
+        t.click("Search buses")
+        t.click("Select seats on Night Star")
+        t.put("type", "Mobile number", text="5550100")
+        t.click("Send code")
+        t("your_turn", what="CODE", element=next(x["n"] for x in t.seen if x.get("kind") == "CODE"),
+          code=e.truth("CODE_SENT")[-1]["code"])
+        t.click("Verify")
+        early = t("check", shows=["One more check"])["detail"]
+        t("your_turn", what="CAPTCHA", say=None)
+        person_ticks_the_box(e.id_of_browser)
+        t.keep(t.shell["approval.decide"](t.asked["approval_id"], t.asked["fingerprint"], True))
+        t.click("Go on")
+        empty = t("check", shows=["Passenger name"])
+        t.put("type", "Passenger name", text="Asha Rao")
+        t.put("type", "Age", text="34")
+        t.put("type", "Contact phone", text="5550100")
+        filled = t("check", shows=["Asha Rao", "34"])["detail"]
+        return [early, empty["detail"], empty["observation"]["not_used"], filled,
+                core.complete(t.task), core.learning.keep(t.task)]
+    *got, outcome, saved = e.run(body)
+    assert got == ["PERSON_IS_NEEDED", "NOT_USED", ["Asha Rao", "34"], "NOT_SENT"]
+    assert outcome == "PARTIAL" and not saved and not e.truth("PASSENGER")
 
 
 def test_the_model_books_up_to_the_payment(env, chrome):
@@ -132,7 +176,9 @@ def test_the_person_gives_the_code_in_the_panel(desk, chrome):  # noqa: F811
         web_("open", url=f"{base}/bus/phone"), web_("type", screen=1, element=2, text="5550100"),
         web_("click", screen=2, element=3), web_("your_turn", what="CODE", screen=3, element=2),
         web_("look"), web_("click", screen=5, element=3),
-        web_("check", shows=["One more check"]), says("finish")])
+        web_("check", shows=["One more check"]),       # the site still waits for the person
+        web_("your_turn", what="CAPTCHA", screen=7), web_("click", screen=8, element=3),
+        web_("check", shows=["Passenger name"]), says("finish")])
     page = d.page
     d.open()
     d.ask("Sign in at the bus site")
@@ -147,8 +193,14 @@ def test_the_person_gives_the_code_in_the_panel(desk, chrome):  # noqa: F811
     page.get_by_text("A code has 3 to 12").wait_for()
     field.fill(f"{code[:3]} {code[3:]}")
     page.get_by_role("button", name="Send code").click()
+    done = page.get_by_role("button", name="I’ve done it")
+    done.wait_for(timeout=30_000)
+    ticks = threading.Thread(target=person_ticks_the_box, args=(chrome.browser,))
+    ticks.start()                                  # this thread's Playwright is busy with the panel
+    ticks.join()
+    done.click()
     page.get_by_text("Done, every action proven").wait_for(timeout=30_000)
-    assert d.e.truth("CODE_TRIED")[0]["ok"] is True
+    assert d.e.truth("CODE_TRIED")[0]["ok"] is True and d.e.truth("CAPTCHA_DONE")
     d.quit()                                       # Windows locks the files until then
     for f in d.e.data.parent.rglob("*"):
         if f.is_file() and f.name != "truth.jsonl" and "chrome" not in f.relative_to(

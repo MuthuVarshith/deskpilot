@@ -13,7 +13,7 @@ from deskpilot.core.ipc import api
 from testlab.fake_web import HOST, FakeWeb, el
 from tests.test_17_planner import plan
 
-ASK = "Book a bus on bus.example from Pune to Hyderabad for Asha Rao"
+ASK = "Book a bus on bus.example from Pune to Hyderabad for two people"
 
 
 class Tab:
@@ -299,6 +299,78 @@ def test_part_of_a_number_or_word_proves_nothing(env):
         return [t("check", shows=[x])["detail"] for x in ("Night bus ₹1", "Night bu", "ight bus")] \
             + [t("check", shows=["Night bus ₹1,240"])["state"]]
     assert on(env, FakeWeb(), body)[0] == ["NOT_SHOWN"] * 3 + ["VERIFIED"]
+
+
+FACTS = "Book a bus on bus.example for Asha Rao, age 34, phone 5550100"
+
+
+def test_a_check_cannot_finish_what_was_never_entered(env):
+    """The page shows something new, but the person's details were typed nowhere."""
+    def body(t, core):
+        t.click("Search buses")
+        r = t("check", shows=["Night bus"])
+        return r["detail"], r["observation"]["not_used"], core.complete(t.task)
+    assert on(env, FakeWeb(), body, FACTS)[0] == [
+        "NOT_USED", ["Asha Rao", "34", "5550100"], "PARTIAL"]
+
+
+def test_an_open_check_for_a_person_is_not_the_end(env):
+    def body(t, core):
+        fake.go("code")
+        t("look")
+        first = t.click("Verify") and t("check", shows=["Continue"])["detail"]
+        return first, core.complete(t.task)
+    fake = FakeWeb()
+    assert on(env, fake, body)[0] == ["PERSON_IS_NEEDED", "PARTIAL"]
+
+
+def test_a_text_that_only_stands_in_a_field_is_not_sent(env):
+    def body(t, core):
+        fake.go("passenger")
+        t("look")
+        t("type", element=t.n("Name"), text="Asha Rao")
+        out = [t("check", shows=["Asha Rao"])["detail"],
+               t("check", shows=["Asha Rao"], not_sent_is_fine=True)["state"]]
+        t.click("Continue")
+        return [*out, t("check", shows=["Asha Rao"])["state"], core.complete(t.task)]
+    fake = FakeWeb()
+    assert on(env, fake, body)[0] == ["NOT_SENT", "VERIFIED", "VERIFIED", "COMPLETE"]
+
+
+@pytest.mark.parametrize(("request_", "entered", "page", "missing"), [
+    ("On 2027-01-15 for 2 people, age 34", ["2027-01-15"], [], ["34"]),
+    ("On 15 January 2027", ["Fri 15"], [], []),                        # a year is often not shown
+    ("Phone 555 0100", ["555-0100"], [], []),
+    ("Age 34", ["5550134"], [], ["34"]),                               # part of another number
+    ("Age 34", [], ["Asha Rao, 34"], []),
+    ("Age 34", ["https://bus.example/w/ab34cd/"], [], ["34"]),          # by chance in an address
+    ("On 15 January", ["January 15th"], [], []),
+    ("A bus for Asha Rao", [], ["Passenger name"], ["Asha Rao"]),
+    ("The passenger is Asha Rao, and look for London", ["asha rao"], [], []),
+    ("The passenger is Asha Rao", ["Asha", "Rao"], [], []),
+    ("The passenger is Asha Rao", ["Asha"], [], ["Asha Rao"]),
+    ("A bus for asha rao", [], [], []),                                # not recognised, see the docs
+    ("ఫోన్ ౫౫౫౦౧౦౦", ["5550100"], [], []),
+    ("At most ₹1,240", ["₹1240"], [], []),
+    ("At most 500", [], ["Total 450"], ["500"]),
+    ('Search for "blue cup" and write to a@b.example', ["Blue cup"], [], ["a@b.example"]),
+    ("Use the password [PASSWORD_12]", [], [], []),                    # hidden, never on a page
+    ("Open seat12 for me", [], [], [])])
+def test_which_details_are_missing(request_, entered, page, missing):
+    w = web.Web(request_)
+    w.first, w.entered = ["Home 34 500"], entered
+    assert web.not_used(w, page) == missing
+
+
+def test_a_later_detail_can_replace_an_earlier_one():
+    w = web.Web("Age 34\nNo, 35", later=("No, 35",))
+    w.first, w.entered = [], ["35"]
+    assert web.not_used(w, []) == []
+    w.entered = ["34"]
+    assert web.not_used(w, []) == ["35"]
+    w = web.Web("Phone 5550100, mail a@b.example, age 34")
+    w.first, w.signed_in = [], True                # they typed their own number and address
+    assert web.not_used(w, []) == ["34"]
 
 
 def test_opening_the_first_page_again_does_not_finish_the_work(env):

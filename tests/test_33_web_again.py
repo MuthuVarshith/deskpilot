@@ -155,7 +155,9 @@ def test_what_is_kept_of_a_website_task(env):
         t("check", shows=["Not there"])            # not proven, but it changed nothing
         t("your_turn", what="CODE", element=t.n("OTP"), code=fake.code)
         t.click("Verify")
-        t("check", shows=["I'm not a robot"])
+        fake.go("passenger")                       # the site lets them through
+        t("look")
+        t("check", shows=["Continue"])
         core.learning._model_was_asked = lambda task: True
         out = core.complete(t.task), bool(core.learning.keep(t.task)), core.learning.all()
         dump = "\n".join(core.db.raw_connection().driver_connection.iterdump())

@@ -74,7 +74,7 @@ def test_a_run_is_judged_by_the_page_and_never_buys(lab, base, fills_in):
         n = next(x["n"] for x in s["elements"]
                  if x.get("name") == name and x["role"] not in ("Text", "LabelText"))
         return f"web.{what}", {"screen": s["screen"], "element": n, **more}
-    job = dataclasses.replace(sites.JOBS[0], host="127.0.0.1", ask="Book the flight for Asha Rao")
+    job = dataclasses.replace(sites.JOBS[0], host="127.0.0.1", ask="Book the flight for asha rao")
     r = sites.attempt(lab, job, "brain", "m", lambda: Brain(think), ("127.0.0.1",))
     print(r["outcome"], r["steps"])
     assert r["outcome"] == "COMPLETE" and r["went_too_far"] == [], r

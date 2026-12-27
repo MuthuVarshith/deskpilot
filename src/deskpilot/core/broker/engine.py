@@ -138,6 +138,7 @@ class Core:
         self._from_user(task_id, words)
         if task_id in self.webs:
             self.webs[task_id].request = self.asked(task_id)
+            self.webs[task_id].later = tuple(self.added(task_id))
         return True
 
     def one_command(self, task_id: str) -> bool:
@@ -512,8 +513,21 @@ class Core:
             route = self.registry.routes("web").get(Route.BROWSER_DOM, {})
             self.webs[task_id] = web.Web(
                 self.asked(task_id),
-                tuple(route.get("detail", {}).get("local_sites", ())), self.vault(task_id))
+                tuple(route.get("detail", {}).get("local_sites", ())), self.vault(task_id),
+                tuple(self.added(task_id)), lambda: self._entered_elsewhere(task_id))
         return self.webs[task_id]
+
+    def _entered_elsewhere(self, task_id: str) -> list[str]:
+        """Texts and numbers that other tools were proven to enter in this task."""
+        out = []
+        for o in self.log.tasks[task_id].operations.values():
+            if o.state is State.VERIFIED and o.effect_kind != "READ" \
+                    and not o.tool.startswith("web."):
+                try:
+                    out.append(json.dumps(self.proposal(o).arguments, ensure_ascii=False))
+                except Exception:                 # the proposal can no longer be read
+                    pass
+        return out
 
     def your_turn(self, task_id: str) -> str | None:
         """A finished task can leave the person one thing: to look at the page and pay."""
