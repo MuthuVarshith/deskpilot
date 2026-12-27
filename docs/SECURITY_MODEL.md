@@ -150,7 +150,7 @@ The window is Microsoft Edge WebView2, which is part of Windows, held by a small
 - It shows one page, DeskPilot's own, from the program folder under the invented name `deskpilot.example`. That name exists only inside this window. Every other address, new window, frame and download is refused, and the page has a strict content policy, so it reaches no network.
 - The page can only call the functions listed in `shell/bridge.py`. Any other message is dropped. It gets no object of the program, no developer tools, no dialogs and no saved passwords.
 - The page never receives the launch secret, a session credential or a saved API key. A key that the person types goes straight to the model gateway.
-- The microphone is allowed only for this page and only while the person has it on. The answer is never remembered.
+- The microphone is allowed only for this page and only while the person has it on. The answer is never remembered. The sound stays on this computer, unless the person switched on online speech (MODEL_GATEWAY.md section 9).
 - Switches from the environment (`WEBVIEW2_…`) are removed before it starts, so no other program of the user can open a debugging port in this way. DeskPilot itself never sets one.
 - All application text is shown as plain text, never as HTML.
 

@@ -9,7 +9,7 @@ Code: `workers/voice.py` (speech to text), `workers/speak.py` (text to speech), 
 These are the rules of the microphone button. Section 7 says what is different in a conversation.
 
 - **It listens only between two presses of the microphone button**, for at most 30 seconds. At any other time the panel is refused the microphone.
-- **The sound never leaves the computer and is never written to a file,** the log or the database. It is forgotten when the words are known.
+- **The sound never leaves the computer, unless the person switched on online speech** (section 9). It is never written to a file, the log or the database, and is forgotten when the words are known.
 - **Hearing starts nothing.** The words appear in the input line. The person reads them, corrects them if needed, and presses Start.
 - A spoken “yes” approves nothing.
 - Heard text is treated like typed text: secrets in it are hidden before a model sees it (MODEL_GATEWAY.md).
@@ -115,3 +115,17 @@ The person ticks the languages they speak in the settings; English, Hindi, Telug
 - The maker's numbers are for an earlier publication of the model ([model page](https://huggingface.co/ARTPARK-IISc/SraVaani)), not for this conversion.
 
 NOT TESTED: how well the nine new languages work, and whether their words for stop, yes and no are the ones that people use.
+
+## 9. Online speech
+
+Decided by Varshith Muthu on 27 December 2026: speech through the person's own AI service is offered, for about 100 languages without a download, and it is **off until the person switches it on** in the settings. What may be sent and what is recorded is owned by MODEL_GATEWAY.md, section 9.
+
+- **Only the microphone button uses it.** “Talk with DeskPilot” always listens on this computer, because its microphone stays open. So does the microphone beside a sign-in code, because a code must not go to another company.
+- The settings say it before and after: the voice goes to that service, cannot be masked, and the service may charge for it and keep it. While it is on, the button is called “Speak, online”.
+- The person chooses the service, the key and the model. It may be another service than the one that does the tasks; choosing it here does not allow it to get tasks. DeskPilot first sends one second of a made tone. Only if the service takes it is the key saved and the switch on.
+- OpenAI, Groq, Google Gemini, Mistral, OpenRouter, Together AI and services of the user's own with OpenAI's speech format can be chosen. NVIDIA, Anthropic, DeepSeek and xAI cannot: they have no such call in the format that DeskPilot speaks, or DeskPilot does not know it.
+- Each recording is sent once. If it fails, the panel says why, and nothing is tried another way: DeskPilot does not quietly change between the service and this computer.
+- Hearing still starts nothing. The words appear in the input line, as in section 1. The check for foreign letters (section 3) is not used, because any language may come.
+- “About 100 languages” is what the makers of the Whisper models say. How good each language is differs a lot.
+
+**Tested** with stand-ins that speak each service's format, and in the window with a pretend microphone (`tests/test_37_online_speech.py`). **NOT TESTED:** every real service, every language and a person's voice.

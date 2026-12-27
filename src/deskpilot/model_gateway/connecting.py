@@ -23,11 +23,13 @@ class Connecting:
                 "connect.use": self.use}
 
     def known(self) -> list[dict[str, Any]]:
-        return [{"name": n, "title": p.title, "page": p.page, "key": self._saved(n)}
+        return [{"name": n, "title": p.title, "page": p.page, "key": self._saved(n),
+                 "hears": bool(p.hears)}
                 for n, p in PROVIDERS.items()] \
-            + [{"name": n, "title": p.title, "page": "", "key": None} for n, p in LOCAL.items()] \
+            + [{"name": n, "title": p.title, "page": "", "key": None,
+                              "hears": False} for n, p in LOCAL.items()] \
             + [{"name": n, "title": s["address"], "page": "", "key": self._saved(
-                keys.account(n, self.services))} for n, s in self.services.items()]
+                keys.account(n, self.services)), "hears": True} for n, s in self.services.items()]
 
     @staticmethod
     def _saved(account: str) -> bool:
@@ -36,7 +38,7 @@ class Connecting:
         except (ProviderError, keyring.errors.KeyringError):
             return False
 
-    def _provider(self, service: str, address: str | None, key: str | None
+    def provider(self, service: str, address: str | None, key: str | None
                   ) -> tuple[str, dict[str, Any], HttpProvider, str | None]:
         """`key`: a new one, which is used from memory until the model has answered."""
         services = self.services
@@ -54,7 +56,7 @@ class Connecting:
             return service, services, make(service, lambda _: key, services), account
         return service, services, make(service, keys.read, services), None
 
-    def _try(self, what, *args: Any) -> dict[str, Any]:
+    def attempt(self, what, *args: Any) -> dict[str, Any]:
         try:
             return what(*args)
         except BadAddress:
@@ -67,17 +69,17 @@ class Connecting:
     def models(self, service: str, address: str | None = None, key: str | None = None
                ) -> dict[str, Any]:
         def what():
-            provider = self._provider(service, address, key)[2]
+            provider = self.provider(service, address, key)[2]
             if provider.hosted and self.gateway.local_only:
                 raise ProviderError("LOCAL_ONLY")
             return {"models": provider.models()}
-        return self._try(what)
+        return self.attempt(what)
 
     def use(self, service: str, model: str, address: str | None = None, key: str | None = None
             ) -> dict[str, Any]:
         """Nothing is changed unless the model answers. The key is saved only then."""
         def what():
-            name, services, provider, account = self._provider(service, address, key)
+            name, services, provider, account = self.provider(service, address, key)
             wanted = model.strip()
             if provider.hosted and self.gateway.local_only:
                 raise ProviderError("LOCAL_ONLY")
@@ -93,4 +95,4 @@ class Connecting:
             self.gateway.allowed.add(name)
             self.gateway.chosen = wanted
             return {"service": name, "model": wanted, "fits": found["structured"]}
-        return self._try(what)
+        return self.attempt(what)

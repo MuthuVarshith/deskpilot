@@ -9,7 +9,7 @@ from typing import Any
 from .languages import ALL, chosen
 
 KNOWN = {"provider", "model", "allowed_providers", "local_only", "folders", "apps", "desktop_apps",
-         "tool_servers", "web", "services", "languages"}
+         "tool_servers", "web", "services", "languages", "online_speech"}
 
 
 def home() -> Path:
@@ -39,6 +39,11 @@ def checked(found: dict[str, Any], path: Path) -> dict[str, Any]:
     if found.get("provider", "nvidia") not in (*BUILT_IN, *services):
         raise SystemExit(f"{path}: the provider {found['provider']!r} is not known. For a service "
                          "of your own, add its address under \"services\"")
+    if "online_speech" in found and not (
+            isinstance(o := found["online_speech"], dict) and set(o) == {"service", "model"}
+            and all(isinstance(x, str) and x for x in o.values())
+            and o["service"] in (*BUILT_IN, *services)):
+        raise SystemExit(f"{path}: online_speech needs a known service and a model")
     return found
 
 

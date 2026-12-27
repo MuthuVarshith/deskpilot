@@ -514,12 +514,13 @@ def test_the_page_has_no_power_of_its_own(desk):
     assert d.page.evaluate("[typeof require, typeof process, typeof module]") == ["undefined"] * 3
     names = d.page.evaluate("Object.keys(window.deskpilot).sort()")
     assert names == ["allowTool", "blockTool", "checkAgain", "clearStop", "decide", "forget",
-                     "giveCode", "goOn", "hear", "listen", "models", "onShape", "onView",
+                     "giveCode", "goOn", "hear", "hearOnline", "listen", "models", "noSpeech", "onShape",
+                     "onView",
                      "planTask", "quit",
                      "runNow", "runSaved", "save", "saveByItself", "services", "setShape", "setSize",
-                     "speakLanguages", "start", "stop", "talkGo", "talkHeard", "talkNext", "talkOff", "talkOn", "talkPause",
+                     "speakLanguages", "speechModels", "start", "stop", "talkGo", "talkHeard", "talkNext", "talkOff", "talkOn", "talkPause",
                      "teach",
-                     "tools", "unplan", "unteach", "useModel"]
+                     "tools", "unplan", "unteach", "useModel", "useSpeech"]
     assert d.page.evaluate(
         "fetch('http://127.0.0.1:1/').then(() => 'ok', e => e.name)") == "TypeError"
     assert d.page.evaluate("""() => { const s = document.createElement('script');

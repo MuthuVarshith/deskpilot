@@ -18,6 +18,18 @@ from .auth import Role, role_key
 from .server import Server
 
 
+def write_audit(core: Core, row: dict[str, Any]) -> None:
+    with core.db.begin() as c:
+        c.execute(text(
+            "INSERT INTO outbound_audit(request_id, task_id, created_at, provider, model, "
+            "decision, labels, placeholders, bytes_out, masked_body, content_hmac) VALUES "
+            "(:request_id, :task_id, :created_at, :provider, :model, :decision, :labels, "
+            ":placeholders, :bytes_out, :masked_body, :content_hmac)"),
+            {**row, "created_at": core.clock().isoformat(),
+             "labels": json.dumps(row["labels"]),
+             "placeholders": json.dumps(row["placeholders"])})
+
+
 def methods(core: Core, agent_task: str | None) -> dict[Role, dict[str, Any]]:
     def propose(raw: dict[str, Any]):
         core.handle_stops()
@@ -28,15 +40,7 @@ def methods(core: Core, agent_task: str | None) -> dict[Role, dict[str, Any]]:
         t = core.log.tasks[row["task_id"]]
         if t.status != "RUNNING":
             return False
-        with core.db.begin() as c:
-            c.execute(text(
-                "INSERT INTO outbound_audit(request_id, task_id, created_at, provider, model, "
-                "decision, labels, placeholders, bytes_out, masked_body, content_hmac) VALUES "
-                "(:request_id, :task_id, :created_at, :provider, :model, :decision, :labels, "
-                ":placeholders, :bytes_out, :masked_body, :content_hmac)"),
-                {**row, "created_at": core.clock().isoformat(),
-                 "labels": json.dumps(row["labels"]),
-                 "placeholders": json.dumps(row["placeholders"])})
+        write_audit(core, row)
         core.log.append(row["task_id"], (
             E.MODEL_REQUEST_SENT if row["decision"] == "SEND" else E.MODEL_REQUEST_BLOCKED,
             None, T.Note(detail={"request_id": row["request_id"]})))
