@@ -141,8 +141,9 @@ python -m evals.sweep --seeds 1         # every crash point once
 To start DeskPilot on Windows, build the panel first:
 
 ```powershell
-cd desktop; npm ci; npx install-electron; npm run build; cd ..
+cd desktop; npm ci; npm run build; cd ..
 python tools/get_sqlite.py
+python tools/get_webview.py
 $env:PYTHONPATH = "src"; python -m deskpilot
 ```
 
