@@ -9,6 +9,7 @@ bridge run in a Chromium without a screen: what the page does is tested, not the
 import functools
 import json
 import queue
+import subprocess
 import sys
 import threading
 from http.server import SimpleHTTPRequestHandler, ThreadingHTTPServer
@@ -108,7 +109,7 @@ def main():
     shape = next((x.split("=")[1] for x in sys.argv if x.startswith("--shape=")), "")
     switches = [PORT, *(x for x in sys.argv[1:] if not x.startswith(("--pictures", "--shape=")))]
     if sys.platform == "win32":
-        shell.main(" ".join(switches), pictures, shape)
+        shell.main(subprocess.list2cmdline(switches), pictures, shape)
     else:
         config = json.loads(sys.stdin.readline())
         Page().run({**config, "view": shape or config["view"]}, switches)

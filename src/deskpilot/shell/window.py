@@ -10,6 +10,7 @@ import json
 import os
 import sys
 import threading
+import time
 import winreg
 from collections import deque
 from collections.abc import Callable
@@ -111,9 +112,9 @@ class Window:
 
     def _await(self, task: Any) -> Any:
         """WebView2 answers through this thread's messages."""
-        end = win32api.GetTickCount64() + START_LIMIT * 1000
+        end = time.monotonic() + START_LIMIT
         while not task.IsCompleted:
-            if win32api.GetTickCount64() > end:
+            if time.monotonic() > end:
                 raise TimeoutError("WebView2")
             win32gui.PumpWaitingMessages()
             win32api.Sleep(5)
@@ -180,9 +181,9 @@ class Window:
         v.NavigationCompleted += lambda *_: loaded.set()
         self._fit()
         v.Navigate(PAGE)
-        end = win32api.GetTickCount64() + START_LIMIT * 1000
+        end = time.monotonic() + START_LIMIT
         while not loaded.is_set():
-            if win32api.GetTickCount64() > end:
+            if time.monotonic() > end:
                 raise TimeoutError("the page")
             win32gui.PumpWaitingMessages()
             win32api.Sleep(5)

@@ -33,9 +33,10 @@ PYTHON = [sys.executable, "-X", "utf8"]
 def serve(sound: str) -> int:
     """The real start command. Only the panel gets a sound file for a microphone and a test port."""
     from deskpilot import __main__ as program
-    command = program.shell_command()
+    exe = program.shell_command()[0]
     program.shell_command = lambda: [
-        *command, "--remote-debugging-port=0", "--use-fake-device-for-media-stream",
+        exe, "-X", "utf8", "-m", "testlab.panel_window", "--shape=bar",
+        "--use-fake-device-for-media-stream",
         f"--use-file-for-fake-audio-capture={sound}%noloop"]
     return program.main()
 
@@ -447,7 +448,7 @@ def main() -> int:
         screen.start()
     p = subprocess.Popen([*PYTHON, "-m", "evals.whole", o.sound, "--serve"])
     try:
-        file = folder / "data" / "shell" / "DevToolsActivePort"
+        file = folder / "data" / "shell" / "EBWebView" / "DevToolsActivePort"
         until(file.exists, 60)
         port = int(file.read_text().splitlines()[0])
         with sync_playwright() as tool:
