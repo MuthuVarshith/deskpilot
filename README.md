@@ -16,7 +16,7 @@ Tell it a task by typing or speaking. DeskPilot plans the steps, works in your a
 - **You stay in charge.** The AI model can only propose. Fixed rules decide what is allowed, what needs your yes, and what is refused.
 - **Your choice of model.** The model is a replaceable part behind one gateway, used with your own API key or run on your own computer.
 - **It gets cheaper with use.** A proven task is saved, and the next time it runs from its saved steps, without the model as long as they fit.
-- **Local first.** Your keys, the log, the saved tasks, speech recognition and the voices stay on your computer.
+- **Local first.** Your keys, the log and the saved tasks stay on your computer. Speech is understood there too, unless you switch on online speech.
 
 ![DeskPilot's full window after a sum: every step with its proof, and Work, Saved tasks, Planned and Settings on the left](docs/media/window.png)
 
@@ -46,7 +46,7 @@ flowchart LR
 
 What happens to one task, from start to end:
 
-1. **You ask.** Speech becomes text on your computer. A short command such as "open Chrome", or a task that was saved before, needs no AI model.
+1. **You ask.** Speech becomes text on your computer, unless you switched on online speech. A short command such as "open Chrome", or a task that was saved before, needs no AI model.
 2. **The model proposes.** For a new task the agent asks your model for the next steps. Secrets that DeskPilot recognises are replaced before anything leaves the computer.
 3. **The core checks.** It looks at the action, its target and its risk, then allows it, asks you, or refuses it.
 4. **One worker acts.** The intention is written to the log first. The worker uses the most reliable way there is: a direct interface, the web page itself, Windows' own accessibility interface, and mouse and keyboard.
@@ -76,6 +76,7 @@ Keys are kept in Windows Credential Manager and are read only by the gateway, ne
 - **Work in applications** with a visible mouse pointer and the keyboard: Notepad, Calculator and File Explorer.
 - **Work on websites** in your own Chrome, in a tab of its own. Where Chrome is missing it takes Microsoft Edge, which is not tested yet. It fills in forms and stops before the payment.
 - **Listen** in 13 languages, on your own computer. English, Hindi, Telugu and Kannada were tried with real speech models, the other nine not yet.
+- **Listen online, only if you switch it on.** The microphone button can then use the speech service of an AI company you choose, for about 100 languages by the makers' own count and without the voice download. Your voice goes to that service, cannot be masked, and the service may charge for it or keep it. The spoken conversation and sign-in codes never use it.
 - **Repeat without AI.** A proven task is saved by itself. Asked for again, it runs from the saved steps while they fit.
 - **Start later:** once, every day or every week, while the computer is on and DeskPilot is running.
 - **Use outside tools (MCP)** that run on your computer, after you allow each one.
@@ -100,7 +101,7 @@ DeskPilot reads back what it heard and answers in the same language. You tick th
 - **The agent has no permission of its own.** It can only propose. One gateway decides and acts.
 - **You approve what matters.** The exact action is shown, and a change after your yes makes it invalid.
 - **It never pays.** Paying buttons are refused, and it types no password or card number. It cannot recognise every disguised button, so look at the page yourself.
-- **It hides secrets** before anything goes to a model, on your computer. This can miss something.
+- **It hides secrets** in text before it goes to a model, on your computer. This can miss something. A voice cannot be masked, so online speech is off until you switch it on.
 - **It does not guess.** A step that may already have been sent is never repeated blindly.
 - **Stop works even when the rest hangs,** by button and by shortcut. It blocks the next step, but cannot take back one already sent.
 
@@ -126,6 +127,7 @@ Not tested yet:
 
 - Windows 10, and the finished installer on Windows 11. A first short try on a normal Windows 11 laptop, without an AI model, worked in Calculator. In Notepad two letters were lost once, and DeskPilot noticed it and said it was not sure. It now types more slowly; whether that helps is not confirmed yet.
 - A person's own voice, a real microphone, or noise in a room.
+- Online speech with any real service or language. It was tried only against stand-ins.
 - A real shop or booking site beyond its first page, and Chrome's own permission questions in a normal profile.
 - Desktop programs other than the three above, several screens, and a person working at the same time.
 - Any AI service other than NVIDIA with its real service, and how often a task works when it is repeated many times.

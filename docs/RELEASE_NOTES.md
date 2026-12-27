@@ -6,6 +6,7 @@ The first release. DeskPilot is a Windows desktop agent that proves what it did:
 
 - A full window with your work and its proof, saved tasks, planned tasks and settings. While DeskPilot works, it is only a thin bar with the current step and Stop.
 - Tasks typed or spoken. Speech is turned into text on your computer, in 13 languages: English, Hindi, Telugu, Kannada, Tamil, Malayalam, Marathi, Bengali, Gujarati, Punjabi, Odia, Assamese and Nepali.
+- Online speech, off until you switch it on, and only for the microphone button. Your voice then goes to the AI service you choose. It cannot be masked, and that service may charge for it or keep it. The spoken conversation and sign-in codes never use it.
 - The AI model of your choice, with your own key or on your own computer.
 - A spoken conversation, if you switch it on: DeskPilot reads back what it heard, leaves time to object, and answers aloud. The voices run on your computer. A spoken yes never answers an approval or a payment.
 - Short commands such as "open Chrome" or "scroll down" without an AI model, in English, Hindi, Telugu and Kannada.
@@ -42,6 +43,7 @@ The lists of words are not complete, and a page can disguise a paying button. Do
 - The languages other than English, Hindi, Telugu and Kannada with real speech.
 - Windows 10 without Microsoft's WebView2. DeskPilot needs it for its window and says so when it is missing. Windows 11 has it.
 - Websites in Microsoft Edge, which DeskPilot takes where Chrome is missing.
+- Online speech with every real service, in every language and with a person's voice.
 - Any AI service other than NVIDIA with its real service. The others were tried only against stand-ins that speak their format.
 - A person's own voice, a real microphone and real speakers. The fixed Hindi, Telugu and Kannada sentences were not checked by a native speaker.
 - A real shop or booking site beyond its first page. The one try, at Dick Smith, ended at a CAPTCHA.
