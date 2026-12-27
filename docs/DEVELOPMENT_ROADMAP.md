@@ -89,7 +89,7 @@ Proposed limits, until Varshith Muthu says otherwise: a spoken “yes” does no
 
 | ID | Question | Needed by | Recommendation |
 | --- | --- | --- | --- |
-| Q-1 | Where do Windows checks W-1 and W-2 run? | Answered | GitHub Actions, private repository |
+| Q-1 | Where do Windows checks W-1 and W-2 run? | Answered | GitHub Actions. The repository is public since 27 December 2026, decided by Varshith Muthu |
 | Q-2 | Where does the driver comparison run? | Phase 4 | Decide then; it needs a real Windows desktop |
 | Q-3 | Which SQLite does Python for Windows include? | Answered | 3.50.4 with Python 3.13.17, which is too old. DeskPilot loads the official 3.55.0 library |
 | Q-4 | Do injected events keep DeskPilot's marker in raw input? | Foreground mode | W-3 |
