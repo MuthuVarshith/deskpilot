@@ -28,12 +28,13 @@
     --color-red: #ff9488;
   }
 }
-html, body, #root { height: 100%; margin: 0; overflow: hidden; background: transparent; }
+html, body, #root { height: 100%; margin: 0; overflow: hidden; background: var(--color-card); }
+html.large { font-size: 18px; }              /* everything in the full window is larger */
+html.large main { user-select: text; }
 body { font-family: var(--font-sans); color: var(--color-ink); user-select: none; }
 input:focus-visible { outline: none; }   /* the text cursor shows it */
 :focus-visible:not(input) { outline: 2px solid var(--color-pine); outline-offset: 2px; }
-.drag { -webkit-app-region: drag; }
-.no-drag { -webkit-app-region: no-drag; }
+.drag { -webkit-app-region: drag; app-region: drag; cursor: move; }
 .turning { animation: turn 1.4s linear infinite; transform-origin: center; }
 @keyframes turn { to { transform: rotate(360deg); } }
 .beating { animation: beat .7s ease-in-out infinite alternate; transform-origin: center; }

@@ -1,28 +1,40 @@
 """The panel for tests, with a debugging port that the product never has.
 
-    python -m testlab.panel_window [--pictures] [browser switches]
+    python -m testlab.panel_window [--pictures] [--shape=bar] [browser switches]
 
 On Windows this is DeskPilot's real window. Linux has none, so there the same page and the same
 bridge run in a Chromium without a screen: what the page does is tested, not the window itself.
 """
 
+import functools
 import json
-import os
 import queue
 import sys
 import threading
+from http.server import SimpleHTTPRequestHandler, ThreadingHTTPServer
 from pathlib import Path
 
 from deskpilot.shell import main as shell
+from deskpilot.shell.bridge import PAGE
 
 PORT = "--remote-debugging-port=0"
-PAGE = Path(__file__).parents[1] / "desktop" / "dist" / "panel.html"
+DIST = Path(__file__).parents[1] / "desktop" / "dist"
 FULL = (1120, 760)
 IN_THE_PAGE = """(() => { const ears = [];
   window.chrome = window.chrome || {};
   window.chrome.webview = { postMessage: (m) => window.toDeskPilot(m),
     addEventListener: (_, f) => ears.push(f) };
-  window.fromDeskPilot = (m) => ears.forEach((f) => f({data: m})); })()"""
+  window.fromDeskPilot = (m) => ears.forEach((f) => f({data: m}));
+  const media = navigator.mediaDevices, real = media.getUserMedia.bind(media);
+  media.getUserMedia = (x) => window.mayListen ? real(x)
+    : Promise.reject(new DOMException("Not now", "NotAllowedError")); })()"""
+
+
+def browser():
+    """This machine's own, or the one of Playwright. Not the small one without any window: it has no
+    microphone."""
+    found = sorted(Path("/opt/pw-browsers").glob("chromium-*/*/chrome"))
+    return str(found[-1]) if found else None
 
 
 class Page:
@@ -45,28 +57,42 @@ class Page:
         self.todo.put(f)
 
     def microphone(self, allowed):
-        self.todo.put(lambda: self.context.grant_permissions(["microphone"]) if allowed
-                      else self.context.clear_permissions())
+        """The window asks each time and lets a running microphone go on. This browser would end it,
+        so its own permission stays on and the page is held back."""
+        self.todo.put(lambda: self.page.evaluate("(on) => { window.mayListen = on; }", allowed))
 
     def _shape(self, name):
         self.form = name
         w, h = FULL if name == "full" else self.small
         self.page.set_viewport_size({"width": w, "height": h})
 
+    @staticmethod
+    def serve():
+        """The window on Windows has its own name for our folder. Here it is a local server."""
+        class Quiet(SimpleHTTPRequestHandler):
+            def log_message(self, *_):
+                pass
+        s = ThreadingHTTPServer(("127.0.0.1", 0), functools.partial(Quiet, directory=DIST))
+        threading.Thread(target=s.serve_forever, daemon=True).start()
+        return f"http://127.0.0.1:{s.server_port}/"
+
     def run(self, config, switches):
         from playwright.sync_api import sync_playwright
         with sync_playwright() as p:
             self.context = p.chromium.launch_persistent_context(
-                config["data"], executable_path=os.environ.get("DESKPILOT_BROWSER"),
-                args=switches, chromium_sandbox=False, viewport={"width": 300, "height": 52})
+                config["data"], executable_path=browser(),
+                headless=False, args=["--headless=new", *switches], chromium_sandbox=False,
+                viewport={"width": 340, "height": 52})
+            self.context.grant_permissions(["microphone"])
             self.page = self.context.pages[0]
             bridge = shell.Bridge(config, self)
             self.context.expose_binding("toDeskPilot", lambda _, m: bridge.hear(m))
             self.context.add_init_script(IN_THE_PAGE)
-            here = PAGE.as_uri()
-            self.context.route("**/*", lambda r: r.continue_() if r.request.url.startswith(
-                here.rsplit("/", 1)[0]) and (not r.request.is_navigation_request()
-                                             or r.request.url == here) else r.abort("aborted"))
+            ours = self.serve()
+            here = ours + PAGE.rsplit("/", 1)[1]
+            self.context.route("**/*", lambda r: r.continue_() if r.request.url.startswith(ours) and (
+                r.request.url == here or not r.request.is_navigation_request())
+                else r.abort("aborted"))
             self.context.on("page", lambda new: new.close())
             self.page.goto(here)
             self._shape(bridge.shown)
@@ -79,11 +105,13 @@ class Page:
 
 def main():
     pictures = "--pictures" in sys.argv
-    switches = [PORT, *(x for x in sys.argv[1:] if x != "--pictures")]
+    shape = next((x.split("=")[1] for x in sys.argv if x.startswith("--shape=")), "")
+    switches = [PORT, *(x for x in sys.argv[1:] if not x.startswith(("--pictures", "--shape=")))]
     if sys.platform == "win32":
-        shell.main(" ".join(switches), pictures)
+        shell.main(" ".join(switches), pictures, shape)
     else:
-        Page().run(json.loads(sys.stdin.readline()), switches)
+        config = json.loads(sys.stdin.readline())
+        Page().run({**config, "view": shape or config["view"]}, switches)
 
 
 if __name__ == "__main__":

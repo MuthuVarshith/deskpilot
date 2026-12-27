@@ -4,7 +4,6 @@ site are invented, and the person is played by the test."""
 import json
 import os
 import re
-import subprocess
 
 import pytest
 from playwright.sync_api import sync_playwright
@@ -14,7 +13,6 @@ from deskpilot.core.ipc import api
 from testlab.chrome import Chrome, program
 from tests.test_17_planner import plan
 from tests.test_19_panel import browser_tool, desk, pytestmark as needs_panel, says  # noqa: F401
-from tests.test_19_panel import ELECTRON, WINDOWS
 
 if program() is None:
     pytest.skip("NOT TESTED: no Chrome on this machine", allow_module_level=True)
@@ -122,25 +120,8 @@ def test_the_model_books_up_to_the_payment(env, chrome):
     assert chrome.alive()                          # with the tab, for the person to pay
 
 
-@pytest.fixture(scope="module")
-def screen():
-    if WINDOWS or "DISPLAY" in os.environ:
-        yield
-        return
-    r, w = os.pipe()
-    x = subprocess.Popen(["Xvfb", "-displayfd", str(w), "-screen", "0", "1280x800x24"],
-                         pass_fds=[w], stderr=subprocess.DEVNULL)
-    os.close(w)
-    with os.fdopen(r) as f:
-        os.environ["DISPLAY"] = ":" + f.readline().strip()
-    yield
-    x.terminate()
-    x.wait()                                       # or it takes the next one's socket away
-    os.environ.pop("DISPLAY")
-
-
 @needs_panel
-def test_the_person_gives_the_code_in_the_panel(screen, desk, chrome):  # noqa: F811
+def test_the_person_gives_the_code_in_the_panel(desk, chrome):  # noqa: F811
     web_ = lambda tool, **kw: says("web." + tool, kw)  # noqa: E731
     d = desk(agent="model", mode="M3", settings={"web": {
         "browser": chrome.browser, "local_sites": ["127.0.0.1"]}}, script=[])
@@ -176,7 +157,7 @@ def test_the_person_gives_the_code_in_the_panel(screen, desk, chrome):  # noqa: 
 
 
 @needs_panel
-def test_a_task_is_planned_and_removed_in_the_panel(screen, desk):  # noqa: F811
+def test_a_task_is_planned_and_removed_in_the_panel(desk):  # noqa: F811
     d = desk(agent="model", script=[])
     page = d.page
     d.open()

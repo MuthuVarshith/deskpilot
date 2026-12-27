@@ -21,8 +21,10 @@ import win32api
 import win32con
 import win32gui
 
+from .bridge import HOST, PAGE
+
 BIN = Path(__file__).parent / "bin"               # tools/get_webview.py
-PAGE = (Path(__file__).parents[3] / "desktop" / "dist" / "panel.html").as_uri()
+DIST = Path(__file__).parents[3] / "desktop" / "dist"
 POST, CLOSE_ALL = win32con.WM_APP + 1, win32con.WM_APP + 2
 FULL, SMALLEST = (1120, 760), (780, 560)          # in the page's own units
 WIDEST, HIGHEST = 440, 620                        # of the small shapes
@@ -171,6 +173,8 @@ class Window:
         v.NewWindowRequested += refuse("Handled")
         v.DownloadStarting += refuse("Cancel")
         v.ProcessFailed += ended
+        v.SetVirtualHostNameToFolderMapping(     # nothing is asked from any network for this name
+            HOST, str(DIST), W.CoreWebView2HostResourceAccessKind.DenyCors)
         loaded = threading.Event()
         v.NavigationCompleted += lambda *_: loaded.set()
         self._fit()

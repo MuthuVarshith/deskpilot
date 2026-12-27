@@ -9,11 +9,14 @@ import time
 from pathlib import Path
 from typing import Any
 
+from sqlalchemy import text as sql
+
 from ..config import save, settings, with_model
 from .broker import desktop, web
 from .broker.engine import Config, Core
 from .broker.pool import WorkerPool, supervisor_channel
 from .contract.models import Risk, Route
+from .events.state import TaskState
 from .ipc import api
 from .ipc.auth import Role, role_key
 from .learning.quick import steps as quick_steps
@@ -26,6 +29,7 @@ SHELL_RESTARTS = 3
 SHELL_START = 45.0                                # seconds for the panel to connect
 NO_PANEL = 3                                      # exit code: the panel does not stay open
 AGENT_START = 30.0
+RECENT = 30                                       # finished tasks in the list
 LOOK_EVERY = 5.0                                  # seconds between looks at the planned tasks
 WITHOUT_LOCK = frozenset({"voice.hear", "talk.heard", "talk.pause", "talk.next"})   # speech takes seconds
 AT_ONCE = frozenset({"command.start", "command.site", "command.scroll", "command.window",
@@ -35,6 +39,7 @@ HEAR_LIMIT = 45.0                                 # the first time, the speech m
 
 class Program:
     browser: str | dict[str, Any] = "chrome"      # the one for website tasks
+    first_view = "full"
 
     def __init__(self, sup, data: Path, config: dict[str, Any],
                  agent: dict[str, Any] | None = None, gateway: dict[str, Any] | None = None):
@@ -65,6 +70,7 @@ class Program:
         self.question: dict[str, Any] | None = None        # what the agent waits for
         self.leaning: set[str] = set()            # tasks after some talk, which may explain them
         self.films: dict[str, str] = {}           # task: where its film is
+        self.earlier: dict[str, dict[str, Any]] = {}       # finished tasks, for the list
         self.restarts = self.shells = 0
         self.failed = False
         self.talk = Talk(self)
@@ -148,6 +154,9 @@ class Program:
     def start_shell(self) -> None:
         pid = self.core.pool.start_shell({"core": str(self.server.path), "key": self.shell_key,
                                           "data": str(self.data / "shell"),
+                                          # large when the person starts DeskPilot, and small when
+                                          # it only comes back in the middle of something
+                                          "view": "bar" if self.shells else self.first_view,
                                           "gateway": self.gateway_address,
                                           "gateway_key": self.connect_key,
                                           **self.core.pool.stop_door()})
@@ -392,6 +401,27 @@ class Program:
                          **({"quick": hide(quick)} if quick else {}))
         return {"task_id": self.current}
 
+    def about(self, t: TaskState) -> dict[str, Any]:
+        """A finished task, read once. `why`: what the AI service said to the last question, if it
+        gave no answer. It is one of the gateway's own words, never the service's."""
+        if self.earlier.get(t.task_id, {}).get("seen") != t.last_seq:
+            with self.core.db.connect() as c:
+                at = c.execute(sql("SELECT occurred_at FROM events WHERE task_id = :t AND "
+                                    "seq = 1"), {"t": t.task_id}).scalar()
+                last = c.execute(sql(
+                    "SELECT decision, labels, outcome FROM outbound_audit WHERE task_id = :t "
+                    "ORDER BY created_at DESC, rowid DESC LIMIT 1"), {"t": t.task_id}).first()
+            why = None
+            if last and t.status != "COMPLETE":
+                why = (json.loads(last.labels) or [None])[0] if last.decision == "BLOCK" \
+                    else None if last.outcome in (None, "OK") else last.outcome
+            self.earlier[t.task_id] = {
+                "seen": t.last_seq, "task_id": t.task_id, "status": t.status, "at": at, "why": why,
+                "request": json.loads(self.core.log.value(t.request_ref) or '""')[:300],
+                "steps": len(t.operations), "proven": sum(
+                    o.state.value == "VERIFIED" for o in t.operations.values())}
+        return self.earlier[t.task_id]
+
     def view(self) -> dict[str, Any]:
         """Everything the panel shows. Secrets are already placeholders here."""
         core = self.core
@@ -415,6 +445,7 @@ class Program:
                 "repeats": t.task_id in core.learning.found, "kept": kept,
                 "task_id": t.task_id, "status": t.status, "saved_id": t.saved_id,
                 "film": self.films.get(t.task_id),
+                "why": None if t.status == "RUNNING" else self.about(t)["why"],
                 "your_turn": None if t.status == "RUNNING" else core.your_turn(t.task_id),
                 "declined": bool(self.question and self.question["task_id"] == t.task_id
                                  and self.question["answer"] == "NO"),
@@ -426,6 +457,9 @@ class Program:
             if q and (q["task_id"], q["answer"]) == (t.task_id, "WAIT") and t.status == "RUNNING":
                 out["question"] = {k: q[k] for k in ("task_id", "kind", "lines")}
             out["waiting"] = api.methods(core, None)[Role.SHELL]["approval.waiting"]()
+        out["recent"] = [{k: v for k, v in self.about(t).items() if k not in ("why", "seen")} for t in [
+            t for t in reversed(core.log.tasks.values()) if t.status not in ("RUNNING", "LOCKED")
+            ][:RECENT]]
         self.talk.look(out["waiting"], out["question"])
         out["talk"] = self.talk.view()
         return out

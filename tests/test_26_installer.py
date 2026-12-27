@@ -176,17 +176,19 @@ def test_the_start_menu_shows_why_it_does_not_start(monkeypatch, tmp_path):
 def test_the_installed_layout_is_found(monkeypatch, tmp_path):
     root, app = tmp_path / "repository", tmp_path / "app"
     for name in ("LICENSE", "src/deskpilot/__main__.py", "src/deskpilot/core/db/bin/sqlite3.dll",
-                 "src/deskpilot/__pycache__/x.pyc", "desktop/package.json", "desktop/dist/main.js",
-                 "desktop/node_modules/electron/dist/electron", "desktop/node_modules/react/x.js"):
+                 "src/deskpilot/__pycache__/x.pyc", "src/deskpilot/shell/bin/WebView2Loader.dll",
+                 "desktop/package.json", "desktop/dist/panel.html",
+                 "desktop/node_modules/react/x.js"):
         (root / name).parent.mkdir(parents=True, exist_ok=True)
         (root / name).touch()
     build_installer.copy_program(root, app)
     monkeypatch.setattr(program, "DESKTOP", app / program.DESKTOP.relative_to(ROOT))
-    monkeypatch.setattr(sys, "platform", "linux")
-    assert all(Path(p).exists() for p in program.shell_command())
-    assert not list(app.rglob("*.pyc")) and not (app / "desktop/node_modules/react").exists()
-    (root / "desktop/dist/main.js").unlink()
-    (root / "desktop/dist").rmdir()
+    monkeypatch.setattr(program, "LIBRARY", app / program.LIBRARY.relative_to(ROOT))
+    assert program.ready()
+    assert not list(app.rglob("*.pyc")) and not (app / "desktop/node_modules").exists()
+    (app / "desktop/dist/panel.html").unlink()
+    assert not program.ready()
+    (root / "desktop/dist/panel.html").unlink()
     with pytest.raises(SystemExit, match="panel is not built"):
         build_installer.copy_program(root, tmp_path / "again")
 

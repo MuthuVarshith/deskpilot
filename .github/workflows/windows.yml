@@ -5,7 +5,7 @@ on:
   workflow_dispatch:
     inputs:
       only:
-        description: Only these test files, one at a time, without building the panel
+        description: Only these test files, one at a time
         default: ""
 permissions:
   contents: read
@@ -28,6 +28,7 @@ jobs:
           python-version: "3.13"
       - run: pip install --require-hashes -r requirements.lock
       - run: python tools/get_sqlite.py
+      - run: python tools/get_webview.py
       - uses: actions/setup-node@v5
         with:
           node-version: "22"
@@ -35,7 +36,6 @@ jobs:
         working-directory: desktop
         run: |
           npm ci --ignore-scripts
-          npx --no-install install-electron
           npm run check
           npm run build
           npm audit --omit=dev
@@ -99,9 +99,18 @@ jobs:
           python-version: "3.13"
       - run: pip install --require-hashes -r requirements.lock
       - run: python tools/get_sqlite.py
+      - run: python tools/get_webview.py
+      - uses: actions/setup-node@v5
+        with:
+          node-version: "22"
+      - name: Build the panel
+        working-directory: desktop
+        run: |
+          npm ci --ignore-scripts
+          npm run build
       - shell: bash
         run: python -X utf8 -m pytest -v -s -rs --tb=short -o faulthandler_timeout=90 $ONLY
-  # "[panel]": only the button and panel, on several fresh machines, because the first start of a
+  # "[panel]": only the window, on several fresh machines, because the first start of a
   # program on a new Windows machine is the hardest one.
   panel:
     if: contains(github.event.head_commit.message, '[panel]')
@@ -120,6 +129,7 @@ jobs:
           python-version: "3.13"
       - run: pip install --require-hashes -r requirements.lock
       - run: python tools/get_sqlite.py
+      - run: python tools/get_webview.py
       - uses: actions/setup-node@v5
         with:
           node-version: "22"
@@ -127,7 +137,6 @@ jobs:
         working-directory: desktop
         run: |
           npm ci --ignore-scripts
-          npx --no-install install-electron
           npm run build
       - run: python -X utf8 -m pytest -v -s -rs --tb=short -o faulthandler_timeout=90 tests/test_19_panel.py tests/test_33_talk_panel.py tests/test_26_desktop_again.py
   # Slow, so only when the commit message asks for it.

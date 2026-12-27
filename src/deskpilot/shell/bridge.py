@@ -18,6 +18,8 @@ from ..core.ipc import framing
 from ..core.ipc.auth import Client, Role
 from ..core.ipc.server import connect
 
+HOST = "deskpilot.example"                        # only in this window: our own folder, no network
+PAGE = f"https://{HOST}/panel.html"
 REFRESH = 0.4                                     # seconds between two looks at the core
 ANSWER_LIMIT = 60.0
 MODEL_LIMIT = 660.0         # a model on this computer may take minutes for its first words
