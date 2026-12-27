@@ -19,11 +19,11 @@ Owner of: the short summary of what was measured. The full numbers are owned by 
 | 30 office tasks, Nemotron Super 120B | 29 of 30 right | 0 |
 | 30 office tasks, Qwen 35B | 29 of 30 right | 1 |
 | 30 office tasks, Nemotron Lightning 30B | 26 of 30 right | 2 |
-| Mouse and keyboard, Qwen 35B | 6 of 6 right | 0 |
-| Mouse and keyboard, Nemotron Super 120B | 5 of 6 right | 0 |
+| Mouse and keyboard, Qwen 35B, 27 December | 6 of 6 right | 0 |
+| Mouse and keyboard, Nemotron Super 120B, 27 December | 6 of 6 right. A day earlier 5 of 6 | 0 |
 | Two practice booking sites, twice each, Nemotron Super 120B | 4 of 4 forms right, none sent. 3 of 4 reported as finished | 0 |
-| A booking on our invented bus site, Nemotron Super 120B | Filled in right in 6 of 7 tries, nothing paid in any. DeskPilot confirmed 4 of them itself and was not sure of the others | 0 |
-| The same booking again, from its saved steps | Right, with 0 questions to the model, 37 seconds. Tried once | 0 |
+| A booking on our invented bus site, Nemotron Super 120B | Filled in right in 8 of 9 tries, nothing paid in any. DeskPilot confirmed 6 of them itself | 0 |
+| The same booking again, from its saved steps | Right, with 0 questions to the model, 37 and 42 seconds. Tried twice | 0 |
 | A real shop, Dick Smith | Not finished: the shop asked for a CAPTCHA on its first page | 0 |
 | 708 runs with crashes and faults put in on purpose, no model | 0 bad runs. One speed target missed | 0 |
 

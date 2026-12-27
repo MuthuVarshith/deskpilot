@@ -37,7 +37,7 @@ The lists of words are not complete, and a page can disguise a paying button. Do
 ## Not tested
 
 - Windows 10 and 11 with the installer. The tests ran on GitHub's Windows Server 2025 machines, and there was one short try on a Windows 11 laptop without an AI model.
-- Saving a key from the panel on Windows, and websites in Microsoft Edge, which DeskPilot takes where Chrome is missing.
+- Websites in Microsoft Edge, which DeskPilot takes where Chrome is missing.
 - Any AI service other than NVIDIA with its real service. The others were tried only against stand-ins that speak their format.
 - A person's own voice, a real microphone and real speakers. The fixed Hindi, Telugu and Kannada sentences were not checked by a native speaker.
 - A real shop or booking site beyond its first page. The one try, at Dick Smith, ended at a CAPTCHA.
