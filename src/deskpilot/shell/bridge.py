@@ -100,6 +100,12 @@ class Bridge:
             "models": lambda service, address, key: self.gateway(
                 "connect.models", service=service, address=address, key=key),
             "useModel": self.use_model,
+            "speechModels": lambda service, key: self.gateway(
+                "speech.models", service=service, key=key),
+            "useSpeech": self.use_speech,
+            "noSpeech": self.no_speech,
+            "hearOnline": lambda pcm, more: self.gateway(
+                "speech.hear", pcm=pcm, more=more is True),
         }
         self.calls = {**{n: (self.line, f) for n, f in core.items()},
                       **{n: (self.aside, f) for n, f in aside.items()}}
@@ -186,6 +192,20 @@ class Bridge:
         kept = self.line.submit(self.ask, "model.use", service=r["service"], model=r["model"],
                                 address=address).result()
         return {**r, **(kept or {})}
+
+    def use_speech(self, service: Any, key: Any, model: Any) -> Any:
+        r = self.gateway("speech.use", service=service, key=key, model=model)
+        if "refused" in r:
+            return r
+        return {**r, **(self.line.submit(self.ask, "speech.online", **r).result() or {})}
+
+    def no_speech(self) -> Any:
+        """Both are told, whatever the first one says: each of them can refuse alone."""
+        try:
+            self.gateway("speech.off")
+        finally:
+            r = self.line.submit(self.ask, "speech.online").result()
+        return r
 
     def stop(self) -> bool:
         """To connect to the supervisor's Stop address is to press Stop. Nothing is sent."""

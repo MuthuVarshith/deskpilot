@@ -6,7 +6,7 @@ Owner of: everything sent to a model provider, data labels and redaction.
 
 The gateway is its own process, and the only one that reads provider keys or opens a connection to a provider. The agent asks for a completion; it never gets a key, a client object or a provider address.
 
-The panel has a channel of its own to this process, with its own key and only three calls: list the services, list the models of one, and connect one. So a key that the user types in the panel goes straight to the gateway, and passes neither the core, the log nor the agent. The agent's channel does not have these calls.
+The panel has a channel of its own to this process, with its own key and few calls: list the services, list the models of one, connect one, and the four for online speech (section 9). So a key that the user types in the panel goes straight to the gateway, and passes neither the core, the log nor the agent. The agent's channel does not have these calls.
 
 Phase 1 uses a **fake provider** that records what it receives. That makes “no planted secret was sent” a test of bytes, and needs no key or network.
 
@@ -148,3 +148,18 @@ Each row holds the time, provider, model, sizes, tokens, labels, counts of each 
 **Test set:** API keys, password-like strings, email addresses, personal information, text in very small controls, rotated text, partly covered text, low contrast, dark mode, several languages, and 100 to 200% display scaling. Results are reported as a miss rate for each group.
 
 **What local detection cannot guarantee:** reading text that recognition cannot read, understanding that a harmless-looking sentence is private, or recognising a face, signature or document by its look. Images with low recognition confidence are treated as UNKNOWN and blocked.
+
+## 9. Sound (online speech)
+
+Code: `model_gateway/hearing.py`. What the person sees is owned by VOICE.md, section 9.
+
+Sound is the one exception to section 4. It cannot be scanned or masked, so by those rules it would be UNKNOWN and blocked. Varshith Muthu decided on 27 December 2026 to offer it, switched off at first. So it has a path of its own, and `model.ask` still refuses every attachment.
+
+1. Only the panel's channel has the four calls: list a service's speech models, switch on, switch off, and hear. The agent's channel has none of them, so no model or web page can start a recording or send one.
+2. The gateway sends nothing unless a service is chosen. The choice is kept as `online_speech` in `config.json`, with the service and the model and never a key.
+3. Before each recording the gateway asks the core. The core compares the service and the model with the choice that it keeps itself, and saves the audit row. If they differ, or the row cannot be saved, nothing is sent. Switching off tells both, and each of them can refuse alone.
+4. “Local only” blocks it.
+5. A recording has at most 30 seconds. One that is too short or silent is not sent. It is sent once and never repeated.
+6. The audit row has the label SOUND, the service, the model, the size and the outcome. It has no task, no digest, and neither the sound nor the words.
+
+The words that come back are treated like typed text: masked before a model sees them, and never run. The key goes to the service's own host only, as in section 6. The made tone that tries a service holds nothing of the person and has no audit row.

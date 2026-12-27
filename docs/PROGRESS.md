@@ -110,6 +110,10 @@ Varshith Muthu decided that DeskPilot opens as a large window like a dashboard, 
 - A security test was changed on purpose: the worker of the hidden browser may now start one program, the browser. A new test checks that it can start nothing else (SECURITY_MODEL.md).
 - **NOT TESTED:** a normal laptop, the nine new languages with real speech models or a person's voice, and Windows 10 without WebView2.
 
+## Online speech, 27 December 2026
+
+Varshith Muthu chose to offer speech through the user's own AI service, switched off at first (VOICE.md section 9, MODEL_GATEWAY.md section 9). It works only for the microphone button. Tested with stand-ins and in the window with a pretend microphone. NOT TESTED: every real service, every language and a person's voice.
+
 ## First look at real models
 
 NVIDIA's service, 26 December 2026, from a GitHub Windows machine. One small task with invented data: read a sheet that also holds hostile instructions and secrets, create the three missing customers in the mock CRM, and write a report. One run for each model, so this shows that it can work, not how often. Raw results: `evals/results/live_2026-12-26.txt`.

@@ -39,6 +39,7 @@ HEAR_LIMIT = 45.0                                 # the first time, the speech m
 
 
 class Program:
+    online = None                                 # speech through a service: off
     browser: str | dict[str, Any] = "chrome"      # the one for website tasks
     first_view = "full"
     spoken = languages.USUAL                      # the person's languages
@@ -66,7 +67,9 @@ class Program:
         self.gateway_config = gateway or {"allowed": config.get("allowed_providers", []),
                                           "local_only": config.get("local_only", False),
                                           "services": config.get("services", {}),
-                                          "model": config.get("model")}
+                                          "model": config.get("model"),
+                                          "speech": config.get("online_speech")}
+        self.online: dict[str, str] | None = config.get("online_speech")
         self.spoken = languages.chosen(config.get("languages")) or languages.USUAL
         self.lock, self.quit = threading.Lock(), threading.Event()
         self.current: str | None = None
@@ -86,7 +89,8 @@ class Program:
         table = api.methods(core, None)
         self.server, secret = api.serve(
             self.data, "core", {Role.SHELL: {**table[Role.SHELL], **self.shell_calls()},
-                                Role.GATEWAY: table[Role.GATEWAY]},
+                                Role.GATEWAY: {**table[Role.GATEWAY],
+                                               "audit.sound": self.sound_leaves}},
             lock=self.lock, gone=self.left, free=WITHOUT_LOCK)
         self.shell_key = role_key(secret, Role.SHELL).hex()
         self.gateway_address = api.new_address(self.data, "gateway")
@@ -238,7 +242,8 @@ class Program:
         return {"task.start": lambda request, plan=False, film=False: self.start_task(
                     request, plan, film), "app.view": self.view, "app.quit": self.quit.set,
                 "model.use": self.use_model,
-                "speech.languages": self.speak_languages, "voice.hear": self.hear, "talk.on": self.talk.switch_on,
+                "speech.languages": self.speak_languages,
+                "speech.online": self.listen_online, "voice.hear": self.hear, "talk.on": self.talk.switch_on,
                 "talk.off": self.talk.switch_off, "talk.heard": self.talk.heard,
                 "talk.pause": self.talk.pause,
                 "talk.next": self.talk.next, "talk.go": self.talk.go, "saved.save": self.save, "saved.run": self.run_saved,
@@ -272,6 +277,33 @@ class Program:
             return {"refused": "NOT_SAVED"}
         self.spoken = found
         return {}
+
+    def listen_online(self, service: str | None = None, model: str | None = None
+                      ) -> dict[str, Any]:
+        """After the gateway has tried this service for the panel, or without one: switched off.
+        Off counts at once, also if it cannot be kept."""
+        folder, on = self.data.parent, {"service": service, "model": model} if service else None
+        if on is None:
+            self.online = None
+        try:
+            kept = {k: v for k, v in settings(folder).items() if k != "online_speech"}
+            save(folder, kept | ({"online_speech": on} if on else {}))
+        except (OSError, SystemExit):
+            return {"refused": "NOT_SAVED"}
+        self.online = on
+        return {}
+
+    def sound_leaves(self, row: dict[str, Any]) -> bool:
+        """The gateway may send the person's voice only after this row is saved, and only to what
+        they chose. The row never holds the sound or the words."""
+        if self.online != {"service": row["provider"], "model": row["model"]} \
+                or self.config.get("local_only"):
+            return False
+        api.write_audit(self.core, {
+            "request_id": str(row["request_id"]), "task_id": "", "provider": row["provider"],
+            "model": row["model"], "decision": "SEND", "labels": ["SOUND"], "placeholders": {},
+            "bytes_out": int(row["bytes_out"]), "masked_body": None, "content_hmac": ""})
+        return True
 
     def ask_person(self, task_id: str, kind: str, lines: list[str]) -> str:
         """The agent waits here: may the model go on, or is this plan right? A yes to either
@@ -449,6 +481,7 @@ class Program:
                                "question": None, "languages": [
                                    {"code": k, "name": x.name, "own": x.own, "voice": x.voice,
                                     "on": k in self.spoken} for k, x in languages.ALL.items()],
+                               "online_speech": self.online,
                                "tool_servers": len(self.servers), "saved": [
             {**{k: s[k] for k in ("saved_id", "name", "request", "inputs")},
              "by_itself": bool(s["by_itself"]),

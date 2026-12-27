@@ -26,7 +26,8 @@ export type Heard = Answer & { text?: string; doubtful?: boolean; stop?: boolean
 export type Said = { id: string; text: string; pcm: string; rate: number; starts: boolean;
   refused?: undefined };
 /** An AI service. `key`: whether one is saved, or null if it needs none. */
-export type Service = { name: string; title: string; page: string; key: boolean | null };
+export type Service = { name: string; title: string; page: string; key: boolean | null;
+  hears: boolean };                               // it can write down speech
 /** `on`: the person speaks it. `voice`: DeskPilot can say something in it. */
 export type Language = { code: string; name: string; own: string; voice: boolean; on: boolean };
 export type View = {
@@ -45,6 +46,7 @@ export type View = {
   saved: Saved[];
   saves_by_itself: boolean;
   languages: Language[];
+  online_speech: { service: string; model: string } | null;      // null: off
   planned: Planned[];
   talk?: { on: boolean; waiting: number; lines: { who: "YOU" | "DESKPILOT"; text: string }[] };
   recent: { task_id: string; request: string; status: string; at: string; proven: number;
@@ -71,6 +73,11 @@ export type Bridge = {
   blockTool(server: string, name: string): Promise<unknown>;
   listen(on: boolean): Promise<unknown>;          // the microphone is refused at all other times
   hear(pcm: string, more: boolean): Promise<{ text?: string; doubtful?: boolean; refused?: string }>;
+  /** Online speech. The sound goes to the service that was chosen, and only while it is on. */
+  hearOnline(pcm: string, more: boolean): Promise<Heard>;
+  speechModels(service: string, key: string | null): Promise<{ models?: string[]; refused?: string }>;
+  useSpeech(service: string, key: string | null, model: string): Promise<Answer>;
+  noSpeech(): Promise<Answer | null>;
   talkOn(): Promise<Answer | null>;
   talkOff(): Promise<unknown>;
   talkHeard(pcm: string, more: boolean, same?: string): Promise<Heard>;
