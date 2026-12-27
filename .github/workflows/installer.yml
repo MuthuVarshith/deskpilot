@@ -3,7 +3,7 @@ name: Installer
 # Described in docs/INSTALLER.md. No key and no secret is used.
 on:
   push:
-    branches: [main]
+    branches: [main, "claude/**"]
 permissions:
   contents: read
 jobs:

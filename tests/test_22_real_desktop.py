@@ -204,6 +204,12 @@ def test_stop_ends_typing_and_leaves_notepad_open(lab, tmp_path):
         except Exception as exc:                  # show below why it ended early
             return repr(exc)
     state, problem = e.run(inside, during=during)
+    if state == "FAILED USER_MOVED_THE_MOUSE":    # a machine that has just started moves it itself
+        print("the pointer moved by itself, nothing was typed; once more")
+        close_all()
+        (tmp_path / "again").mkdir()
+        e = Env(lab, (tmp_path / "again").resolve())
+        state, problem = e.run(inside, during=during)
     assert not problem, (state, problem)
     import psutil
     print(state)

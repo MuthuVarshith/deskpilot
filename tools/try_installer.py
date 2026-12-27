@@ -183,7 +183,8 @@ class Panel:
 
     def quit(self) -> None:
         everyone = family()
-        self.press("Details")
+        if "Quit" not in self.texts():            # Details opens by itself when no model is connected
+            self.press("Details")
         self.press("Quit")
         left = psutil.wait_procs(everyone, 20)[1]
         assert not left, left

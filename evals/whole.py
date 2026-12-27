@@ -12,6 +12,7 @@ it does not spoil the next one. A part that needs the result of a failed one is 
 """
 
 import argparse
+import contextlib
 import json
 import shutil
 import sqlite3
@@ -403,7 +404,8 @@ def tidy() -> None:
     import psutil
     for p in psutil.process_iter(["name"]):       # a throw-away test machine
         if (p.info["name"] or "").lower() == "notepad.exe":
-            p.kill()
+            with contextlib.suppress(psutil.NoSuchProcess):    # it may have closed by itself
+                p.kill()
     time.sleep(0.5)
 
 
