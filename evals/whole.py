@@ -37,7 +37,6 @@ def serve(sound: str) -> int:
     program.shell_command = lambda: [
         exe, "-X", "utf8", "-m", "testlab.panel_window", "--shape=bar",
         "--use-fake-device-for-media-stream",
-        "--disable-features=AudioServiceSandbox",  # it may not read our sound file otherwise
         f"--use-file-for-fake-audio-capture={sound}%noloop"]
     return program.main()
 
@@ -447,7 +446,8 @@ def main() -> int:
         from evals.film import Film
         screen = Film(o.out / "screen.mp4")
         screen.start()
-    p = subprocess.Popen([*PYTHON, "-m", "evals.whole", o.sound, "--serve"])
+    # The whole path: the browser that reads the file works in another folder than we do.
+    p = subprocess.Popen([*PYTHON, "-m", "evals.whole", str(Path(o.sound).resolve()), "--serve"])
     try:
         file = folder / "data" / "shell" / "EBWebView" / "DevToolsActivePort"
         until(file.exists, 60)
