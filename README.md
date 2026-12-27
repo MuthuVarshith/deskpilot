@@ -55,20 +55,22 @@ The whole design is in [SYSTEM_ARCHITECTURE.md](docs/SYSTEM_ARCHITECTURE.md).
 
 DeskPilot is not built around one AI company. Everything it asks a model goes through one gateway with one interface, so the rules, the proof and the saved tasks stay the same whichever model answers.
 
+![Three ways to connect a model in the panel: a well-known service with a key, a program on your own computer, or any other service by its address](docs/media/models.png)
+
 | Way | You can use | State |
 | --- | --- | --- |
 | A well-known service, with your own key | OpenAI, Anthropic Claude, Google Gemini, NVIDIA, OpenRouter, Groq, Mistral, DeepSeek, xAI, Together | NVIDIA was used in our tests. The others are built, not yet tried with the real service |
 | Any other service with an OpenAI-style address (https) | Its address, your key and the name of the model | Built, not yet tried with a real service |
 | A model on your own computer, without a key | Ollama, LM Studio, llama.cpp | llama.cpp was tried on Linux. The others are built, not yet tried |
 
-"Set up DeskPilot" asks for the service and the key, lists the models that the key can use, and tries the one you choose. The same choice in the panel is being built now.
+Choose the service in the panel under Details, or in "Set up DeskPilot". Type your key and pick one of the models it can use. The panel asks the model first, and keeps the key and the choice only if it answers.
 
 Keys are kept in Windows Credential Manager and are read only by the gateway, never by the agent. A key belongs to its address, so it is never sent to another one. Secrets that DeskPilot recognises are hidden from every model, local ones too. A provider's own terms apply to what you send to it. More: [MODEL_GATEWAY.md](docs/MODEL_GATEWAY.md).
 
 ## What it can do
 
 - **Work in applications** with a visible mouse pointer and the keyboard: Notepad, Calculator and File Explorer.
-- **Work on websites** in your own Chrome, in a tab of its own. It fills in forms and stops before the payment.
+- **Work on websites** in your own Chrome, in a tab of its own. Where Chrome is missing it takes Microsoft Edge, which is not tested yet. It fills in forms and stops before the payment.
 - **Listen** in English, Hindi, Telugu and Kannada. Speech becomes text on your computer.
 - **Repeat without AI.** A proven task is saved by itself. Asked for again, it runs from the saved steps while they fit.
 - **Start later:** once, every day or every week, while the computer is on and DeskPilot is running.
@@ -116,7 +118,7 @@ It can still make mistakes. In the tests it sometimes did not finish, and in 3 o
 
 Not tested yet:
 
-- Windows 10, and the finished installer on Windows 11. A first short try on a normal Windows 11 laptop, without an AI model, worked in Calculator. In Notepad letters were lost once; DeskPilot noticed it and said it was not sure. This is being looked at.
+- Windows 10, and the finished installer on Windows 11. A first short try on a normal Windows 11 laptop, without an AI model, worked in Calculator. In Notepad two letters were lost once, and DeskPilot noticed it and said it was not sure. It now types more slowly; whether that helps is not confirmed yet.
 - A person's own voice, a real microphone, or noise in a room.
 - A real shop or booking site beyond its first page, and Chrome's own permission questions in a normal profile.
 - Desktop programs other than the three above, several screens, and a person working at the same time.
@@ -168,4 +170,4 @@ DeskPilot is free to use, change and share under the [MIT licence](LICENSE). The
 
 Varshith Muthu, [muthuvarshith290@gmail.com](mailto:muthuvarshith290@gmail.com)
 
-<sub>About the pictures: the video and the pictures of the plan, Calculator and the booking come from one run on GitHub's Windows Server 2025, with a real AI model and invented data. A program pressed the panel's buttons in the place of a person. Waiting is shown faster, and the video says so. The conversation and the short commands are not in the video yet. The picture with four languages shows the real panel and DeskPilot's own sentences, but the spoken requests were put in by hand on Linux. DeskPilot normally keeps its panel out of screenshots; for these it was allowed.</sub>
+<sub>About the pictures: the video and the pictures of the plan, Calculator and the booking come from one run on GitHub's Windows Server 2025, with a real AI model and invented data. A program pressed the panel's buttons in the place of a person. Waiting is shown faster, and the video says so. The conversation and the short commands are not in the video yet. The picture with four languages shows the real panel and DeskPilot's own sentences, but the spoken requests were put in by hand on Linux. The picture of the three ways to connect a model shows parts of the real panel on Linux, before anything was connected. DeskPilot normally keeps its panel out of screenshots; for these it was allowed.</sub>
