@@ -82,11 +82,12 @@ class Window:
         kind = win32gui.WNDCLASS()
         kind.lpszClassName, kind.hInstance = "DeskPilot", win32api.GetModuleHandle(None)
         kind.hCursor = win32gui.LoadCursor(0, win32con.IDC_ARROW)
-        kind.hbrBackground = win32gui.CreateSolidBrush(
+        # Both are kept: Windows loses them when Python forgets them.
+        self.brush = kind.hbrBackground = win32gui.CreateSolidBrush(
             win32api.RGB(26, 31, 29) if dark() else win32api.RGB(251, 251, 249))
         if (icon := BIN.parent / "deskpilot.ico").exists():
-            kind.hIcon = win32gui.LoadImage(0, str(icon), win32con.IMAGE_ICON, 0, 0,
-                                            win32con.LR_LOADFROMFILE | win32con.LR_DEFAULTSIZE)
+            self.icon = kind.hIcon = win32gui.LoadImage(0, str(icon), win32con.IMAGE_ICON, 0, 0,
+                                                        win32con.LR_LOADFROMFILE | win32con.LR_DEFAULTSIZE)
         kind.lpfnWndProc = {
             POST: self._work, CLOSE_ALL: lambda *_: win32gui.PostQuitMessage(1) or 0,
             win32con.WM_SIZE: self._sized, win32con.WM_MOVE: self._moved,

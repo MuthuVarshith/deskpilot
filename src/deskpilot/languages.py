@@ -1,5 +1,5 @@
 """The languages that a person can speak to DeskPilot. They tick theirs in the settings, so that
-letters of any other one still show that something was misheard. docs/VOICE.md, section 9."""
+letters of any other one still show that something was misheard. docs/VOICE.md, section 8."""
 
 import unicodedata
 from collections.abc import Iterable

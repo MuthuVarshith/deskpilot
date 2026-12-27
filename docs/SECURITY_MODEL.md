@@ -13,7 +13,7 @@ Owner of: processes, trust boundaries, local communication, Stop and Windows des
 | Model gateway | Provider keys, outbound rules | Drivers, approvals |
 | Agent host | The scripted agent or model planner | Drivers, provider keys, real secrets, approvals |
 | Workers: files, API, browser, desktop | One driver each | Other workers, model gateway |
-| Desktop shell (Electron) | The button, panel and pointer | Drivers, provider keys, the database |
+| Desktop shell (WebView2) | The window and pointer | Drivers, provider keys, the database |
 
 ```mermaid
 flowchart TB
@@ -128,7 +128,7 @@ Two outside facts matter:
 - The MCP Python SDK has Host and Origin checks, but its documentation says the middleware [turns them off when no settings object is passed](https://py.sdk.modelcontextprotocol.io/v2/api/mcp/server/transport_security/). DeskPilot must pass one, and test it.
 - Chrome now [asks permission](https://developer.chrome.com/blog/local-network-access) before a public site reaches a local address. That page lists WebSockets among the exceptions, and other browsers may differ. It is extra protection, never the main one.
 
-Playwright must control its browser through a pipe, not an open debugging port. A test confirms no DeskPilot process is listening on any port in normal use. Section 9 has the one exception: the person's own Chrome.
+DeskPilot controls the browser of the browser worker through a pipe, not an open debugging port. A test confirms no DeskPilot process is listening on any port in normal use. Section 9 has the one exception: the person's own Chrome.
 
 ### Rules for the browser
 
@@ -139,17 +139,23 @@ Playwright must control its browser through a pipe, not an open debugging port. 
 - Stop is checked again just before the button is pressed.
 - Acting and checking use two separate browsers, and each request gets a new session.
 - On Windows it uses the installed Edge, with its sandbox on.
+- It reaches only the registered address, host and port. Other names cannot be looked up, other ports lead to a proxy that does not exist, and DeskPilot checks each request of a page as well.
 - Sites that need a sign-in do not work this way, because each session starts empty. Section 9 is for those.
 
-### Electron
+### The window
 
-`contextIsolation` and `sandbox` on, `nodeIntegration` off, a strict content policy, local files only, and no navigation or new windows. The page never receives the launch secret, a session credential or an API key. It can only call named functions in the preload script. All application text is shown as plain text, never as HTML.
+The window is Microsoft Edge WebView2, which is part of Windows, held by a small Python program (`shell/window.py`). It has its own data folder, apart from the person's Edge.
 
-**As built in Phase 2.** The supervisor starts the shell and gives it one line on standard input: the core's address, the SHELL key and the Stop address. The shell checks the core's proof before it sends anything. Each task gets its own channel and AGENT key, so an old agent cannot touch a new task. If the shell ends, or does not connect within 45 seconds, the core starts it again, up to three times. There is never a second one. After that everything ends, and a window says so, because a person must always be able to see and stop the work. “Allow once” cannot be pressed for the first 0.7 seconds, so a click meant for something else cannot approve. The panel is asked to stay out of screenshots.
+- It shows one page, DeskPilot's own, from the program folder under the invented name `deskpilot.example`. That name exists only inside this window. Every other address, new window, frame and download is refused, and the page has a strict content policy, so it reaches no network.
+- The page can only call the functions listed in `shell/bridge.py`. Any other message is dropped. It gets no object of the program, no developer tools, no dialogs and no saved passwords.
+- The page never receives the launch secret, a session credential or a saved API key. A key that the person types goes straight to the model gateway.
+- The microphone is allowed only for this page and only while the person has it on. The answer is never remembered.
+- Switches from the environment (`WEBVIEW2_…`) are removed before it starts, so no other program of the user can open a debugging port in this way. DeskPilot itself never sets one.
+- All application text is shown as plain text, never as HTML.
+
+**As built in Phase 2.** The supervisor starts the shell and gives it one line on standard input: the core's address, the SHELL key and the Stop address. The shell checks the core's proof before it sends anything. Each task gets its own channel and AGENT key, so an old agent cannot touch a new task. If the shell ends, or does not connect within 45 seconds, the core starts it again, up to three times. There is never a second one. After that everything ends, and a window says so, because a person must always be able to see and stop the work. “Allow once” cannot be pressed for the first 0.7 seconds, so a click meant for something else cannot approve. The window is asked to stay out of screenshots, in every shape.
 
 The shell's calls include `app.view`, `app.quit`, `task.start`, `task.outcome`, `approval.waiting`, `approval.decide`, `code.give`, `schedule.add`, `schedule.forget`, `schedule.run_now`, `stop.clear`, `uncertain.reconcile` and `uncertain.acknowledge`.
-
-One known gap: Node opens a named pipe without limiting what the other end may learn about the caller's Windows identity. The name is random and only the core's own user can create it, so this needs a hostile program already running as the same user.
 
 ## 5. Stop and process supervision
 
