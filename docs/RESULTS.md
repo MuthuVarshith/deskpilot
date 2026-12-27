@@ -27,7 +27,7 @@ Owner of: the short summary of what was measured. The full numbers are owned by 
 | A real shop, Dick Smith | Not finished: the shop asked for a CAPTCHA on its first page | 0 |
 | 708 runs with crashes and faults put in on purpose, no model | 0 bad runs. One speed target missed | 0 |
 
-Models running on the test machine itself, without any cloud service, were tried on ten of the office tasks on Linux. Two examples: Qwen3.5 4B did 10 of 10 right, Gemma 4 E4B 8 of 10, both slowly and without a false success. With a local model, Windows and mouse and keyboard work are NOT TESTED. SCORE.md has all of them.
+Four models running on the test machine itself, without any cloud service, were tried on ten of the office tasks on Linux. They did between 6 and 10 of 10 right, slowly, and the smallest one had 3 false successes. These runs used shorter rules and a fixed form for the answers, which are not part of DeskPilot yet. With a local model, Windows and mouse and keyboard work are NOT TESTED. SCORE.md has all of them.
 
 ## How to read it
 
