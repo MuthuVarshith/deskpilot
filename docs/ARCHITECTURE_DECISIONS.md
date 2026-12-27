@@ -8,7 +8,7 @@ Status of all entries below: **proposed in this revision**, except those marked 
 
 | ID | Decision | Reason | Reconsider if |
 | --- | --- | --- | --- |
-| AD-01 | Kept: local-first, Python backend, thin Electron shell, SQLite, Playwright, NVIDIA and Gemini, no training, harness before model | Agreed earlier | A measured need appears |
+| AD-01 | Kept: local-first, Python backend, thin Electron shell, SQLite, Playwright, no training, harness before model | Agreed earlier | A measured need appears |
 | AD-02 | Kept: floating button, no dashboard, background first | Varshith Muthu's choice | |
 | AD-03 | The two gateways are separate processes | One protects data, one protects applications. A mistake in one should not open the other | Memory target is missed by a wide margin |
 | AD-04 | The supervisor starts first and owns the workers | Stop must outlive every other part | |

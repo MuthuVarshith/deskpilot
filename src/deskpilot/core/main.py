@@ -53,7 +53,9 @@ class Program:
                         for n, c in config.get("tool_servers", {}).items()}
         self.agent_config = agent or {k: config[k] for k in ("provider", "model") if k in config}
         self.gateway_config = gateway or {"allowed": config.get("allowed_providers", []),
-                                          "local_only": config.get("local_only", False)}
+                                          "local_only": config.get("local_only", False),
+                                          "services": config.get("services", {}),
+                                          "model": config.get("model")}
         self.lock, self.quit = threading.Lock(), threading.Event()
         self.current: str | None = None
         self.question: dict[str, Any] | None = None        # what the agent waits for

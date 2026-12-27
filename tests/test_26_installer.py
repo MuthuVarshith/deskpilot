@@ -12,6 +12,7 @@ import pytest
 from deskpilot import __main__ as program
 from deskpilot import setup
 from deskpilot.model_gateway import keys
+from deskpilot.model_gateway.providers import LOCAL, PROVIDERS, HttpProvider
 from tools import build_installer
 
 ROOT = Path(__file__).parents[1]
@@ -37,8 +38,12 @@ def person(monkeypatch, tmp_path):
     monkeypatch.setattr(setup, "home", lambda: tmp_path / "DeskPilot")
     monkeypatch.setattr(setup, "documents", lambda: tmp_path / "Documents")
     monkeypatch.setattr(setup, "VOICE", "deskpilot.not_there")
-    monkeypatch.setattr(setup.PROVIDERS["nvidia"], "probe",
-                        lambda self, model: asked.append((model, self.key())) or {"text": True})
+    monkeypatch.setattr(HttpProvider, "probe", lambda self, model: asked.append(
+        (self.host, model, self.key())) or {"text": True, "structured": True})
+    listed = [{"id": n, "name": f"models/{n}"} for n in
+              [*(f"maker/model-{i}" for i in range(40)), "tiny:2b", "big:cloud"]]
+    monkeypatch.setattr(HttpProvider, "request",
+                        lambda self, *_: {"data": listed, "models": listed})
 
     def types(*answers, terminal=True):
         left = list(answers)
@@ -47,6 +52,7 @@ def person(monkeypatch, tmp_path):
         screen.isatty = lambda: terminal
         monkeypatch.setattr(sys, "stdin", screen)
         monkeypatch.setattr("builtins.input", lambda _="": left.pop(0))
+        types.left = left
         setup.main()
         assert not left
     types.vault, types.asked, types.config = vault, asked, tmp_path / "DeskPilot/config.json"
@@ -54,13 +60,14 @@ def person(monkeypatch, tmp_path):
 
 
 def test_setup_saves_the_key_apart_from_the_settings(person, tmp_path, capsys):
-    person("not a key", KEY, "")
+    person("", "not a key", KEY, "", "")
     assert person.vault.saved == {("DeskPilot", "nvidia"): KEY}
     work = tmp_path / "Documents/DeskPilot"
     assert program.settings(tmp_path / "DeskPilot") == {
         "provider": "nvidia", "model": setup.MODEL, "allowed_providers": ["nvidia"],
         "folders": [str(work)]}
-    assert work.is_dir() and person.asked == [(setup.MODEL, KEY)]
+    assert work.is_dir() and person.asked == [
+        ("integrate.api.nvidia.com", setup.MODEL, KEY)]
     assert KEY not in capsys.readouterr().out
     assert not [f for f in tmp_path.rglob("*") if f.is_file() and KEY in f.read_text()]
 
@@ -70,16 +77,74 @@ def test_setup_again_keeps_what_the_person_chose(person):
               "folders": ["D:\\Work"], "local_only": False}
     person.config.parent.mkdir()
     person.config.write_text(json.dumps(chosen))
-    person(KEY, "")
+    person("", KEY, "", "")
     assert json.loads(person.config.read_text()) == {
         **chosen, "allowed_providers": ["gemini", "nvidia"]}
 
 
-@pytest.mark.parametrize("answers,terminal", [(["", ""], True), (["x", "y", "z", ""], True),
-                                              ([], False)])
+@pytest.mark.parametrize("answers,terminal", [
+    (["", "", ""], True), (["", "x", "y", "z", ""], True), (["0", "99", "abc", ""], True),
+    ([], False)])
 def test_without_a_key_nothing_changes(person, answers, terminal):
     person(*answers, terminal=terminal)
     assert not person.vault.saved and not person.config.exists() and not person.asked
+
+
+def number(name):
+    return str([*PROVIDERS, *LOCAL].index(name) + 1)
+
+
+def test_every_service_can_be_chosen(person):
+    for name in PROVIDERS:
+        person(number(name), KEY, "model-7", "1", "")
+        config = json.loads(person.config.read_text())
+        assert (config["provider"], config["model"]) == (name, "maker/model-7")
+        assert person.vault.saved["DeskPilot", name] == KEY
+        assert person.asked[-1] == (PROVIDERS[name].host, "maker/model-7", KEY)
+    assert config["allowed_providers"] == sorted(PROVIDERS)
+
+
+def test_a_model_on_this_computer_needs_no_key(person):
+    person(number("ollama"), "cloud", "cloud", "")       # by its exact name, it is still refused
+    person(number("ollama"), "tiny:2b", "")
+    assert not person.vault.saved and person.asked[-1] == ("127.0.0.1:11434", "tiny:2b", "")
+    assert json.loads(person.config.read_text())["model"] == "tiny:2b"
+
+
+def test_a_service_of_your_own(person, capsys):
+    new = str(len(PROVIDERS) + len(LOCAL) + 1)
+    person(new, "http://ai.example/v1", "https://ai.example/v1", "openai", "https://ai.example/v1",
+           "my-ai", "abc", "maker/model-3", "")
+    assert person.vault.saved == {("DeskPilot", "my-ai@ai.example"): "abc"}
+    config = program.settings(person.config.parent)
+    assert config["services"] == {"my-ai": {"address": "https://ai.example/v1"}}
+    assert config["provider"] == "my-ai" and "must begin with https" in capsys.readouterr().out
+    person("", "", "", "")                               # again, and everything stays
+    assert program.settings(person.config.parent) == config
+    assert person.asked == [("ai.example", "maker/model-3", "abc")] * 2
+
+
+def test_a_key_typed_as_the_model_is_not_saved(person):
+    person("", KEY, KEY, "", "")
+    assert KEY not in person.config.read_text()
+
+
+def test_only_models_on_this_computer_stays_a_rule(person, capsys):
+    person.config.parent.mkdir()
+    person.config.write_text('{"local_only": true}')
+    person(number("openai"), "")
+    assert person.config.read_text() == '{"local_only": true}' and not person.vault.saved
+
+
+@pytest.mark.parametrize("services", [
+    [], {"x": "https://a.example"}, {"openai": {"address": "https://a.example"}},
+    {"x": {"address": "http://a.example/v1"}}, {"x": {"address": "https://me:pw@a.example"}},
+    {"x": {"address": "https://a.example/v1?key=1"}}, {"X y": {"address": "https://a.example"}},
+    {"x": {"address": "https://a.example", "key": "abc"}}])
+def test_a_wrong_service_is_said_at_the_start(tmp_path, services):
+    (tmp_path / "config.json").write_text(json.dumps({"services": services}))
+    with pytest.raises(SystemExit, match="config.json"):
+        program.settings(tmp_path)
 
 
 @pytest.mark.parametrize("answer,runs", [("y", True), ("", False)])
@@ -89,7 +154,7 @@ def test_the_speech_model_is_a_question(person, monkeypatch, tmp_path, answer, r
         f"import pathlib, sys\npathlib.Path({str(done)!r}).touch()\nsys.exit('no network')")
     monkeypatch.syspath_prepend(tmp_path)
     monkeypatch.setattr(setup, "VOICE", "pretend_voice")
-    person("", answer, "")
+    person("", "", answer, "")
     assert done.exists() is runs
 
 
@@ -110,7 +175,7 @@ def test_the_start_menu_shows_why_it_does_not_start(monkeypatch, tmp_path):
 
 def test_the_installed_layout_is_found(monkeypatch, tmp_path):
     root, app = tmp_path / "repository", tmp_path / "app"
-    for name in ("src/deskpilot/__main__.py", "src/deskpilot/core/db/bin/sqlite3.dll",
+    for name in ("LICENSE", "src/deskpilot/__main__.py", "src/deskpilot/core/db/bin/sqlite3.dll",
                  "src/deskpilot/__pycache__/x.pyc", "desktop/package.json", "desktop/dist/main.js",
                  "desktop/node_modules/electron/dist/electron", "desktop/node_modules/react/x.js"):
         (root / name).parent.mkdir(parents=True, exist_ok=True)

@@ -1,7 +1,7 @@
 """Set up DeskPilot: `python -m deskpilot.setup`, or "Set up DeskPilot" in the Start menu.
 
-It asks for the NVIDIA key, which goes only into Windows Credential Manager, and writes
-config.json. It can be run again at any time. Other settings in config.json stay as they are.
+It asks which AI service and model to use and for the key, which goes only into Windows Credential
+Manager, and writes config.json. It can be run again at any time. Other settings stay as they are.
 """
 
 import importlib.util
@@ -14,14 +14,29 @@ from pathlib import Path
 import keyring
 
 from .__main__ import home, settings
+from .core.privacy.detectors import scan
 from .model_gateway import keys
+from .model_gateway.addresses import BadAddress, check, split
 from .model_gateway.gateway import ProviderError
-from .model_gateway.providers import PROVIDERS
+from .model_gateway.providers import LOCAL, PROVIDERS, HttpProvider, make
 
 PROVIDER = "nvidia"
 MODEL = "nvidia/nemotron-3.5-super-vl-120b-a12b"          # it did the most test tasks right
 VOICE = "deskpilot.setup_voice"
 TRIES = 3
+SHOWN = 15                                                # model names at once
+WHY = {
+    "KEY_REFUSED": "The service refused the key.",
+    "NO_CREDIT": "The account at the service has no credit left.",
+    "REJECTED": "The service refused the request. Often the model name is wrong, or the account "
+                "may not use this model.",
+    "RATE_LIMITED": "The service says that there were too many requests. Try again later.",
+    "TIMEOUT": "The answer took too long.",
+    "UNAVAILABLE": "The service could not be reached. For a model on this computer, start its "
+                   "program first.",
+    "NOT_ON_THIS_COMPUTER": "Ollama runs this model in its cloud, not on this computer. For "
+                            "that, choose \"Another service\" and give the cloud's own address.",
+}
 
 
 def documents() -> Path:
@@ -32,13 +47,13 @@ def documents() -> Path:
     return Path.home() / "Documents"
 
 
-def configure(folder: Path, work: Path) -> dict:
-    """Adds the model, and a folder to work in if none was chosen. A model of the same provider
-    that the person chose before is kept."""
-    config = settings(folder)
-    if config.get("provider") != PROVIDER:
-        config |= {"provider": PROVIDER, "model": MODEL}
-    config["allowed_providers"] = sorted({*config.get("allowed_providers", []), PROVIDER})
+def configure(folder: Path, work: Path, provider: str = PROVIDER, model: str = MODEL,
+              address: str | None = None) -> dict:
+    """Saves the chosen model, and a folder to work in if none was chosen."""
+    config = settings(folder) | {"provider": provider, "model": model}
+    if address:
+        config["services"] = config.get("services", {}) | {provider: {"address": address}}
+    config["allowed_providers"] = sorted({*config.get("allowed_providers", []), provider})
     if "folders" not in config:
         work.mkdir(parents=True, exist_ok=True)
         config["folders"] = [str(work)]
@@ -49,27 +64,147 @@ def configure(folder: Path, work: Path) -> dict:
     return config
 
 
-def model() -> None:
-    print("DeskPilot needs a key for an AI model from NVIDIA. You can make one for free at\n"
-          "https://build.nvidia.com\n\n"
-          "Paste it here (a right click pastes) and press Enter. It is not shown. It is kept in\n"
-          "Windows Credential Manager. To leave everything as it is, just press Enter.\n")
+def choose_service(config: dict) -> tuple[str, str | None] | None:
+    """The name of the service, and its address if it is the user's own."""
+    own = config.get("services", {})
+    now = config.get("provider", PROVIDER)
+    order = [*PROVIDERS, *LOCAL, *own]
+    print("Which AI service should DeskPilot use? You need an account and a key of your own there,"
+          "\nexcept for a model on this computer.\n")
+    for i, name in enumerate(order, 1):
+        title = own[name]["address"] if name in own else {**PROVIDERS, **LOCAL}[name].title
+        print(f" {i:2}  {title}{'  (chosen now)' if name == config.get('provider') else ''}")
+    print(f" {len(order) + 1:2}  Another service with an OpenAI-style address\n")
     for _ in range(TRIES):
-        answer = keys.ask(PROVIDER)
-        if answer != "NOT_A_KEY":
+        said = input(f"Number, or Enter for {now}: ").strip()
+        if not said:
+            return now, own.get(now, {}).get("address")
+        if said.isascii() and said.isdecimal() and 1 <= int(said) <= len(order) + 1:
+            if int(said) == len(order) + 1:
+                return choose_address()
+            name = order[int(said) - 1]
+            return name, own.get(name, {}).get("address")
+        print("Type one of the numbers.")
+    return None
+
+
+def choose_address() -> tuple[str, str] | None:
+    print("\nThe address is in the service's own documentation, often called \"base URL\".\n"
+          "It looks like https://api.example.com/v1")
+    for _ in range(TRIES):
+        address = input("Address: ").strip()
+        if not address:
+            return None
+        try:
+            split(address)
+            name = input("A short name for it, such as my-service: ").strip().lower()
+            check({name: {"address": address}})
+            return name, address
+        except BadAddress as why:
+            print(f"That does not work: {why}.")
+    return None
+
+
+def choose_key(provider: HttpProvider, account: str, optional: bool) -> bool:
+    try:
+        keys.read(account)
+        saved = True
+    except ProviderError:
+        saved = False
+    if provider.page:
+        print(f"\nYou can make a key at {provider.page}")
+    print("\nPaste the key here (a right click pastes) and press Enter. It is not shown. It is kept"
+          "\nin Windows Credential Manager.", "To keep the saved key, just press Enter." if saved
+          else "Without a key, just press Enter." if optional
+          else "To leave everything as it is, just press Enter.")
+    for _ in range(TRIES):
+        answer = keys.ask(account)
+        if answer == "SAVED":
+            print("The key is saved.")
+            return True
+        if answer == "EMPTY":
             break
         print("That does not look like a key. Nothing was saved. Try again.")
-    if answer != "SAVED":
-        print("No key was saved.")
-        return
-    config = configure(home(), documents() / "DeskPilot")
-    print("Saved. Asking the model for one word, to see that it works ...")
-    found = PROVIDERS[PROVIDER](lambda: keys.read(PROVIDER)).probe(config["model"])
-    if found["text"]:
-        print("The model answers.")
     else:
-        print(f"The model did not answer: {found.get('error', 'an unexpected answer')}.\n"
-              "KEY_REFUSED means that the key is wrong. Otherwise try again later.")
+        return False
+    if not saved and not optional:
+        print("No key was saved.")
+    return saved or optional
+
+
+def choose_model(provider: HttpProvider, usual: str | None) -> str | None:
+    """Enter takes the usual one. Everything else is a number, a part of a name or a whole name."""
+    try:
+        found = provider.models()
+    except ProviderError as exc:
+        found = []
+        print("\nThe list of models could not be read.", WHY.get(exc.kind, exc.kind))
+    shown = found[:SHOWN] if len(found) <= SHOWN else []
+    print(f"\nWhich model? {len(found)} can be chosen." if found else "\nWhich model?")
+    last = ""
+    for _ in range(30):
+        for i, name in enumerate(shown, 1):
+            print(f" {i:2}  {name}")
+        said = input("Number, name or part of a name"
+                     + (f", or Enter for {usual}: " if usual else ": ")).strip()
+        if not said:
+            return usual
+        if said.isascii() and said.isdecimal() and 1 <= int(said) <= len(shown):
+            return shown[int(said) - 1]
+        if any(h.kind == "API_KEY" for h in scan(said)):
+            print("That looks like a key, not like a model. It was not saved.")
+            continue
+        if said in found or not found or said == last:
+            return said
+        hits = [n for n in found if said.lower() in n.lower()]
+        shown, last = hits[:SHOWN], said
+        if not hits:
+            print("No model there has this in its name. To use exactly this name, type it again.")
+        elif len(hits) > SHOWN:
+            print(f"{len(hits)} models have this in their name. The first {SHOWN}:")
+    return None
+
+
+def model() -> None:
+    if not sys.stdin.isatty():
+        sys.exit("Open this program in a terminal and type the answers yourself.")
+    before = settings(home())
+    chosen = choose_service(before)
+    if chosen is None:
+        print("Nothing was changed.")
+        return
+    name, address = chosen
+    services = before.get("services", {}) | ({name: {"address": address}} if address else {})
+    provider = make(name, keys.read, services)
+    if provider.hosted and before.get("local_only"):
+        print(f"Your settings allow only models on this computer (\"local_only\" in\n"
+              f"{home() / 'config.json'}). Nothing was changed.")
+        return
+    if name not in LOCAL and not choose_key(
+            provider, keys.account(name, services), getattr(provider, "here", False)):
+        print("Nothing else was changed.")
+        return
+    usual = before.get("model") if before.get("provider") == name \
+        else MODEL if name == PROVIDER else None
+    wanted = choose_model(provider, usual)
+    if not wanted:
+        print("No model was chosen, so the settings stay as they are.")
+        return
+    config = configure(home(), documents() / "DeskPilot", name, wanted, address)
+    print(f"Saved: {wanted}. Asking it for one word, to see that it works ...")
+    found = provider.probe(wanted)
+    if not found["text"]:
+        print("The model did not answer as expected.", WHY.get(
+            found.get("error", ""), found.get("error", "")), "\nYou can run this program again.")
+    elif not found.get("structured"):
+        print("The model answers, but not in the form that DeskPilot needs for its steps.",
+              WHY.get(found.get("error", ""), ""), "\nTasks will probably fail with it. Another "
+              "model may do better.")
+    else:
+        print("The model answers, and in the form that DeskPilot needs.")
+    if provider.hosted:
+        print("\nThe service may charge your account. A small task needs about 4 to 9 requests, a "
+              "long one\nmore. A saved task needs none.")
     print("\nDeskPilot may read and write files in:")
     for f in config["folders"]:
         print("  ", f)

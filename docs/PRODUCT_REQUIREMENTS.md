@@ -22,7 +22,7 @@ DeskPilot is a free, local-first Windows agent. The user tells a small floating 
 | P-6 | Sensitive data is hidden on the computer before anything reaches an outside model | 1 for text, first vision use for images |
 | P-7 | The interface is a floating button. A click opens one line to write in. While DeskPilot works, only a thin strip shows the current step and Stop. The list of steps is hidden behind Details. There is no dashboard | 2 |
 | P-8 | Work runs in the background where the application allows it, with DeskPilot's own labelled pointer showing real actions | 2, 4 |
-| P-9 | NVIDIA and Gemini are configurable and replaceable | 2 |
+| P-9 | The user can connect any AI model: a well-known service or any service with an OpenAI-style address, with their own key, or a model on their computer | 2 |
 | P-10 | DeskPilot records the user only while they teach it or step in, in one window they choose | 5 |
 | P-11 | A correction becomes a tested, approved new version of the workflow | 5 |
 | P-12 | MCP tools follow the same rules as built-in tools | Rules in 1, connections in 6 |

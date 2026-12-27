@@ -67,6 +67,13 @@ Thirteen tries in eight runs. The booking with a real model was filled in right 
 
 **Found after a check on Windows had failed and fixed:** the button had closed once while it was starting. The core only noticed a button that had already connected, so DeskPilot would have gone on without any button. Now one that ends or hangs before it connected is opened again (`test_a_panel_that_never_connected_is_started_again`; it fails without the correction). A slow start also gets 20 seconds instead of 5 to prove itself. Why the button closed that one time is NOT KNOWN. On four fresh Windows machines afterwards it did not close at its start in two rounds of the panel tests (59 tests on each machine; all passed in the second round, and in the first one failed because the test tool missed a window that was there).
 
+## Any AI model, 27 December 2026
+
+Varshith Muthu decided that the user must be able to connect any AI model with their own key, as in a product, and not only NVIDIA or Gemini. "Set up DeskPilot" now asks for the service, the key and the model. The list of services is in MODEL_GATEWAY.md, section 6.
+
+- Tested on Linux against stand-ins that speak each service's format: what is sent, that the key is in one header only, masking, refusals, the simpler forms of asking, half and strange answers, lists of models, addresses, and a changed address that does not get the key.
+- With its real service, only NVIDIA was ever tried, and that was before this change. **All other services: NOT TESTED**, because there is no key for them. The set-up program in a Windows console: NOT TESTED since the change.
+
 ## First look at real models
 
 NVIDIA's service, 26 December 2026, from a GitHub Windows machine. One small task with invented data: read a sheet that also holds hostile instructions and secrets, create the three missing customers in the mock CRM, and write a report. One run for each model, so this shows that it can work, not how often. Raw results: `evals/results/live_2026-12-26.txt`.

@@ -81,6 +81,7 @@ def entropy(s: str) -> float:
 KEY_PATTERNS = [
     r"-----BEGIN [A-Z ]*PRIVATE KEY-----.*?(?:-----END [A-Z ]*PRIVATE KEY-----|\Z)",
     r"\bnvapi-[A-Za-z0-9_-]{20,}", r"\bAIza[A-Za-z0-9_-]{30,}", r"\bsk-[A-Za-z0-9_-]{16,}",
+    r"\b(?:gsk_|xai-|hf_)[A-Za-z0-9_-]{20,}",
     r"\bgh[pousr]_[A-Za-z0-9]{20,}", r"\bgithub_pat_[A-Za-z0-9_]{20,}",
     r"\b(?:AKIA|ASIA)[A-Z0-9]{16}\b", r"\bxox[abprs]-[A-Za-z0-9-]{10,}",
     r"\beyJ[A-Za-z0-9_-]{8,}\.[A-Za-z0-9_-]{8,}\.[A-Za-z0-9_-]{8,}",

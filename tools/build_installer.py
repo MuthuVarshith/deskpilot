@@ -43,6 +43,7 @@ def copy_program(root: Path, app: Path) -> None:
         sys.exit("SQLite is missing. Run: python tools/get_sqlite.py")
     shutil.copytree(root / "src/deskpilot", app / "src/deskpilot",
                     ignore=shutil.ignore_patterns("__pycache__"))
+    shutil.copy2(root / "LICENSE", app / "LICENSE")
     for name in PANEL:
         source, target = root / "desktop" / name, app / "desktop" / name
         if source.is_dir():

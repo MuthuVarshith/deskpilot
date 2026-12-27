@@ -61,9 +61,9 @@ class Action(Strict):
 
 
 class ProviderError(Exception):
-    def __init__(self, kind: str, wait: float | None = None):
+    def __init__(self, kind: str, wait: float | None = None, status: int | None = None):
         super().__init__(kind)
-        self.kind, self.wait = kind, wait
+        self.kind, self.wait, self.status = kind, wait, status
 
 
 class Provider(Protocol):
@@ -120,8 +120,10 @@ class Gateway:
     def __init__(self, providers: dict[str, Provider], allowed: set[str],
                  reserve: Callable[[dict[str, Any]], bool],
                  record: Callable[[str, str], Any], local_only: bool = False,
-                 timeout: float = 30.0, sleep: Callable[[float], None] = time.sleep):
-        self.providers, self.allowed = providers, allowed
+                 timeout: float = 30.0, sleep: Callable[[float], None] = time.sleep,
+                 chosen: str | None = None):
+        """`chosen` is the model name from the user's settings."""
+        self.providers, self.allowed, self.chosen = providers, allowed, chosen
         self.reserve, self.record = reserve, record
         self.local_only, self.timeout, self.sleep = local_only, timeout, sleep
         self._key = os.urandom(32)
@@ -137,6 +139,12 @@ class Gateway:
             fix = Message(role="user", text="Answer again with one valid action in JSON.")
             result = self._once(req.model_copy(update={"messages": (*req.messages, fix)}))
         return result
+
+    def _harmless(self, name: str) -> bool:
+        """A long model name can look like a random token. The user's own choice may, but not like
+        a key."""
+        return not any(h.sensitivity is Sensitivity.SECRET and (
+            h.kind != "TOKEN" or name != self.chosen) for h in scan(normalise(name)))
 
     def _once(self, req: Request) -> dict[str, Any]:
         provider = self.providers.get(req.provider)
@@ -155,7 +163,7 @@ class Gateway:
                     joined = normalise(sep.join(texts))
                     if any(h.sensitivity is Sensitivity.SECRET for h in scan(joined)):
                         raise Blocked("SPLIT_SECRET")
-                if any(h.sensitivity is Sensitivity.SECRET for h in scan(normalise(req.model))):
+                if not self._harmless(req.model):
                     raise Blocked("SECRET_IN_MODEL_NAME")
                 body = json.dumps({
                     "model": req.model, "max_tokens": req.max_output_tokens,
@@ -170,7 +178,8 @@ class Gateway:
             except Unclassifiable as exc:
                 why = f"UNKNOWN:{exc}"
         request_id = str(uuid.uuid4())
-        safe = lambda s: s if re.fullmatch(r"[\w./:-]{1,80}", s) and not scan(s) else "invalid"
+        safe = lambda s: s if re.fullmatch(r"[\w./:@+-]{1,120}", s) and self._harmless(s) \
+            else "invalid"
         row = {
             "request_id": request_id, "task_id": req.task_id, "provider": safe(req.provider),
             "model": safe(req.model), "decision": "BLOCK" if why else "SEND",

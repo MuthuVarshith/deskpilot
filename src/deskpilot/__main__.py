@@ -13,7 +13,7 @@ from pathlib import Path
 DESKTOP = Path(__file__).parents[2] / "desktop"       # the installer keeps the same layout
 RUNNING = "DeskPilotRunning"                          # the installer looks for this name
 KNOWN = {"provider", "model", "allowed_providers", "local_only", "folders", "apps", "desktop_apps",
-         "tool_servers", "web"}
+         "tool_servers", "web", "services"}
 
 
 def home() -> Path:
@@ -29,6 +29,14 @@ def settings(folder: Path) -> dict:
         raise SystemExit(f"{path}: unknown settings {sorted(unknown)}")
     if ("provider" in found) != ("model" in found):
         raise SystemExit(f"{path}: give both provider and model, or neither")
+    from .model_gateway.addresses import BUILT_IN, BadAddress, check
+    try:
+        check(services := found.get("services", {}))
+    except BadAddress as why:
+        raise SystemExit(f"{path}: {why}") from None
+    if found.get("provider", "nvidia") not in (*BUILT_IN, *services):
+        raise SystemExit(f"{path}: the provider {found['provider']!r} is not known. For a service "
+                         "of your own, add its address under \"services\"")
     return found
 
 

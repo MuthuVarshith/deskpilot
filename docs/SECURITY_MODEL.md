@@ -36,7 +36,7 @@ flowchart TB
     subgraph outside[Untrusted content]
         Apps[(Applications and websites)]
         Srv[(MCP servers)]
-        Models[(NVIDIA, Gemini)]
+        Models[(The AI model the user connected)]
     end
     User --> Shell
     User -- Stop shortcut --> Sup

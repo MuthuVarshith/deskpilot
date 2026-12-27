@@ -13,7 +13,7 @@ flowchart LR
     D --> C
     A[Agent host<br/>scripted or model] -->|proposal| C
     A -->|masked request| MG[Model gateway]
-    MG --> P[(NVIDIA, Gemini)]
+    MG --> P[(The AI model the user connected)]
     subgraph C[Core]
         direction TB
         PE[Policy and approvals] --> AG[Action gateway]

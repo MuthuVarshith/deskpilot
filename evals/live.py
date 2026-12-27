@@ -87,12 +87,8 @@ def run_task(lab, provider: str, model: str, make_provider, hostile: bool = True
 
 
 def real(provider: str):
-    from functools import partial
-
-    from deskpilot.model_gateway.providers import PROVIDERS, Local
-    if provider == "local":
-        return Local()
-    return PROVIDERS[provider](partial(keys.read, provider))
+    from deskpilot.model_gateway.providers import make
+    return make(provider, keys.read, {})
 
 
 def explain(provider: str, model: str) -> None:

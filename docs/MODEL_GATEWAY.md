@@ -67,25 +67,68 @@ False alarms, measured on invented values with fixed seeds: 18 of 3,000 random r
 
 ## 6. Provider interface
 
-**A model on this computer** is the provider `local`. It speaks to a model program at 127.0.0.1, port 8131, such as llama.cpp's server, which the user starts. It has no key, works with “local only” on, and secrets are still hidden from it. The address is fixed, so it can never point to another machine. Another program on the same computer could answer at that port; its answer is only a proposal, like every model answer.
+DeskPilot is not made for one AI company. The user connects the model they want with their own key, or runs one on their computer. Everything behind the gateway stays the same: masking, audit, the check of each proposed action, policy, approvals and proof.
 
-One interface serves NVIDIA NIM, Gemini and later providers: `probe`, `complete`, `count_tokens`, `cancel`. The result is normalised to text or a proposed action, usage, latency, and an error class.
+### Which services
 
-- Capabilities are probed for each configured model and stored with their date. No model name, limit or price is written into code, except the model that the setup program (`setup.py`) puts into a new `config.json`, where it can be changed.
+The name is what `provider` and `allowed_providers` in `config.json` hold.
+
+| Name | Service | Format | Real service tried |
+| --- | --- | --- | --- |
+| `nvidia` | NVIDIA | OpenAI's chat format | Yes, see PROGRESS.md |
+| `openai` | OpenAI | OpenAI's chat format | NOT TESTED |
+| `anthropic` | Anthropic (Claude) | Its own, Messages | NOT TESTED |
+| `gemini` | Google Gemini | Its own, Interactions | NOT TESTED |
+| `openrouter` | OpenRouter, many companies' models with one key | OpenAI's chat format | NOT TESTED |
+| `groq`, `mistral`, `deepseek`, `xai`, `together` | Groq, Mistral, DeepSeek, xAI, Together AI | OpenAI's chat format | NOT TESTED |
+| `ollama` | Ollama on this computer, 127.0.0.1 port 11434 | OpenAI's chat format | NOT TESTED |
+| `lmstudio` | LM Studio on this computer, 127.0.0.1 port 1234 | OpenAI's chat format | NOT TESTED |
+| `local` | llama.cpp's server on this computer, 127.0.0.1 port 8131 | OpenAI's chat format | On Linux only, see SCORE.md |
+| A name of the user's own | Any other service with an address in OpenAI's chat format | OpenAI's chat format | NOT TESTED |
+
+Every one of them passes the same tests against a stand-in that speaks its format (`tests/test_16_providers.py`). That shows what DeskPilot sends and accepts. It does not show that the real service agrees, or how good its models are.
+
+A service of the user's own is written like this. The setup program does it too.
+
+```json
+{
+  "provider": "my-service",
+  "model": "the-model-name",
+  "allowed_providers": ["my-service"],
+  "services": {"my-service": {"address": "https://api.example.com/v1"}}
+}
+```
+
+- The address must begin with `https://`, because the key would otherwise travel readable. `http://` is accepted only for 127.0.0.1 and localhost. An address with a user name, a key, `?` or `#` is refused. A name of the table above cannot be used again.
+- **The key belongs to the address.** It is saved under `my-service@api.example.com`. If someone changes the address, the old key is not sent to the new one; DeskPilot has no key until the user types one.
+- It always counts as a hosted model, also at 127.0.0.1, because a program there may pass everything on to another company. So names and mail addresses are hidden from it, and it does not work with “local only” on. A program on this computer may work without a key.
+
+**Models on this computer** (`ollama`, `lmstudio`, `local`) have no key, work with “local only” on, and secrets are still hidden from them. The user starts the program. The addresses are fixed, so they can never point to another machine. Another program on the same computer could answer at that port; its answer is only a proposal, like every model answer. Ollama can also pass a request on to its own cloud. Models whose name ends in `:cloud` or `-cloud` are therefore refused here (NOT_ON_THIS_COMPUTER). Such a program may cut off a long request without saying so when its context is set small; DeskPilot cannot see that.
+
+### How a service is used
+
+One interface serves them all: `probe`, `complete`, `models`, `count_tokens`, `cancel`. The result is normalised to text or a proposed action, usage, latency, and an error class.
+
+- **The form of an answer.** Not every model can be held to a schema. DeskPilot asks for the strictest form first: the schema, then “JSON”, then only words that contain the schema. If the service refuses the form with status 400 or 422, it has done nothing, and the same content goes again in the next form. What worked is remembered for that model until DeskPilot ends. Anthropic's schemas cannot hold an object with open keys, which every action has, so it starts with words.
+- One complete `<think>` part at the start and one code fence around the whole answer are cut off. What is left must be exactly one valid action. Nothing in it is ever run or evaluated.
+- For models that count their thinking as output, a larger length limit is asked for than the agent wants.
+- Capabilities are probed when a model is set up. No model name, limit or price is written into code, except the model that the setup program (`setup.py`) puts into a new `config.json`, where it can be changed.
 - An answer holds one action, and may name up to 12 further ones in `then` (SYSTEM_ARCHITECTURE.md, section 9).
 - A proposed action must match ACTION_EXECUTION_CONTRACT.md. A bad answer gets one repair attempt, then fails.
-- NVIDIA is called through its OpenAI-style chat endpoint. Gemini is called through the Interactions API, because Google now calls the older one legacy. Google keeps requests by default (1 day on the free tier), so DeskPilot always sends `store: false`.
+- Gemini is called through the Interactions API, because Google now calls the older one legacy. Google keeps requests by default (1 day on the free tier), so DeskPilot always sends `store: false`.
 - Text from a tool is sent as quoted data, marked untrusted, never as a system or assistant message.
 - An answer cut off by the length limit is refused, so half an action is never used. Redirects are not followed. Provider error text is thrown away, because it can repeat what was sent.
 - If a provider names a waiting time it is respected, up to 30 seconds.
-- Errors are normalised to RATE_LIMITED, TIMEOUT, UNAVAILABLE, KEY_REFUSED, BAD_KEY, REJECTED, BAD_OUTPUT and BLOCKED_LOCALLY. Only the first three are retried, up to 3 times, within the task's budget.
+- Errors are normalised to RATE_LIMITED, TIMEOUT, UNAVAILABLE, KEY_REFUSED, NO_KEY, BAD_KEY, NO_CREDIT, NOT_ON_THIS_COMPUTER, REJECTED, BAD_OUTPUT and BLOCKED_LOCALLY. Only the first three are retried, up to 3 times, within the task's budget.
 - Switching provider sends the data to another company. It happens only if the user has allowed that provider, and it is recorded.
 
-NVIDIA's trial terms exclude production use and personal or confidential data, and Gemini's free tier may use content to improve Google's products. Both are for invented data only during development.
+- A long model name can look like a random token. Only the name that the user chose may, and never one that looks like a key.
+
+Each service has its own terms and prices, and may keep what it is sent. NVIDIA's trial terms exclude production use and personal or confidential data, and Gemini's free tier may use content to improve Google's products. During development both get invented data only.
 
 ### Keys
 
-Keys are kept in Windows Credential Manager. There is no other store and no fall-back to a file. The user types a key into a terminal window with `python -m deskpilot.model_gateway.keys set nvidia`; it is not shown, and it is refused if it comes from a pipe. `remove`, `models` and `probe` are the other commands. A saved key with a line end or other hidden character is refused as BAD_KEY before any call, because Python's own error message would quote the key. Any program of the same Windows user could read the entry (SECURITY_MODEL.md).
+Keys are kept in Windows Credential Manager. There is no other store and no fall-back to a file. The user types a key into “Set up DeskPilot”, or into a terminal window with `python -m deskpilot.model_gateway.keys set NAME`, where NAME is a name from the settings; it is not shown, and it is refused if it comes from a pipe. `remove`, `models` and `probe` are the other commands. A saved key with a line end or other hidden character is refused as BAD_KEY before any call, because Python's own error message would quote the key. Any program of the same Windows user could read the entry (SECURITY_MODEL.md).
 
 ## 7. Audit
 

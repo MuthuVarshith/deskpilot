@@ -253,10 +253,14 @@ def set_up() -> None:
             r.VirtualKeyCode = 13 if c == "\r" else 0
             keyboard.WriteConsoleInput([r])
 
+    until(lambda: "Enter for nvidia" in shown(), 30, "the question for the service")
+    write("\r")
     until(lambda: "(not shown)" in shown(), 30, "the question for the key")
     write("no key\r")                             # a mistake, then the key
     until(lambda: shown().count("(not shown)") == 2, 10, "the question again")
     write(KEY + "\r")
+    until(lambda: "or Enter for nvidia/" in shown(), 60, "the question for the model")
+    write("\r")
     until(lambda: "(y/n)" in shown() or "Press Enter to close" in shown(), 150, "the end")
     if "(y/n)" in shown():
         write("n\r")
@@ -266,7 +270,7 @@ def set_up() -> None:
     program.wait(15)
     win32console.FreeConsole()
     print(text, flush=True)
-    assert KEY not in text and "Saved." in text and "does not look like a key" in text
+    assert KEY not in text and "The key is saved." in text and "Saved: nvidia/" in text and "does not look like a key" in text
 
 
 def check_set_up() -> None:

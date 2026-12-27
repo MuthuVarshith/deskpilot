@@ -8,11 +8,11 @@ One file, `DeskPilot-Setup-<version>.exe`, installs DeskPilot for the Windows us
 
 | What | Where | After an update | After removing DeskPilot |
 | --- | --- | --- | --- |
-| The program | `%LOCALAPPDATA%\Programs\DeskPilot` (`python`, `src`, `desktop`) | Replaced | Gone |
+| The program | `%LOCALAPPDATA%\Programs\DeskPilot` (`python`, `src`, `desktop`, `LICENSE`) | Replaced | Gone |
 | Start menu | “DeskPilot”, “Set up DeskPilot” and “Uninstall DeskPilot” | Replaced | Gone |
 | The user's data: log, saved tasks, settings, recordings, speech models | `%LOCALAPPDATA%\DeskPilot` | Stays | **Stays** |
 | Files DeskPilot made | The folders chosen in the settings, first `Documents\DeskPilot` | Stay | **Stay** |
-| The model key | Windows Credential Manager, entry “DeskPilot” | Stays | **Stays** |
+| The keys of AI services | Windows Credential Manager, entries “DeskPilot” | Stays | **Stays** |
 
 The uninstaller says that these stay. To remove them too, delete the folder and the entry in Credential Manager by hand.
 
@@ -24,12 +24,14 @@ DeskPilot opens its panel without any setting, and says that no AI model is set 
 
 “Set up DeskPilot” (`python -m deskpilot.setup`) opens a console window. The installer also offers it at its end. It
 
-1. asks for the NVIDIA key. The typing is not shown. The key goes only into Windows Credential Manager, never into a file, an argument or a log;
-2. writes the model, the allowed provider and, if none was chosen before, the folder `Documents\DeskPilot` into `config.json`. Other settings stay;
-3. asks the model for one word and says whether it answered. Only fixed, invented text is sent;
-4. offers the speech models for listening and speaking (VOICE.md), about 760 MB.
+1. asks which AI service to use: one of the well-known ones, a program on this computer, or another service by its address (MODEL_GATEWAY.md section 6). Enter takes NVIDIA, or the one chosen before;
+2. asks for the key of that service, if it needs one. The typing is not shown. The key goes only into Windows Credential Manager, never into a file, an argument or a log;
+3. reads the list of models that this key can use, and lets the user choose by number, by a part of the name or by the whole name;
+4. writes the service, the model and, if none was chosen before, the folder `Documents\DeskPilot` into `config.json`. Other settings stay;
+5. asks the model for one word and for one invented action, and says whether it answers and in the form DeskPilot needs. Only fixed, invented text is sent;
+6. offers the speech models for listening and speaking (VOICE.md), about 760 MB.
 
-It can be run again at any time, for example to change the key. DeskPilot reads its settings when it starts.
+It can be run again at any time, for example to change the model or the key. DeskPilot reads its settings when it starts.
 
 ## 3. What is inside
 

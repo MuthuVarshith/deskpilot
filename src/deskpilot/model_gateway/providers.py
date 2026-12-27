@@ -1,26 +1,42 @@
-"""NVIDIA, Gemini, and a model on this computer. They turn a checked, masked request into the
-provider's own format.
+"""The AI services DeskPilot can use. They turn a checked, masked request into the service's own
+format. Most services speak OpenAI's chat format; Gemini and Anthropic have their own.
 
 Used only by gateway.py, which has already masked and audited the body. An error never carries
 the provider's words, because they can repeat what we sent. Sources, read December 2026:
 https://docs.nvidia.com/nim/large-language-models/3.0.0/reference/api-reference.html
 https://ai.google.dev/gemini-api/docs/interactions-overview
+https://platform.claude.com/docs/en/api/messages
+https://developers.openai.com/api/reference/resources/chat
+https://openrouter.ai/docs/api/reference/overview
+https://console.groq.com/docs/structured-outputs
+https://docs.mistral.ai/api/endpoint/chat
+https://api-docs.deepseek.com/api/create-chat-completion
+https://docs.x.ai/developers/rest-api-reference/inference
+https://docs.together.ai/docs/inference/openai-compatibility
+https://docs.ollama.com/api/openai-compatibility
+https://lmstudio.ai/docs/developer/openai-compat
 """
 
 import http.client
 import json
+import re
 import ssl
 import threading
 import time
 from collections.abc import Callable
 from typing import Any
 
+from .addresses import HERE, split
 from .gateway import Action, ProviderError
 
 MAX_ANSWER = 2_000_000
 ACTION_SCHEMA = Action.model_json_schema()
-ERRORS = {401: "KEY_REFUSED", 403: "KEY_REFUSED", 408: "TIMEOUT", 429: "RATE_LIMITED", 500: "UNAVAILABLE", 502: "UNAVAILABLE",
-          503: "UNAVAILABLE", 504: "TIMEOUT"}
+ERRORS = {401: "KEY_REFUSED", 402: "NO_CREDIT", 403: "KEY_REFUSED", 408: "TIMEOUT",
+          429: "RATE_LIMITED", 500: "UNAVAILABLE", 502: "UNAVAILABLE", 503: "UNAVAILABLE",
+          504: "TIMEOUT", 529: "UNAVAILABLE"}
+FORMS = ("SCHEMA", "JSON", "WORDS")               # how a service is asked for an action
+IN_WORDS = ("Answer with one JSON object and nothing else, no text around it. It must match this "
+            "JSON schema:\n" + json.dumps(ACTION_SCHEMA, separators=(",", ":")))
 Connect = Callable[[str, float], http.client.HTTPConnection]
 
 
@@ -31,17 +47,24 @@ def tls(host: str, timeout: float) -> http.client.HTTPConnection:
 
 class HttpProvider:
     hosted = True
+    title: str
+    page = ""                                     # where a person makes a key
     host: str
     timeout: float | None = None                  # None: the gateway's own limit
+    room = 0                                      # tokens at least, where thinking counts too
+    forms = FORMS
 
     def __init__(self, key: Callable[[], str], connect: Connect = tls):
         self.key, self.connect = key, connect
         self._lock, self._open = threading.Lock(), None
+        self._form: dict[str, int] = {}           # per model: the first form it accepted
 
     def headers(self) -> dict[str, str]:
         raise NotImplementedError
 
-    def translate(self, req: dict[str, Any]) -> tuple[str, dict[str, Any]]:
+    def translate(self, req: dict[str, Any], form: str | None = None
+                  ) -> tuple[str, dict[str, Any]]:
+        """`form` is one of FORMS if an action is wanted."""
         raise NotImplementedError
 
     def read(self, answer: dict[str, Any]) -> tuple[str, bool, dict[str, int]]:
@@ -49,7 +72,7 @@ class HttpProvider:
         raise NotImplementedError
 
     def request(self, method: str, path: str, body: dict[str, Any] | None,
-                timeout: float) -> dict[str, Any]:
+                timeout: float) -> Any:
         """One request. Redirects are not followed, so the key goes to one host only."""
         headers = {"Content-Type": "application/json", **self.headers()}
         if any(not v.isascii() or not v.isprintable() for v in headers.values()):
@@ -73,26 +96,41 @@ class HttpProvider:
             conn.close()
         if status != 200:
             raise ProviderError(ERRORS.get(status, "REJECTED"),
-                                float(wait) if wait.isdecimal() else None)
+                                float(wait) if wait.isdecimal() else None, status)
         try:
-            answer = json.loads(raw) if len(raw) <= MAX_ANSWER else None
+            return json.loads(raw) if len(raw) <= MAX_ANSWER else None
         except ValueError:
-            answer = None
-        if not isinstance(answer, dict):
-            raise ProviderError("BAD_OUTPUT")
-        return answer
+            return None
+
+    def send(self, req: dict[str, Any], timeout: float) -> Any:
+        """Not every model can be held to a schema. A service that refuses the form with 400 or
+        422 has done nothing, so the same request goes again in the next simpler form."""
+        if not req.get("wants_action"):
+            return self.request("POST", *self.translate(req), timeout)
+        first = self._form.get(req["model"], 0)
+        for i, form in enumerate(self.forms[first:], first):
+            try:
+                answer = self.request("POST", *self.translate(req, form), timeout)
+            except ProviderError as exc:
+                if exc.status not in (400, 422) or i == len(self.forms) - 1:
+                    raise
+            else:
+                self._form[req["model"]] = i
+                return answer
 
     def complete(self, body: bytes, timeout: float) -> dict[str, Any]:
         req = json.loads(body)
-        path, out = self.translate(req)
+        req["max_tokens"] = max(req["max_tokens"], self.room)
         t = time.monotonic()
-        answer = self.request("POST", path, out, timeout)
+        answer = self.send(req, timeout)
         try:
             text, whole, usage = self.read(answer)
         except (KeyError, IndexError, TypeError, AttributeError):
             raise ProviderError("BAD_OUTPUT") from None
         if not whole:                              # half an action must never be used
             raise ProviderError("BAD_OUTPUT")
+        if req.get("wants_action"):
+            text = only_json(text)
         return {"text": text, "wants_action": bool(req.get("wants_action")),
                 "usage": {**usage, "ms": round((time.monotonic() - t) * 1000)}}
 
@@ -128,40 +166,139 @@ class HttpProvider:
         return found
 
 
-class Nvidia(HttpProvider):
-    host = "integrate.api.nvidia.com"
+class Chat(HttpProvider):
+    """OpenAI's chat format, which most services and local programs speak."""
+    base = "/v1"
+    limit = "max_tokens"                          # the name of the length limit
+    timeout: float | None = 120.0
 
     def headers(self):
         return {"Authorization": f"Bearer {self.key()}"}
 
-    def translate(self, req):
+    def translate(self, req, form=None):
         # A result from a tool has no tool call before it here, so it travels as user text.
         messages = [{"role": "user" if m["role"] == "tool" else m["role"], "content": as_text(m)}
                     for m in req["messages"]]
-        out = {"model": req["model"], "max_tokens": req["max_tokens"], "messages": messages,
+        out = {"model": req["model"], self.limit: req["max_tokens"], "messages": messages,
                "stream": False}
-        if req.get("wants_action"):
+        if form == "SCHEMA":
             out["response_format"] = {"type": "json_schema", "json_schema": {
                 "name": "action", "schema": ACTION_SCHEMA}}
-        return "/v1/chat/completions", out
+        elif form:
+            if messages and messages[0]["role"] == "system":
+                messages[0]["content"] += "\n\n" + IN_WORDS
+            else:
+                messages.insert(0, {"role": "system", "content": IN_WORDS})
+            if form == "JSON":
+                out["response_format"] = {"type": "json_object"}
+        return self.base + "/chat/completions", out
 
     def read(self, answer):
         c, u = answer["choices"][0], answer.get("usage") or {}
-        return c["message"]["content"] or "", c.get("finish_reason") == "stop", {
+        text = c["message"]["content"] or ""
+        if isinstance(text, list):                # parts, where thinking is one of them
+            text = "".join(p["text"] for p in text if p["type"] == "text")
+        return text, c.get("finish_reason") in ("stop", "eos", "end_turn"), {
             "input_tokens": u.get("prompt_tokens", 0),
             "output_tokens": u.get("completion_tokens", 0)}
 
     def models(self) -> list[str]:
-        return sorted(m["id"] for m in self.request("GET", "/v1/models", None, 30)["data"])
+        found = self.request("GET", self.base + "/models", None, 30)
+        return names({"data": found} if isinstance(found, list) else found, "id")
+
+
+class Nvidia(Chat):
+    title, page = "NVIDIA", "https://build.nvidia.com"
+    host = "integrate.api.nvidia.com"
+    timeout = None
+
+
+class OpenAI(Chat):
+    title, page = "OpenAI", "https://platform.openai.com/api-keys"
+    host = "api.openai.com"
+    limit = "max_completion_tokens"
+    room = 16_000
+
+
+class OpenRouter(Chat):
+    title, page = "OpenRouter (many companies' models with one key)", \
+        "https://openrouter.ai/settings/keys"
+    host, base = "openrouter.ai", "/api/v1"
+    room = 8_000
+
+
+class Groq(Chat):
+    title, page = "Groq", "https://console.groq.com/keys"
+    host, base = "api.groq.com", "/openai/v1"
+
+
+class Mistral(Chat):
+    title, page = "Mistral", "https://console.mistral.ai/api-keys"
+    host = "api.mistral.ai"
+    room = 8_000
+
+
+class DeepSeek(Chat):
+    title, page = "DeepSeek", "https://platform.deepseek.com/api_keys"
+    host, base = "api.deepseek.com", ""
+    forms = FORMS[1:]
+    room = 16_000
+
+
+class XAI(Chat):
+    title, page = "xAI (Grok)", "https://console.x.ai"
+    host = "api.x.ai"
+    limit = "max_completion_tokens"
+
+
+class Together(Chat):
+    title, page = "Together AI", "https://api.together.ai/settings/api-keys"
+    host = "api.together.ai"
+    room = 8_000
+
+
+class Anthropic(HttpProvider):
+    title, page = "Anthropic (Claude)", "https://platform.claude.com/settings/keys"
+    host = "api.anthropic.com"
+    timeout = 120.0
+    room = 16_000
+    # Its schemas cannot hold an object with open keys, which every action has.
+    forms = FORMS[2:]
+
+    def headers(self):
+        return {"x-api-key": self.key(), "anthropic-version": "2026-10-21"}
+
+    def translate(self, req, form=None):
+        system = [m["content"] for m in req["messages"] if m["role"] == "system"]
+        if form:
+            system.append(IN_WORDS)
+        out = {"model": req["model"], "max_tokens": req["max_tokens"], "messages": [
+            {"role": "assistant" if m["role"] == "assistant" else "user", "content": as_text(m)}
+            for m in req["messages"] if m["role"] != "system"]}
+        if system:
+            out["system"] = "\n\n".join(system)
+        return "/v1/messages", out
+
+    def read(self, answer):
+        text = "".join(c["text"] for c in answer["content"] if c["type"] == "text")
+        u = answer.get("usage") or {}
+        return text, answer.get("stop_reason") == "end_turn", {
+            "input_tokens": u.get("input_tokens", 0), "output_tokens": u.get("output_tokens", 0)}
+
+    def models(self) -> list[str]:
+        return names(self.request("GET", "/v1/models?limit=1000", None, 30), "id")
 
 
 class Gemini(HttpProvider):
+    title, page = "Google Gemini", "https://aistudio.google.com/apikey"
     host = "generativelanguage.googleapis.com"
 
     def headers(self):
         return {"x-goog-api-key": self.key()}
 
-    def translate(self, req):
+    forms = FORMS[:1]
+
+    def translate(self, req, form=None):
         system = [m["content"] for m in req["messages"] if m["role"] == "system"]
         steps = [{"type": "model_output" if m["role"] == "assistant" else "user_input",
                   "content": [{"type": "text", "text": as_text(m)}]}
@@ -171,7 +308,7 @@ class Gemini(HttpProvider):
                "generation_config": {"max_output_tokens": req["max_tokens"]}}
         if system:
             out["system_instruction"] = "\n\n".join(system)
-        if req.get("wants_action"):
+        if form:
             out["response_format"] = {"type": "text", "mime_type": "application/json",
                                       "schema": ACTION_SCHEMA}
         return "/v1beta/interactions", out
@@ -185,19 +322,20 @@ class Gemini(HttpProvider):
             "output_tokens": u.get("total_output_tokens", u.get("completion_tokens", 0))}
 
     def models(self) -> list[str]:
-        found = self.request("GET", "/v1beta/models?pageSize=1000", None, 30)["models"]
-        return sorted(m["name"].removeprefix("models/") for m in found)
+        found = self.request("GET", "/v1beta/models?pageSize=1000", None, 30)
+        return [n.removeprefix("models/") for n in names(found, "name", "models")]
 
 
 def plain(host: str, timeout: float) -> http.client.HTTPConnection:
     return http.client.HTTPConnection(host, timeout=timeout)
 
 
-class Local(Nvidia):
+class Local(Chat):
     """A model program on this computer that speaks the same format, such as llama.cpp's server.
     Nothing leaves the computer, there is no key, and the address cannot be changed to another
     machine. Without a graphics card it is slow, so it gets more time."""
     hosted = False
+    title = "llama.cpp server on this computer"
     host = "127.0.0.1:8131"
     timeout = 300.0
 
@@ -208,6 +346,68 @@ class Local(Nvidia):
         return {}
 
 
+class Ollama(Local):
+    """Ollama can also pass a request on to its own cloud. Such a model is not on this computer,
+    although the address is, so it is refused here."""
+    title = "Ollama on this computer"
+    host = "127.0.0.1:11434"
+
+    def translate(self, req, form=None):
+        if elsewhere(req["model"]):
+            raise ProviderError("NOT_ON_THIS_COMPUTER")
+        return super().translate(req, form)
+
+    def models(self):
+        return [m for m in super().models() if not elsewhere(m)]
+
+
+class LmStudio(Local):
+    title = "LM Studio on this computer"
+    host = "127.0.0.1:1234"
+
+
+class Own(Chat):
+    """Any other service with an address of the same format, from "services" in config.json.
+
+    It counts as a hosted model even on this computer, because a program here may pass everything
+    on to another company. The key belongs to the address: if that changes, the key is asked for
+    again and never sent to the new one."""
+
+    def __init__(self, name: str, address: str, key: Callable[[str], str],
+                 connect: Connect | None = None):
+        secure, self.host, self.base = split(address)
+        self.title, self.account = name, f"{name}@{self.host}"
+        self.here = self.host.split(":")[0] in HERE
+        super().__init__(lambda: key(self.account), connect or (tls if secure else plain))
+
+    def headers(self):
+        try:
+            return super().headers()
+        except ProviderError:                     # many programs on this computer need no key
+            if self.here:
+                return {}
+            raise
+
+
+def names(answer: Any, field: str, where: str = "data") -> list[str]:
+    try:
+        return sorted(str(m[field]) for m in answer[where])
+    except (KeyError, TypeError):
+        raise ProviderError("BAD_OUTPUT") from None
+
+
+def elsewhere(model: str) -> bool:
+    return model.lower().endswith((":cloud", "-cloud"))
+
+
+def only_json(text: str) -> str:
+    """Some models think aloud first or put a code fence around the answer. Both are cut off when
+    they are complete. What is left must still be one valid action."""
+    text = re.sub(r"\A\s*<think>.*?</think>", "", text, flags=re.S).strip()
+    fenced = re.fullmatch(r"```(?:json)?\s*\n(.*?)\n?```", text, re.S)
+    return fenced[1].strip() if fenced else text
+
+
 def as_text(m: dict[str, str]) -> str:
     """Text from a tool is data. JSON quoting stops it from posing as a new message."""
     if m["role"] != "tool":
@@ -215,4 +415,17 @@ def as_text(m: dict[str, str]) -> str:
     return json.dumps({"tool_result_untrusted": m["content"]}, ensure_ascii=False)
 
 
-PROVIDERS: dict[str, type[HttpProvider]] = {"nvidia": Nvidia, "gemini": Gemini}
+PROVIDERS: dict[str, type[HttpProvider]] = {
+    "nvidia": Nvidia, "openai": OpenAI, "anthropic": Anthropic, "gemini": Gemini,
+    "openrouter": OpenRouter, "groq": Groq, "mistral": Mistral, "deepseek": DeepSeek, "xai": XAI,
+    "together": Together}
+LOCAL: dict[str, type[Local]] = {"ollama": Ollama, "lmstudio": LmStudio, "local": Local}
+
+
+def make(name: str, key: Callable[[str], str], services: dict[str, Any]) -> HttpProvider:
+    """One service by its name in the settings. `key` gets the name that its key is saved under."""
+    if name in LOCAL:
+        return LOCAL[name]()
+    if name in PROVIDERS:
+        return PROVIDERS[name](lambda: key(name))
+    return Own(name, services[name]["address"], key)
