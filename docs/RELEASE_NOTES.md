@@ -31,12 +31,13 @@ The lists of words are not complete, and a page can disguise a paying button. Do
 - Windows 10 or 11 on a normal (x64) processor. No administrator rights are needed.
 - **The installer is not signed.** Windows warns about an unknown publisher: "More info", then "Run anyway". Compare the file with the SHA-256 text next to it:
   `Get-FileHash DeskPilot-Setup-0.1.0.exe`
-- New tasks need an AI model: your own API key for one of ten well-known services or any service with an OpenAI-style address, or a model on your own computer (Ollama, LM Studio, llama.cpp). "Set up DeskPilot" asks for it.
+- New tasks need an AI model: your own API key for one of ten well-known services or any service with an OpenAI-style address, or a model on your own computer (Ollama, LM Studio, llama.cpp). Choose it in "Set up DeskPilot" or in the panel under Details.
 - A provider's own terms apply. NVIDIA's trial terms, for example, exclude production use and personal or confidential data.
 
 ## Not tested
 
 - Windows 10 and 11 with the installer. The tests ran on GitHub's Windows Server 2025 machines, and there was one short try on a Windows 11 laptop without an AI model.
+- Saving a key from the panel on Windows, and websites in Microsoft Edge, which DeskPilot takes where Chrome is missing.
 - Any AI service other than NVIDIA with its real service. The others were tried only against stand-ins that speak their format.
 - A person's own voice, a real microphone and real speakers. The fixed Hindi, Telugu and Kannada sentences were not checked by a native speaker.
 - A real shop or booking site beyond its first page. The one try, at Dick Smith, ended at a CAPTCHA.
