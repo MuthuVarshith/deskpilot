@@ -603,7 +603,7 @@ def test_w5_the_button_leaves_the_users_window_alone(desk):
     assert ctypes.windll.user32.GetWindowDisplayAffinity(button, ctypes.byref(hidden))
     assert hidden.value == 0x11                   # WDA_EXCLUDEFROMCAPTURE
     # A task runs and an approval arrives while the person works in another window.
-    d.page.evaluate("window.deskpilot.start('Add the people in the sheet to the CRM')")
+    d.page.evaluate("window.deskpilot.start('Add the people in the sheet to the CRM', false, false)")
     d.page.get_by_label("DeskPilot needs your answer").wait_for(timeout=45_000)
     win32gui.PumpWaitingMessages()
     assert win32gui.GetForegroundWindow() == mine

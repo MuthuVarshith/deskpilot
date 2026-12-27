@@ -58,6 +58,8 @@ def test_the_page_can_only_call_what_is_listed(bridge):
     assert bridge.asked == [("approval.decide", {"approval_id": "a", "fingerprint": "f",
                                                  "approve": False})]
     assert bridge.window.told == [("post", {"id": 3, "result": {"ok": 1}})]
+    bridge.say(id=4, name="start", args=["x", False, False])      # the new state comes first
+    assert [list(m)[0] for _, m in bridge.window.told[1:]] == ["event", "id"]
 
 
 def test_the_page_and_the_bridge_know_the_same_calls(bridge):

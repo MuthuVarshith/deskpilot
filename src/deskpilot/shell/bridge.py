@@ -24,6 +24,7 @@ REFRESH = 0.4                                     # seconds between two looks at
 ANSWER_LIMIT = 60.0
 MODEL_LIMIT = 660.0         # a model on this computer may take minutes for its first words
 LISTEN_LIMIT = 32.0         # the page itself stops after 30
+AT_ONCE = ("start", "runSaved", "runNow", "goOn", "clearStop")      # then the old view is wrong
 SHAPES = ("full", "panel", "bar")
 MAX_MESSAGE = 1_500_000                           # one piece of sound is under 1 MB
 
@@ -130,16 +131,19 @@ class Bridge:
             self.window.size(*args)
         elif name in self.calls and type(m.get("id")) is int:
             where, f = self.calls[name]
-            where.submit(self.answer, m["id"], f, args)
+            where.submit(self.answer, m["id"], f, args, name in AT_ONCE)
 
     def show(self, shape: str) -> None:
         self.shown = shape
         self.window.post({"event": "shape", "value": shape})
         self.window.shape(shape)
 
-    def answer(self, id: int, f: Callable[..., Any], args: list[Any]) -> None:
+    def answer(self, id: int, f: Callable[..., Any], args: list[Any],
+               look: bool = False) -> None:
         try:
             r = {"id": id, "result": f(*args)}
+            if look:                              # or it says “Done” about the last task
+                self.look()
         except (framing.Closed, OSError) as why:
             if f is not self.stop:
                 self.lost(why)
@@ -201,15 +205,16 @@ class Bridge:
             self.quiet.daemon = True
             self.quiet.start()
 
+    def look(self) -> None:
+        v = self.ask("app.view")
+        self.window.post({"event": "view", "value": {
+            **v, "shortcut": self.config.get("shortcut")}})
+
     def refresh(self) -> None:
         """Runs until the core is gone."""
-        def look() -> None:
-            v = self.ask("app.view")
-            self.window.post({"event": "view", "value": {
-                **v, "shortcut": self.config.get("shortcut")}})
         while True:
             try:
-                self.line.submit(look).result()
+                self.line.submit(self.look).result()
             except Exception as why:
                 print("the panel could not be renewed:", type(why).__name__, file=sys.stderr,
                       flush=True)

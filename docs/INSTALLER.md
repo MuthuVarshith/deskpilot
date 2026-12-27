@@ -29,7 +29,7 @@ DeskPilot opens its window without any setting. When a task is started without a
 3. reads the list of models that this key can use, and lets the user choose by number, by a part of the name or by the whole name;
 4. writes the service, the model and, if none was chosen before, the folder `Documents\DeskPilot` into `config.json`. Other settings stay;
 5. asks the model for one word and for one invented action, and says whether it answers and in the form DeskPilot needs. Only fixed, invented text is sent;
-6. offers the speech models for listening and speaking (VOICE.md), about 760 MB.
+6. offers the speech models for listening and speaking (VOICE.md), about 790 MB.
 
 It can be run again at any time, for example to change the model or the key. The panel can do the same for the model without a restart (Settings, “AI model”). It does not choose a folder; until the setup program or the user has put one into the settings, DeskPilot reads and writes no files. DeskPilot reads its settings when it starts.
 
@@ -46,7 +46,17 @@ It can be run again at any time, for example to change the model or the key. The
 
 Push to `main` or a `claude/` branch with `[installer]` in the commit message. `.github/workflows/installer.yml` then makes the installer (`tools/build_installer.py`, `installer/deskpilot.iss`, Inno Setup 6), keeps it as an artifact for 7 days, and tries it (`tools/try_installer.py`): install with the administrator group switched off, look at the files and entries, start from the Start menu, press the buttons, set up an invented key in the console window, update, remove, and check what stayed. No secret is used. Python, SQLite and Inno Setup are fixed by version and SHA-256 or SHA3-256.
 
-Measured there on 27 December 2026 (Windows Server 2025, one run, commit 7a37e37): installer 202 MB, 746 MB installed, installing takes 25 seconds, the button is there 1.2 seconds after the click, and all idle processes together use 181 MB of memory.
+Measured there on 27 December 2026 (Windows Server 2025, one run each):
+
+| | Before (7a37e37) | Now |
+| --- | --- | --- |
+| Installer | 202 MB | 32 MB |
+| Installed | 746 MB | 121 MB |
+| Time to install | 25 s | 11 s |
+| Window after the click | 1.2 s | 10 s the first time, 2.3 s later |
+| Memory of all idle processes | 181 MB, button only | 267 MB, full window |
+
+The voices are a separate download of about 790 MB, only for people who want to speak.
 
 ## 5. What it does not do
 
