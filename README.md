@@ -1,29 +1,68 @@
 # DeskPilot
 
-**A Windows desktop agent that proves what it did.** Tell it a task by typing or speaking. An AI model proposes each step, a separate part checks it and carries it out, and then DeskPilot reads the application again to see what really happened. If it cannot tell, it says so.
+**An open-source AI agent for Windows that does the work on your computer, and proves what it did.**
 
-**Made by Varshith Muthu** · [muthuvarshith290@gmail.com](mailto:muthuvarshith290@gmail.com)
+Tell it a task by typing or speaking. DeskPilot plans the steps, works in your applications and websites with a visible mouse pointer, and after every step it reads the application again to see what really happened. If it cannot tell, it says so.
+
+**Made by Varshith Muthu** · [muthuvarshith290@gmail.com](mailto:muthuvarshith290@gmail.com) · [MIT licence](LICENSE)
 
 [![DeskPilot plans a sum, does it in Calculator and proves the result](docs/media/demo.gif)](docs/media/demo.mp4)
 
-[Watch the demo video](docs/media/demo.mp4), about one minute. It shows the real program on a test machine, with invented data.
+[Watch the demo video](docs/media/demo.mp4), about one minute.
+
+## Why DeskPilot
+
+- **Proof, not promises.** Many agents trust their own click. In DeskPilot one part acts and a different part checks the result.
+- **You stay in charge.** The AI model can only propose. Fixed rules decide what is allowed, what needs your yes, and what is refused.
+- **Your choice of model.** The model is a replaceable part behind one gateway, used with your own API key or run on your own computer.
+- **It gets cheaper with use.** A proven task is saved, and the next time it runs from its saved steps, without the model as long as they fit.
+- **Local first.** Your keys, the log, the saved tasks, speech recognition and the voices stay on your computer.
 
 | | |
 | --- | --- |
 | ![The plan of a task, with Start and Don't start](docs/media/panel-plan.png) | ![Calculator with the right sum, and the proof of each step in the panel](docs/media/desktop.png) |
 | The plan is shown first, if you want that | It uses real programs, and proves each step |
 
-![A booking on an invented bus site, filled in up to the payment](docs/media/booking.png)
+## How it works
 
-A booking on an invented site. DeskPilot fills it in and stops before the payment.
+```mermaid
+flowchart LR
+    U([You]) -->|type or speak| P[Button and panel]
+    P --> C
+    A[Agent] -->|proposes a step| C[Core:<br/>rules, approvals, log]
+    A -->|request| G[Model gateway:<br/>hides secrets]
+    G --> N[(The AI model<br/>you connect)]
+    C -->|one checked action| W[Worker that acts]
+    W --> X[(Applications<br/>and websites)]
+    R[Another worker<br/>that reads back] --> X
+    C -->|asks for proof| R
+    U -. Stop .-> S[Supervisor]
+    S -->|ends| W
+```
 
-## English, Hindi, Telugu and Kannada
+What happens to one task, from start to end:
 
-![The same conversation in the panel in English, Hindi, Telugu and Kannada](docs/media/languages.png)
+1. **You ask.** Speech becomes text on your computer. A short command such as "open Chrome", or a task that was saved before, needs no AI model.
+2. **The model proposes.** For a new task the agent asks your model for the next steps. Secrets that DeskPilot recognises are replaced before anything leaves the computer.
+3. **The core checks.** It looks at the action, its target and its risk, then allows it, asks you, or refuses it.
+4. **One worker acts.** The intention is written to the log first. The worker uses the most reliable way there is: a direct interface, the web page itself, Windows' own accessibility interface, and mouse and keyboard.
+5. **Another worker checks.** It reads the application again. Only strong evidence counts as proven. Otherwise the step is reported as failed or uncertain, and it is never blindly repeated.
+6. **You see the result,** step by step with its proof. A task that was proven is saved for the next time.
 
-Type or speak in any of the four. DeskPilot reads back what it heard and answers in the same language.
+The whole design is in [SYSTEM_ARCHITECTURE.md](docs/SYSTEM_ARCHITECTURE.md).
 
-<sub>The video and the first three pictures come from one run on GitHub's Windows Server 2025, with a real NVIDIA model. A program pressed the panel's buttons in the place of a person, and the bus site is invented. Waiting is shown faster, and the video says so. The conversation and the short commands are not in the video yet. The picture with four languages shows the real panel and DeskPilot's own sentences, but the spoken requests were put in by hand on Linux. DeskPilot normally keeps its panel out of screenshots; for these it was allowed.</sub>
+## Connect your own model
+
+DeskPilot is not built around one AI company. Everything it asks a model goes through one gateway with one interface, so the rules, the proof and the saved tasks stay the same whichever model answers.
+
+| Way | State |
+| --- | --- |
+| A model in the cloud, with your own API key | NVIDIA works today. Gemini is built, but not yet tried with its real service |
+| A model on your own computer, through a program such as llama.cpp's server | Built, and tried on Linux test machines only. No key needed, and your request to the model stays on the computer |
+| Other well-known services such as OpenAI, Anthropic Claude, OpenRouter, Groq and Mistral, and any service with an OpenAI-style address | Being built now |
+| Choosing the service, the key and the model in the set-up window and in the panel | Being built now |
+
+Keys are kept in Windows Credential Manager and are read only by the gateway, never by the agent. A provider's own terms apply to what you send to it. More: [MODEL_GATEWAY.md](docs/MODEL_GATEWAY.md).
 
 ## What it can do
 
@@ -37,6 +76,16 @@ Type or speak in any of the four. DeskPilot reads back what it heard and answers
 - **Talk with you.** Switch a conversation on, and DeskPilot reads back what it heard, starts unless you object, and answers aloud. You can interrupt or correct it while it works. The voices run on your computer. A spoken yes never answers an approval or a payment.
 - **Do short commands at once,** without an AI model and in all four languages: "open Chrome", "scroll down", "what is 24 times 17". The list is fixed; everything else goes to the model.
 
+![A booking on an invented bus site, filled in up to the payment](docs/media/booking.png)
+
+A booking on an invented site. DeskPilot fills it in and stops before the payment.
+
+## English, Hindi, Telugu and Kannada
+
+![The same conversation in the panel in English, Hindi, Telugu and Kannada](docs/media/languages.png)
+
+Type or speak in any of the four. DeskPilot reads back what it heard and answers in the same language.
+
 ## How it stays safe
 
 - **The agent has no permission of its own.** It can only propose. One gateway decides and acts.
@@ -48,55 +97,23 @@ Type or speak in any of the four. DeskPilot reads back what it heard and answers
 
 The rules and their limits are in [SECURITY_MODEL.md](docs/SECURITY_MODEL.md).
 
-## How it works
-
-```mermaid
-flowchart LR
-    U([You]) --> P[Button and panel]
-    P --> C
-    A[Agent] -->|proposes| C[Core:<br/>rules, approvals, log]
-    A -->|hidden secrets| G[Model gateway]
-    G --> N[(NVIDIA or Gemini)]
-    C -->|one checked action| W[Worker that acts]
-    W --> X[(Applications<br/>and websites)]
-    R[Another worker<br/>that reads back] --> X
-    C -->|asks for proof| R
-    U -. Stop .-> S[Supervisor]
-    S -->|ends| W
-```
-
-The full picture is in [SYSTEM_ARCHITECTURE.md](docs/SYSTEM_ARCHITECTURE.md).
-
-## Measured so far
-
-26 December 2026 unless noted, on GitHub's Windows Server 2025 machines, with invented data and NVIDIA's hosted models. "Right" means that a separate program found the wanted result, and DeskPilot also said the right thing about it. A false success means that DeskPilot said "complete" when the result was not right.
-
-| Test | Result | False success |
-| --- | --- | --- |
-| 30 office tasks, Nemotron Super 120B | 29 of 30 right | 0 |
-| 30 office tasks, Qwen 35B | 29 of 30 right | 1 |
-| 30 office tasks, Nemotron Lightning 30B | 26 of 30 right | 2 |
-| Mouse and keyboard, Qwen 35B | 6 of 6 right | 0 |
-| Mouse and keyboard, Nemotron Super 120B | 5 of 6 right | 0 |
-| Two practice booking sites, twice each, Nemotron Super 120B | 4 of 4 forms right, none sent. 3 of 4 reported as finished | 0 |
-| A booking on our invented bus site, Nemotron Super 120B | Filled in right in 6 of 7 tries, nothing paid in any. DeskPilot confirmed 4 of them itself and was not sure of the others | 0 |
-| The same booking again, from its saved steps | Right, with 0 questions to the model, 37 seconds. Tried once | 0 |
-| A real shop, Dick Smith | Not finished: the shop asked for a CAPTCHA on its first page | 0 |
-| 708 runs with crashes and faults put in on purpose, no model | 0 bad runs. One speed target missed | 0 |
-
-Most tasks ran once for each model, so these numbers show what can work, not how often it will. Most office tests used our own test applications, not real ones. Details: [SCORE.md](docs/SCORE.md), [PROGRESS.md](docs/PROGRESS.md) and the [Phase 1 report](docs/EVALUATION_REPORT_PHASE_1.md).
-
 ## Install
 
-You need 64-bit Windows 10 or 11, and an NVIDIA API key of your own for new tasks.
+You need 64-bit Windows 10 or 11, and an AI model for new tasks. The set-up window asks for an NVIDIA API key today; the choice of other providers there is being built.
 
-1. Download `DeskPilot-Setup-<version>.exe` from [Releases](https://github.com/MuthuVarshith/deskpilot/releases). It is about 200 MB, installs about 750 MB and needs no administrator rights.
+1. Download `DeskPilot-Setup-<version>.exe` from [Releases](https://github.com/MuthuVarshith/deskpilot/releases). The first release is being prepared; until it is there, run DeskPilot from source. The file is about 200 MB, installs about 750 MB and needs no administrator rights.
 2. **It is not signed,** so Windows warns about an unknown publisher: "More info", then "Run anyway". The release has the file's SHA-256 to compare.
 3. Let "Set up DeskPilot" run at the end. It asks for the key, keeps it in Windows Credential Manager, and offers the speech model (about 500 MB).
 
-NVIDIA's trial terms exclude production use and personal or confidential data. Use invented data with it. More: [INSTALLER.md](docs/INSTALLER.md).
+If you use NVIDIA's free trial, its terms exclude production use and personal or confidential data. More: [INSTALLER.md](docs/INSTALLER.md).
 
-## Not tested yet
+## State of the project
+
+DeskPilot is at version 0.1.0, an early version. It was tried on Windows test machines in the cloud with invented data. What it got right and wrong is in [RESULTS.md](docs/RESULTS.md).
+
+It can still make mistakes. In the tests it sometimes did not finish, and in 3 of 90 office tasks it said "complete" when the result was not right. Look at the result of anything important yourself.
+
+Not tested yet:
 
 - A normal laptop, Windows 10, and the installer on Windows 11.
 - A person's own voice, a real microphone, or noise in a room.
@@ -140,6 +157,14 @@ $env:PYTHONPATH = "src"; python -m deskpilot
 | `testlab`, `evals` | Test applications, tasks, the scorer and the results |
 | `docs` | Design and results; start with [docs/README.md](docs/README.md) |
 
-## Contact
+## Contribute
+
+Ideas, faults and pull requests are welcome. Start with [docs/README.md](docs/README.md), which says where each fact is written down, and run `pytest` before you send a change. Please use only invented data in tests, and never put a key in the code.
+
+## Licence and contact
+
+DeskPilot is free to use, change and share under the [MIT licence](LICENSE). The speech models are downloaded separately and have their own licences, listed in [VOICE.md](docs/VOICE.md).
 
 Varshith Muthu, [muthuvarshith290@gmail.com](mailto:muthuvarshith290@gmail.com)
+
+<sub>About the pictures: the video and the pictures of the plan, Calculator and the booking come from one run on GitHub's Windows Server 2025, with a real AI model and invented data. A program pressed the panel's buttons in the place of a person. Waiting is shown faster, and the video says so. The conversation and the short commands are not in the video yet. The picture with four languages shows the real panel and DeskPilot's own sentences, but the spoken requests were put in by hand on Linux. DeskPilot normally keeps its panel out of screenshots; for these it was allowed.</sub>

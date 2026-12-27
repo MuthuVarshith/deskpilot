@@ -29,6 +29,7 @@ Each fact lives in one document. If two disagree, the owner named here is right.
 | DATABASE_SCHEMA.md | Tables; database and event diagram |
 | PERFORMANCE_PLAN.md | Speed and memory targets |
 | EVALUATION_PLAN.md | Faults and the acceptance-test matrix |
+| RESULTS.md | The short summary of all results, and how they are measured |
 | SCORE.md | The success score of each setup. Made by `python -m evals.scoreboard` |
 | EVALUATION_REPORT_PHASE_1.md | What was measured in Phase 1, problems first |
 | DEVELOPMENT_ROADMAP.md | Steps, open questions, risk register, assumptions |
