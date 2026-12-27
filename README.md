@@ -55,14 +55,15 @@ The whole design is in [SYSTEM_ARCHITECTURE.md](docs/SYSTEM_ARCHITECTURE.md).
 
 DeskPilot is not built around one AI company. Everything it asks a model goes through one gateway with one interface, so the rules, the proof and the saved tasks stay the same whichever model answers.
 
-| Way | State |
-| --- | --- |
-| A model in the cloud, with your own API key | NVIDIA works today. Gemini is built, but not yet tried with its real service |
-| A model on your own computer, through a program such as llama.cpp's server | Built, and tried on Linux test machines only. No key needed, and your request to the model stays on the computer |
-| Other well-known services such as OpenAI, Anthropic Claude, OpenRouter, Groq and Mistral, and any service with an OpenAI-style address | Being built now |
-| Choosing the service, the key and the model in the set-up window and in the panel | Being built now |
+| Way | You can use | State |
+| --- | --- | --- |
+| A well-known service, with your own key | OpenAI, Anthropic Claude, Google Gemini, NVIDIA, OpenRouter, Groq, Mistral, DeepSeek, xAI, Together | NVIDIA was used in our tests. The others are built, not yet tried with the real service |
+| Any other service with an OpenAI-style address (https) | Its address, your key and the name of the model | Built, not yet tried with a real service |
+| A model on your own computer, without a key | Ollama, LM Studio, llama.cpp | llama.cpp was tried on Linux. The others are built, not yet tried |
 
-Keys are kept in Windows Credential Manager and are read only by the gateway, never by the agent. A provider's own terms apply to what you send to it. More: [MODEL_GATEWAY.md](docs/MODEL_GATEWAY.md).
+"Set up DeskPilot" asks for the service and the key, lists the models that the key can use, and tries the one you choose. The same choice in the panel is being built now.
+
+Keys are kept in Windows Credential Manager and are read only by the gateway, never by the agent. A key belongs to its address, so it is never sent to another one. Secrets that DeskPilot recognises are hidden from every model, local ones too. A provider's own terms apply to what you send to it. More: [MODEL_GATEWAY.md](docs/MODEL_GATEWAY.md).
 
 ## What it can do
 
@@ -99,11 +100,11 @@ The rules and their limits are in [SECURITY_MODEL.md](docs/SECURITY_MODEL.md).
 
 ## Install
 
-You need 64-bit Windows 10 or 11, and an AI model for new tasks. The set-up window asks for an NVIDIA API key today; the choice of other providers there is being built.
+You need 64-bit Windows 10 or 11, and an AI model for new tasks: an API key of a service you choose, or a model on your own computer.
 
 1. Download `DeskPilot-Setup-<version>.exe` from [Releases](https://github.com/MuthuVarshith/deskpilot/releases). The first release is being prepared; until it is there, run DeskPilot from source. The file is about 200 MB, installs about 750 MB and needs no administrator rights.
 2. **It is not signed,** so Windows warns about an unknown publisher: "More info", then "Run anyway". The release has the file's SHA-256 to compare.
-3. Let "Set up DeskPilot" run at the end. It asks for the key, keeps it in Windows Credential Manager, and offers the speech model (about 500 MB).
+3. Let "Set up DeskPilot" run at the end. It asks which AI model you want to use, keeps your key in Windows Credential Manager, and offers the speech model (about 500 MB).
 
 If you use NVIDIA's free trial, its terms exclude production use and personal or confidential data. More: [INSTALLER.md](docs/INSTALLER.md).
 
@@ -115,11 +116,11 @@ It can still make mistakes. In the tests it sometimes did not finish, and in 3 o
 
 Not tested yet:
 
-- A normal laptop, Windows 10, and the installer on Windows 11.
+- Windows 10, and the finished installer on Windows 11. A first short try on a normal Windows 11 laptop, without an AI model, worked in Calculator. In Notepad letters were lost once; DeskPilot noticed it and said it was not sure. This is being looked at.
 - A person's own voice, a real microphone, or noise in a room.
 - A real shop or booking site beyond its first page, and Chrome's own permission questions in a normal profile.
 - Desktop programs other than the three above, several screens, and a person working at the same time.
-- Gemini with its real service, and how often a task works when it is repeated many times.
+- Any AI service other than NVIDIA with its real service, and how often a task works when it is repeated many times.
 - Live conversation with a real person, real speakers and a real AI model.
 
 ## Run from source
