@@ -32,6 +32,7 @@ def hear(raw):
     if heard[-1] == "ready":
         threading.Thread(target=go, daemon=True).start()
 def go():
+    while not w.form: time.sleep(.05)
     note()
     for name in ("bar", "panel", "full"):
         w.post({"event": "shape", "value": name})
