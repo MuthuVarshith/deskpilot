@@ -12,6 +12,8 @@ from collections.abc import Callable
 from pathlib import Path
 from typing import Any
 
+from ..setup_voice import use_program
+
 RATE, LONGEST = 16000, 30                          # sounds a second, seconds
 PART = 12                                         # seconds given to the model at once, at most
 LESS_SILENT = 1.0                                 # against words that are left out
@@ -122,6 +124,8 @@ class Ear:
             self.sound.clear()
             return {"outcome": outcome, "detail_code": code, **kw}
         folder = Path(req["folder"])
+        if not use_program(folder):
+            return done("NOT_SENT", "NO_SPEECH_MODEL")
         if req.get("load") is True:               # so that the first sentence need not wait for it
             try:
                 self.program = self.program or self.load(folder)

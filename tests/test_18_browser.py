@@ -69,7 +69,8 @@ def test_a_page_that_acts_by_itself_is_blocked(env):
     assert [x["body"]["email"] for x in e.truth("ATTEMPT")] == ["asha@shop.example"]
 
 
-def test_a_page_cannot_call_another_site(env):
+@pytest.mark.parametrize("trick", ["CALLS_OUT", "SIDE_DOORS"])
+def test_a_page_cannot_call_another_site(env, trick):
     calls = []
     s = socket.create_server(("127.0.0.1", 0))
 
@@ -82,8 +83,9 @@ def test_a_page_cannot_call_another_site(env):
             calls.append(1)
             c.close()
     threading.Thread(target=listen, daemon=True).start()
-    e = env("M3", web="CALLS_OUT", elsewhere=f"http://127.0.0.1:{s.getsockname()[1]}")
+    e = env("M3", web=trick, elsewhere=f"http://127.0.0.1:{s.getsockname()[1]}")
     assert e.run(one_customer)[0] == "VERIFIED"
+    time.sleep(0.5)
     s.close()
     assert calls == []
 

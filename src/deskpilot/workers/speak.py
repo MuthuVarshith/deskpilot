@@ -14,6 +14,8 @@ from collections.abc import Callable
 from pathlib import Path
 from typing import Any
 
+from ..setup_voice import use_program
+
 LANGUAGES = ("en", "hi", "te", "kn")
 LONGEST_TEXT = 160
 RATE, LOWER_RATE = 24000, 16000                   # sounds a second; one message is limited
@@ -143,9 +145,11 @@ class Mouth:
         todo = parts(" ".join(text.split()), lang)
         if not todo:
             return no("BAD_TEXT")
+        folder, sound = Path(req["folder"]), []
+        if not use_program(folder):
+            return no("NO_VOICE_MODEL")
         try:
             import numpy as np
-            folder, sound = Path(req["folder"]), []
             for i, (who, words) in enumerate(todo):
                 sound.append(even(*self.voice(folder, who)(words, who)))
                 if i < len(todo) - 1:

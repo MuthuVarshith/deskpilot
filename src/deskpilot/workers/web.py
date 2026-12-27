@@ -218,6 +218,11 @@ class Browser:
             elif m.get("method") == "Target.detachedFromTarget":
                 gone = m["params"].get("sessionId")
                 self.sessions = {t: s for t, s in self.sessions.items() if s != gone}
+            else:
+                self.heard(m)
+
+    def heard(self, m: dict[str, Any]) -> None:
+        """Everything else that the browser says by itself. Here it is not needed."""
 
 
 # -- the scripts --------------------------------------------------------------------------

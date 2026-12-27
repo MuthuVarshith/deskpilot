@@ -12,6 +12,7 @@ import unicodedata
 import uuid
 from typing import Any
 
+from ..setup_voice import has_program
 from .privacy.vault import PLACEHOLDER, Vault
 
 PIECE = 160                                       # characters spoken at once, at most
@@ -252,7 +253,8 @@ class Talk:
         return self.p.data.parent / what
 
     def switch_on(self) -> dict[str, Any]:
-        if not (self.folder("speech") / "tokens.txt").exists():
+        if not (self.folder("speech") / "tokens.txt").exists() \
+                or not has_program(self.folder("speech")):
             return {"refused": "NO_SPEECH_MODEL"}
         if not any((self.folder("speech") / v).exists() for v in VOICES):
             return {"refused": "NO_VOICE_MODEL"}
