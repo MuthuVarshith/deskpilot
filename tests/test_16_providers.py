@@ -426,3 +426,88 @@ def test_only_the_chosen_model_may_have_a_name_like_a_token(own):
     assert own.gateway(chosen=long).ask({**ask, "model": long})["text"] == "ok"
     assert own.rows[0]["model"] == long
     assert own.gateway(chosen=KEY).ask({**ask, "model": KEY})["detail"] == "SECRET_IN_MODEL_NAME"
+
+
+# -- connecting a model in the panel -------------------------------------------------
+
+
+@pytest.fixture
+def connecting(monkeypatch, own):
+    """The gateway's side of the panel's form, with a pretend Credential Manager."""
+    from deskpilot.model_gateway import connecting as module
+    vault = {}
+
+    class Store:
+        get_password = staticmethod(lambda service, name: vault.get(name))
+        set_password = staticmethod(lambda service, name, key: vault.__setitem__(name, key))
+    monkeypatch.setattr(keys, "store", Store)
+    monkeypatch.setattr(module, "make", lambda name, key, services: (
+        lambda p: setattr(p, "connect", own.connect) or p)(make(name, key, services)))
+    c = module.Connecting(Gateway({}, set(), lambda r: True, lambda i, o: None), {})
+    c.vault = vault
+    return c
+
+
+ADDRESS = "https://ai.example/v1"
+
+
+def test_a_model_is_used_only_after_it_answered(connecting, own):
+    own.script = [(401, {}, {"error": KEY}), (200, {}, "ready"), (200, {}, "no")]
+    assert connecting.use("-", "m", ADDRESS, KEY) == {"refused": "KEY_REFUSED"}
+    assert not connecting.vault and not connecting.gateway.allowed and not connecting.services
+    assert connecting.use("-", "m", ADDRESS, KEY) == {
+        "service": "ai-example", "model": "m", "fits": False}
+    assert connecting.vault == {"ai-example@ai.example": KEY}
+    assert connecting.gateway.allowed == {"ai-example"} and connecting.gateway.chosen == "m"
+    assert connecting.gateway.ask({"task_id": "t", "provider": "ai-example", "model": "m",
+                                   "messages": [{"role": "user", "text": "Hi"}]})["text"] == "ok"
+    assert {"name": "ai-example", "title": ADDRESS, "page": "", "key": True} in connecting.known()
+    assert KEY not in json.dumps(connecting.known())
+
+
+@pytest.mark.parametrize("args,why", [
+    (("openai", "m", None, "short"), "NOT_A_KEY"), (("openai", "m"), "NO_KEY"),
+    (("openai", KEY, None, KEY), "NO_MODEL_NAME"), (("openai", " ", None, KEY), "NO_MODEL_NAME"),
+    (("nothing", "m"), "BAD_ADDRESS"), (("-", "m", "http://ai.example", KEY), "BAD_ADDRESS")])
+def test_what_cannot_be_connected_is_said_without_a_call(connecting, own, args, why):
+    assert connecting.use(*args) == {"refused": why}
+    assert not own.seen and not connecting.vault and not connecting.gateway.allowed
+
+
+def test_local_only_holds_in_the_panel_too(connecting, own):
+    connecting.gateway.local_only = True
+    assert connecting.use("openai", "m", None, KEY) == {"refused": "LOCAL_ONLY"}
+    assert connecting.models("-", ADDRESS, KEY) == {"refused": "LOCAL_ONLY"} and not own.seen
+    own.script = [(200, {}, "ready"), (200, {}, ACTION)]
+    assert connecting.use("ollama", "small:4b")["fits"] is True and own.hosts[-1].endswith("11434")
+
+
+def test_the_agent_cannot_connect_a_model(monkeypatch):
+    """The gateway process, as it starts: what each of its two callers may ask, and which services
+    it can reach."""
+    import io
+
+    from deskpilot.model_gateway import main as process
+    made = {}
+
+    class Server:
+        def __init__(self, path, role_keys, methods, free):
+            made.update(keys=role_keys, methods=methods)
+
+        def serve_forever(self):
+            pass
+    monkeypatch.setattr(process, "Server", Server)
+    monkeypatch.setattr(process, "connect", lambda path: None)
+    monkeypatch.setattr(process, "Client", lambda *a: None)
+    monkeypatch.setattr(process, "Gateway", lambda providers, allowed, *a, **kw: made.update(
+        providers=providers, allowed=allowed, kw=kw) or Gateway(providers, allowed, *a, **kw))
+    monkeypatch.setattr(sys, "stdin", io.StringIO(json.dumps({
+        "core": "c", "core_key": "00", "listen": "l", "agent_key": "01", "shell_key": "02",
+        "allowed": ["mine", "openai", "gone", "fake"], "model": "m",
+        "services": {"mine": {"address": ADDRESS}, "other": {"address": ADDRESS}}})))
+    process.main()
+    agent, panel = process.Role.AGENT_TO_GATEWAY, process.Role.SHELL_TO_GATEWAY
+    assert set(made["methods"][agent]) == {"model.ask"} and made["keys"][agent] != made["keys"][panel]
+    assert set(made["methods"][panel]) == {"connect.services", "connect.models", "connect.use"}
+    assert set(made["providers"]) == made["allowed"] == {"mine", "openai"}
+    assert made["kw"]["chosen"] == "m"

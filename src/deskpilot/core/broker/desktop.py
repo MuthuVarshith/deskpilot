@@ -444,7 +444,7 @@ def desktop_tools() -> list[Tool]:
         tool("type", TypeText, "UPDATE", lambda a, c: {
             "driver": "desktop_type", **target(a, c), "text": typed(
                 a, element(c.screens.last[a.app], a.element)["value"]),
-            "replace": a.replace, "timeout": 15.0 + 0.05 * len(a.text)},
+            "replace": a.replace, "timeout": 15.0 + 0.08 * len(a.text)},
              lambda a: {"text": a.text}, typed_back, still_the_same,
              "The text can be removed again", cautions=cautions),
         tool("press", Press, "UPDATE", lambda a, c: {

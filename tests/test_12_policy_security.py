@@ -293,7 +293,7 @@ def test_whole_system_in_separate_processes(env):
         gw_path, agent_gw = api.new_address(e.data, "gw"), os.urandom(32).hex()
         core.pool.start_process("deskpilot.model_gateway.main", {
             "core": str(srv.path), "core_key": role_key(launch, Role.GATEWAY).hex(),
-            "listen": gw_path, "agent_key": agent_gw, "sink": str(sink)})
+            "listen": gw_path, "agent_key": agent_gw, "shell_key": "00" * 32, "sink": str(sink)})
         for _ in range(200):
             if pipe_or_socket_exists(gw_path):
                 break

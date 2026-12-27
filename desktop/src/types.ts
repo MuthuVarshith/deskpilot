@@ -25,9 +25,12 @@ export type Heard = Answer & { text?: string; doubtful?: boolean; stop?: boolean
 /** One sentence to be spoken. After one that starts a task the person can still object. */
 export type Said = { id: string; text: string; pcm: string; rate: number; starts: boolean;
   refused?: undefined };
+/** An AI service. `key`: whether one is saved, or null if it needs none. */
+export type Service = { name: string; title: string; page: string; key: boolean | null };
 export type View = {
   stopped: boolean;
   model: string | null;
+  browser: string | { user_data: string };
   shortcut: string | null;
   tool_servers: number;
   waiting: Approval[];
@@ -71,6 +74,12 @@ export type Bridge = {
   giveCode(approvalId: string, fingerprint: string, code: string):
     Promise<{ state: string; detail: string }>;
   planTask(request: string, at: string, repeat: string): Promise<Answer>;
+  services(): Promise<Service[]>;
+  models(service: string, address: string | null, key: string | null):
+    Promise<{ models?: string[]; refused?: string }>;
+  /** Nothing is changed unless the model answers. `fits`: also in the form DeskPilot needs. */
+  useModel(service: string, address: string | null, key: string | null, model: string):
+    Promise<{ model?: string; fits?: boolean; refused?: string }>;
   unplan(id: string): Promise<Answer>;
   runNow(id: string): Promise<Answer>;
   stop(): Promise<boolean>;

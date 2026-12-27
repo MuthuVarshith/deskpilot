@@ -72,7 +72,23 @@ Thirteen tries in eight runs. The booking with a real model was filled in right 
 Varshith Muthu decided that the user must be able to connect any AI model with their own key, as in a product, and not only NVIDIA or Gemini. "Set up DeskPilot" now asks for the service, the key and the model. The list of services is in MODEL_GATEWAY.md, section 6.
 
 - Tested on Linux against stand-ins that speak each service's format: what is sent, that the key is in one header only, masking, refusals, the simpler forms of asking, half and strange answers, lists of models, addresses, and a changed address that does not get the key.
+- The same choice in the panel, under Details, was tested on Linux in the real panel with an invented service: the list of models, a refused key, connecting, and a task with the new model. No key was found in any file. Saving a key from the panel in Windows Credential Manager: NOT TESTED.
 - With its real service, only NVIDIA was ever tried, and that was before this change. **All other services: NOT TESTED**, because there is no key for them. The set-up program in a Windows console: NOT TESTED since the change.
+
+## First run on a normal laptop, 27 December 2026
+
+Varshith Muthu's laptop: Windows 11 Home 26H2, Notepad 11.2609, Calculator 11.2607. Installed from the source of commit 13376cd, not with the installer. No AI model and no speech models were set up there yet.
+
+| What | Result |
+| --- | --- |
+| Start from the Start menu, quit, nothing left running | PASS |
+| “what is 47 plus 38” in Calculator | PASS, 85, every action proven |
+| “open notepad”, also when it was open already | PASS |
+| `open notepad and write "Hello from DeskPilot"` | **FAIL.** Notepad held “Hello om DeskPilot”. DeskPilot noticed it and said “Not sure” |
+| The same with another sentence | PASS, proven |
+| The same with a third sentence | Stopped before the first letter, because the mouse was moved. This is intended |
+
+Two letters were lost once. The cause is not proven: either letters came faster than this Notepad takes them, or a key was pressed at the same time. DeskPilot now waits 30 instead of 12 milliseconds after each letter. Whether that helps is NOT TESTED. Chrome is not installed there, so DeskPilot now takes Edge in that case.
 
 ## First look at real models
 

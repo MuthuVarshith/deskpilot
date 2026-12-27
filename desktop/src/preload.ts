@@ -1,4 +1,5 @@
-// The only functions the page can call. It never receives a key, an address or a credential.
+// The only functions the page can call. It never receives a saved key or a credential. A key that
+// the person types into it goes straight to the model gateway.
 import { contextBridge, ipcRenderer } from "electron";
 import type { Bridge } from "./types";
 
@@ -34,6 +35,10 @@ const bridge: Bridge = {
   stop: () => ipcRenderer.invoke("stop"),
   clearStop: () => ipcRenderer.invoke("clearStop"),
   checkAgain: (id) => ipcRenderer.invoke("checkAgain", id),
+  services: () => ipcRenderer.invoke("services"),
+  models: (service, address, key) => ipcRenderer.invoke("models", service, address, key),
+  useModel: (service, address, key, model) =>
+    ipcRenderer.invoke("useModel", service, address, key, model),
   quit: () => ipcRenderer.invoke("quit"),
 };
 contextBridge.exposeInMainWorld("deskpilot", bridge);

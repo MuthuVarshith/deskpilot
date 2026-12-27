@@ -10,7 +10,7 @@ import type { View } from "./types";
 
 const BUTTON = 72, WIDTH = 400, HEIGHT = 560, MARGIN = 16, REFRESH = 400;
 const PAGE = pathToFileURL(join(__dirname, "panel.html")).href;
-type Config = { core: string; key: string; stop: string; shortcut: string | null; data: string };
+type Config = { core: string; key: string; gateway: string; gateway_key: string; stop: string; shortcut: string | null; data: string };
 
 /** One line on standard input, from the supervisor. Never an argument or the environment. */
 function readConfig(): Config {
@@ -38,6 +38,7 @@ let core: CoreClient;
 let open = false;
 let listening = false;               // true only after the person pressed the microphone or Talk
 const LISTEN_LIMIT = 30_000;
+const MODEL_LIMIT = 660_000;         // a model on this computer may take minutes for its first words
 
 /** The page is as large as what it shows. The bottom right corner stays where it is. */
 function resize(width: unknown, height: unknown): void {
@@ -70,6 +71,13 @@ function answer(name: string, f: (...args: unknown[]) => Promise<unknown>): void
     if (!ours(e)) throw new Error("refused");
     return f(...args);
   });
+}
+
+/** The model gateway, for connecting an AI model. A key goes there directly, not to the core. */
+async function gateway(method: string, params: Record<string, unknown> = {}): Promise<unknown> {
+  const g = await CoreClient.open(config.gateway, config.gateway_key, () => undefined,
+    "SHELL_TO_GATEWAY", MODEL_LIMIT);
+  try { return await g.call(method, params); } finally { g.close(); }
 }
 
 async function refresh(): Promise<void> {
@@ -149,6 +157,16 @@ async function start(): Promise<void> {
   answer("stop", () => pressStop(config.stop));      // straight to the supervisor
   answer("clearStop", () => core.call("stop.clear"));
   answer("checkAgain", (op_id) => core.call("uncertain.reconcile", { op_id }));
+  answer("services", () => gateway("connect.services"));
+  answer("models", (service, address, key) =>
+    gateway("connect.models", { service, address, key }));
+  answer("useModel", async (service, address, key, model) => {
+    const r = await gateway("connect.use", { service, address, key, model }) as Record<string, unknown>;
+    if (r["refused"] !== undefined) return r;
+    const kept = await core.call("model.use",
+      { service: r["service"], model: r["model"], address }) as Record<string, unknown>;
+    return { ...r, ...kept };
+  });
   answer("quit", () => core.call("app.quit"));
 
   core = await CoreClient.open(config.core, config.key, () => app.exit(0));

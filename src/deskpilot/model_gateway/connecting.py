@@ -1,0 +1,96 @@
+"""Choosing the AI model in the panel. The panel has a channel of its own to this process, so a key
+that the person types passes neither the core nor the agent. The agent's channel has none of this.
+
+An answer never holds a key, and never the words of a service."""
+
+from typing import Any
+
+import keyring
+
+from ..core.privacy.detectors import scan
+from . import keys
+from .addresses import BadAddress, name_for, split
+from .gateway import Gateway, ProviderError
+from .providers import LOCAL, PROVIDERS, HttpProvider, make
+
+
+class Connecting:
+    def __init__(self, gateway: Gateway, services: dict[str, Any]):
+        self.gateway, self.services = gateway, dict(services)
+
+    def calls(self) -> dict[str, Any]:
+        return {"connect.services": self.known, "connect.models": self.models,
+                "connect.use": self.use}
+
+    def known(self) -> list[dict[str, Any]]:
+        return [{"name": n, "title": p.title, "page": p.page, "key": self._saved(n)}
+                for n, p in PROVIDERS.items()] \
+            + [{"name": n, "title": p.title, "page": "", "key": None} for n, p in LOCAL.items()] \
+            + [{"name": n, "title": s["address"], "page": "", "key": self._saved(
+                keys.account(n, self.services))} for n, s in self.services.items()]
+
+    @staticmethod
+    def _saved(account: str) -> bool:
+        try:
+            return bool(keys.read(account))
+        except (ProviderError, keyring.errors.KeyringError):
+            return False
+
+    def _provider(self, service: str, address: str | None, key: str | None
+                  ) -> tuple[str, dict[str, Any], HttpProvider, str | None]:
+        """`key`: a new one, which is used from memory until the model has answered."""
+        services = self.services
+        if address:
+            split(address)
+            service = name_for(address)
+            services = services | {service: {"address": address.strip()}}
+        if service not in PROVIDERS and service not in LOCAL and service not in services:
+            raise BadAddress
+        key = (key or "").strip()
+        if key and service not in LOCAL:
+            account = keys.account(service, services)
+            if not keys.is_key(key, account):
+                raise ProviderError("NOT_A_KEY")
+            return service, services, make(service, lambda _: key, services), account
+        return service, services, make(service, keys.read, services), None
+
+    def _try(self, what, *args: Any) -> dict[str, Any]:
+        try:
+            return what(*args)
+        except BadAddress:
+            return {"refused": "BAD_ADDRESS"}
+        except ProviderError as exc:
+            return {"refused": exc.kind}
+        except keyring.errors.KeyringError:
+            return {"refused": "NO_SAFE_STORE"}
+
+    def models(self, service: str, address: str | None = None, key: str | None = None
+               ) -> dict[str, Any]:
+        def what():
+            provider = self._provider(service, address, key)[2]
+            if provider.hosted and self.gateway.local_only:
+                raise ProviderError("LOCAL_ONLY")
+            return {"models": provider.models()}
+        return self._try(what)
+
+    def use(self, service: str, model: str, address: str | None = None, key: str | None = None
+            ) -> dict[str, Any]:
+        """Nothing is changed unless the model answers. The key is saved only then."""
+        def what():
+            name, services, provider, account = self._provider(service, address, key)
+            wanted = model.strip()
+            if provider.hosted and self.gateway.local_only:
+                raise ProviderError("LOCAL_ONLY")
+            if not wanted or len(wanted) > 200 or any(h.kind == "API_KEY" for h in scan(wanted)):
+                raise ProviderError("NO_MODEL_NAME")
+            found = provider.probe(wanted)
+            if not found["text"]:
+                raise ProviderError(found.get("error", "BAD_OUTPUT"))
+            if account:
+                keys.store().set_password(keys.SERVICE, account, key.strip())
+            self.services = services
+            self.gateway.providers[name] = make(name, keys.read, services)
+            self.gateway.allowed.add(name)
+            self.gateway.chosen = wanted
+            return {"service": name, "model": wanted, "fits": found["structured"]}
+        return self._try(what)

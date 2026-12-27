@@ -470,11 +470,12 @@ def test_the_page_has_no_power_of_its_own(desk):
     assert d.page.evaluate("[typeof require, typeof process, typeof module]") == ["undefined"] * 3
     names = d.page.evaluate("Object.keys(window.deskpilot).sort()")
     assert names == ["allowTool", "blockTool", "checkAgain", "clearStop", "decide", "forget",
-                     "giveCode", "goOn", "hear", "listen", "onOpen", "onView", "planTask", "quit",
-                     "runNow", "runSaved", "save", "saveByItself", "setOpen", "setSize", "start",
+                     "giveCode", "goOn", "hear", "listen", "models", "onOpen", "onView",
+                     "planTask", "quit",
+                     "runNow", "runSaved", "save", "saveByItself", "services", "setOpen", "setSize", "start",
                      "stop", "talkGo", "talkHeard", "talkNext", "talkOff", "talkOn", "talkPause",
                      "teach",
-                     "tools", "unplan", "unteach"]
+                     "tools", "unplan", "unteach", "useModel"]
     assert d.page.evaluate(
         "fetch('http://127.0.0.1:1/').then(() => 'ok', e => e.name)") == "TypeError"
     assert d.page.evaluate("""() => { const s = document.createElement('script');
@@ -618,5 +619,71 @@ def test_a_new_task_needs_a_model(desk):
     d = desk(agent="none")
     d.open()
     d.ask()
-    d.page.get_by_text("No AI model is set up yet").wait_for()
+    d.page.get_by_text("No AI model is connected yet").wait_for()
+    d.page.get_by_label("Service").wait_for()             # and here is the place to do it
     d.quit()
+
+
+def test_any_model_can_be_connected_in_the_panel(desk):
+    """An invented service on this computer. Linux has no safe place for a key, so there the key is
+    refused after the model has answered, and nothing is changed."""
+    from tests.test_16_providers import ACTION, KEY, StandIn
+    service = StandIn("chat", lambda connect: None)
+    address = f"http://127.0.0.1:{service.server.server_port}/v1"
+    account = f"127-0-0-1-{service.server.server_port}@127.0.0.1:{service.server.server_port}"
+    models = json.dumps({"data": [{"id": f"maker/model-{i}"} for i in range(9)]}).encode()
+    d = desk(agent="none")
+    page, config = d.page, d.e.data.parent / "config.json"
+    before = config.read_text() if config.exists() else None
+    d.open()
+    d.details()
+    page.get_by_label("Service").select_option(label="Another service, by its address")
+    page.get_by_label("Address").fill("http://ai.example/v1")          # not https
+    page.get_by_role("button", name="Show models").click()
+    page.get_by_text("Write the address like").wait_for()
+    page.get_by_label("Address").fill(address)
+    page.get_by_label("Key").fill(KEY)
+    service.script = [(200, {}, models)]
+    page.get_by_role("button", name="Show models").click()
+    page.get_by_label("Model", exact=True).fill("MODEL-7")
+    page.get_by_role("button", name="maker/model-7").click()
+    d.shot("connect")
+
+    connect = page.locator("form").get_by_role("button", name="Connect")
+    service.script = [(401, {}, {"error": KEY})]
+    connect.click()
+    page.get_by_text("The service refused the key.").wait_for()
+    service.script = [(200, {}, "ready"), (200, {}, ACTION)]
+    connect.click()
+    if WINDOWS:
+        from deskpilot.model_gateway import keys
+        try:
+            page.get_by_text("Connected. The next task uses this model.").wait_for()
+            assert keys.read(account) == KEY and page.get_by_label("Key").input_value() == ""
+        finally:
+            keys.store().delete_password(keys.SERVICE, account)
+    else:
+        page.get_by_text("could not be saved in Windows Credential Manager").wait_for()
+        assert (config.read_text() if config.exists() else None) == before
+    assert all(h["Authorization"] == f"Bearer {KEY}" for _, h, _ in service.seen)
+
+    page.get_by_label("Key").fill("")                      # a program here needs no key
+    service.script = [(200, {}, "ready"), (200, {}, ACTION)]
+    connect.click()
+    page.get_by_text("Connected. The next task uses this model.").wait_for()
+    assert "Authorization" not in service.seen[-1][1]
+    saved = json.loads(config.read_text())
+    assert (saved["provider"], saved["model"]) == (account.split("@")[0], "maker/model-7")
+    assert saved["services"] == {saved["provider"]: {"address": address}}
+    d.shot("connected")
+
+    service.script = [(200, {}, adds("Asha Rao", "asha@one.example")["text"]),
+                      (200, {}, says("finish")["text"])]
+    d.ask('Add the customer "Asha Rao" with asha@one.example from "Blue Sky"')
+    page.get_by_text("Done, every action proven").wait_for(timeout=30_000)
+    assert service.sent["model"] == "maker/model-7"
+    d.open()
+    d.quit()
+    service.server.shutdown()
+    held = [f for f in d.e.data.parent.rglob("*") if f.is_file() and KEY.encode() in f.read_bytes()]
+    assert not held

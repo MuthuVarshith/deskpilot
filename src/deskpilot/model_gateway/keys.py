@@ -69,7 +69,7 @@ def ask(account: str) -> str:
 
 
 def main() -> None:
-    from ..__main__ import home, settings
+    from ..config import home, settings
     services = settings(home()).get("services", {})
     p = argparse.ArgumentParser(description="Keys of the AI services that DeskPilot uses")
     p.add_argument("command", choices=("set", "remove", "models", "probe"))

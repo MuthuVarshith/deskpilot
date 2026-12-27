@@ -5,18 +5,16 @@ Manager, and writes config.json. It can be run again at any time. Other settings
 """
 
 import importlib.util
-import json
-import os
 import runpy
 import sys
 from pathlib import Path
 
 import keyring
 
-from .__main__ import home, settings
+from .config import home, save, settings, with_model
 from .core.privacy.detectors import scan
 from .model_gateway import keys
-from .model_gateway.addresses import BadAddress, check, split
+from .model_gateway.addresses import BadAddress, name_for
 from .model_gateway.gateway import ProviderError
 from .model_gateway.providers import LOCAL, PROVIDERS, HttpProvider, make
 
@@ -50,17 +48,11 @@ def documents() -> Path:
 def configure(folder: Path, work: Path, provider: str = PROVIDER, model: str = MODEL,
               address: str | None = None) -> dict:
     """Saves the chosen model, and a folder to work in if none was chosen."""
-    config = settings(folder) | {"provider": provider, "model": model}
-    if address:
-        config["services"] = config.get("services", {}) | {provider: {"address": address}}
-    config["allowed_providers"] = sorted({*config.get("allowed_providers", []), provider})
+    config = with_model(settings(folder), provider, model, address)
     if "folders" not in config:
         work.mkdir(parents=True, exist_ok=True)
         config["folders"] = [str(work)]
-    folder.mkdir(parents=True, exist_ok=True, mode=0o700)
-    new = folder / "config.json.new"
-    new.write_text(json.dumps(config, indent=1, ensure_ascii=False), encoding="utf-8")
-    os.replace(new, folder / "config.json")               # never half a file
+    save(folder, config)
     return config
 
 
@@ -96,10 +88,7 @@ def choose_address() -> tuple[str, str] | None:
         if not address:
             return None
         try:
-            split(address)
-            name = input("A short name for it, such as my-service: ").strip().lower()
-            check({name: {"address": address}})
-            return name, address
+            return name_for(address), address
         except BadAddress as why:
             print(f"That does not work: {why}.")
     return None

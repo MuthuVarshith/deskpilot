@@ -702,3 +702,14 @@ def test_a_page_is_not_read_a_third_time_after_a_look_or_a_check(env):
     r, _ = on(env, fake, body)
     # Typing: just before it, the proof after it, and once more, because lists can appear late.
     assert r == [["read-web"] * 3, *[["act-web", "read-web"]] * 2]
+
+
+@pytest.mark.parametrize("used,expected", [
+    ((), "chrome"), (("Microsoft/Edge",), "msedge"), (("Google/Chrome", "Microsoft/Edge"), "chrome")])
+def test_edge_is_taken_only_where_chrome_was_never_used(monkeypatch, tmp_path, used, expected):
+    for part in used:
+        (tmp_path / part / "User Data").mkdir(parents=True)
+    monkeypatch.setenv("LOCALAPPDATA", str(tmp_path))
+    monkeypatch.setattr(web.sys, "platform", "win32")
+    assert web.chosen()["browser"] == expected
+    assert web.chosen({"browser": "chrome"})["browser"] == "chrome"

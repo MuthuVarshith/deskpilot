@@ -2,7 +2,6 @@
 import { createHmac, randomBytes, timingSafeEqual } from "node:crypto";
 import { connect, type Socket } from "node:net";
 
-const ROLE = "SHELL";
 const MAX_MESSAGE = 1_000_000;
 const RENEW_AFTER = 240_000;
 const ANSWER_LIMIT = 60_000;
@@ -16,7 +15,8 @@ export class CoreClient {
   private renewed = 0;
   private closed: Error | null = null;
 
-  private constructor(private socket: Socket, private key: Buffer, onClose: () => void) {
+  private constructor(private socket: Socket, private key: Buffer, private role: string,
+    private limit: number, onClose: () => void) {
     socket.on("data", (d) => this.read(d));
     socket.on("error", () => socket.destroy());
     socket.on("close", () => {
@@ -26,9 +26,10 @@ export class CoreClient {
     });
   }
 
-  static async open(address: string, key: string, onClose: () => void): Promise<CoreClient> {
+  static async open(address: string, key: string, onClose: () => void, role = "SHELL",
+    limit = ANSWER_LIMIT): Promise<CoreClient> {
     const socket = connect(address);
-    const c = new CoreClient(socket, Buffer.from(key, "hex"), onClose);
+    const c = new CoreClient(socket, Buffer.from(key, "hex"), role, limit, onClose);
     await c.prove();
     return c;
   }
@@ -36,7 +37,7 @@ export class CoreClient {
   /** The core proves itself first, so the shell never talks to an impostor. */
   private async prove(): Promise<void> {
     const mine = randomBytes(32).toString("hex");
-    const r = await this.exchange({ role: ROLE, nonce: mine });
+    const r = await this.exchange({ role: this.role, nonce: mine });
     const theirs = String(r["nonce"]);
     const want = Buffer.from(this.proof("server", mine, theirs));
     const got = Buffer.from(String(r["proof"]));
@@ -58,6 +59,8 @@ export class CoreClient {
     return next;
   }
 
+  close(): void { this.socket.destroy(); }
+
   private async renew(): Promise<void> {
     const stamp = randomBytes(16).toString("hex");
     await this.send("session.renew",
@@ -73,13 +76,13 @@ export class CoreClient {
   }
 
   private proof(side: string, a: string, b: string): string {
-    return createHmac("sha256", this.key).update(`${side}|${ROLE}|${a}|${b}`).digest("hex");
+    return createHmac("sha256", this.key).update(`${side}|${this.role}|${a}|${b}`).digest("hex");
   }
 
   private exchange(m: Message): Promise<Message> {
     return new Promise((resolve, reject) => {
       if (this.closed) return reject(this.closed);
-      const limit = setTimeout(() => this.socket.destroy(), ANSWER_LIMIT);
+      const limit = setTimeout(() => this.socket.destroy(), this.limit);
       const end = () => { clearTimeout(limit); this.waiting = null; };
       this.waiting = {
         done: (x) => { end(); resolve(x); },

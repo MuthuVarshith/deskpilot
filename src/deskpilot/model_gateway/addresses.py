@@ -34,6 +34,12 @@ def split(address: str) -> tuple[bool, str, str]:
     return u.scheme == "https", f"{host}:{port}" if port else host, path or "/v1"
 
 
+def name_for(address: str) -> str:
+    """The name a service gets when the user gives only its address."""
+    name = re.sub(r"[^a-z0-9]+", "-", split(address)[1])[:28].strip("-")
+    return name if "-" in name else name + "-ai"          # no built-in name has a dash
+
+
 def check(services: object) -> None:
     """Raises BadAddress if the setting is not {name: {"address": ...}}."""
     if not isinstance(services, dict):

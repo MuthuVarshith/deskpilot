@@ -5,10 +5,13 @@ and never types a password or a card number. A sign-in code goes from the person
 page, and nothing else in DeskPilot ever holds it.
 """
 
+import os
 import re
+import sys
 import unicodedata
 from collections import Counter
 from ipaddress import ip_address
+from pathlib import Path
 from typing import Annotated, Any, Literal
 from urllib.parse import urlsplit
 
@@ -755,8 +758,22 @@ def show(a: Any, ctx: Context) -> dict[str, Any]:
     return out
 
 
+def usual_browser() -> str:
+    """Chrome, or Edge on a Windows computer where Chrome was never used."""
+    if sys.platform != "win32":
+        return "chrome"
+    local = Path(os.environ.get("LOCALAPPDATA", ""))
+    there = [(local / p / "User Data").is_dir() for p in ("Google/Chrome", "Microsoft/Edge")]
+    return "msedge" if there == [False, True] else "chrome"
+
+
+def chosen(settings: dict[str, Any] | None = None) -> dict[str, Any]:
+    s = {"local_sites": [], **(settings or {})}
+    return s if "browser" in s else s | {"browser": usual_browser()}
+
+
 def register(registry: Any, settings: dict[str, Any] | None = None) -> None:
-    s = {"browser": "chrome", "local_sites": [], **(settings or {})}
+    s = chosen(settings)
     if unknown := set(s) - {"browser", "local_sites"}:
         raise ValueError(f"web: unknown settings {sorted(unknown)}")
     registry.register("web", {"kind": "local"}, "1", {Route.BROWSER_DOM: {

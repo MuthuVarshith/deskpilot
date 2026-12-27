@@ -30,6 +30,7 @@ from comtypes.gen import UIAutomationClient as U  # noqa: E402
 
 user32, kernel32 = ctypes.WinDLL("user32", use_last_error=True), ctypes.WinDLL("kernel32")
 MAX_ELEMENTS, MAX_VALUE, MAX_NAME = 250, 4000, 300
+PACE = 0.03                                       # seconds between two letters
 # Only an administrator can write there, so a program with a listed name is the real one.
 SAFE = tuple(os.environ[v].lower().rstrip("\\") + "\\" for v in (
     "SYSTEMROOT", "PROGRAMFILES", "PROGRAMFILES(X86)") if os.environ.get(v))
@@ -662,7 +663,7 @@ class Desktop:
                         unit = int.from_bytes(data[i:i + 2], "little")
                         send(letter(unit), letter(unit, True))
                 self.ring.at(*pointer())
-                time.sleep(0.012)
+                time.sleep(PACE)
             time.sleep(0.1)
         return self._act(what)
 

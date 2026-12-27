@@ -113,12 +113,12 @@ def test_a_model_on_this_computer_needs_no_key(person):
 
 def test_a_service_of_your_own(person, capsys):
     new = str(len(PROVIDERS) + len(LOCAL) + 1)
-    person(new, "http://ai.example/v1", "https://ai.example/v1", "openai", "https://ai.example/v1",
-           "my-ai", "abc", "maker/model-3", "")
-    assert person.vault.saved == {("DeskPilot", "my-ai@ai.example"): "abc"}
+    person(new, "http://ai.example/v1", "https://ai.example/v1",
+           "abc", "maker/model-3", "")
+    assert person.vault.saved == {("DeskPilot", "ai-example@ai.example"): "abc"}
     config = program.settings(person.config.parent)
-    assert config["services"] == {"my-ai": {"address": "https://ai.example/v1"}}
-    assert config["provider"] == "my-ai" and "must begin with https" in capsys.readouterr().out
+    assert config["services"] == {"ai-example": {"address": "https://ai.example/v1"}}
+    assert config["provider"] == "ai-example" and "must begin with https" in capsys.readouterr().out
     person("", "", "", "")                               # again, and everything stays
     assert program.settings(person.config.parent) == config
     assert person.asked == [("ai.example", "maker/model-3", "abc")] * 2

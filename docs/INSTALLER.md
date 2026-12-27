@@ -20,7 +20,7 @@ Installing and removing stop while DeskPilot is running and ask to quit it first
 
 ## 2. First start
 
-DeskPilot opens its panel without any setting, and says that no AI model is set up when a task is started.
+DeskPilot opens its panel without any setting. When a task is started without an AI model, it says so and shows the place to connect one.
 
 “Set up DeskPilot” (`python -m deskpilot.setup`) opens a console window. The installer also offers it at its end. It
 
@@ -31,7 +31,7 @@ DeskPilot opens its panel without any setting, and says that no AI model is set 
 5. asks the model for one word and for one invented action, and says whether it answers and in the form DeskPilot needs. Only fixed, invented text is sent;
 6. offers the speech models for listening and speaking (VOICE.md), about 760 MB.
 
-It can be run again at any time, for example to change the model or the key. DeskPilot reads its settings when it starts.
+It can be run again at any time, for example to change the model or the key. The panel can do the same for the model without a restart (Details, “AI model”). It does not choose a folder; until the setup program or the user has put one into the settings, DeskPilot reads and writes no files. DeskPilot reads its settings when it starts.
 
 ## 3. What is inside
 

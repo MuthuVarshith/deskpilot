@@ -6,6 +6,8 @@ Owner of: everything sent to a model provider, data labels and redaction.
 
 The gateway is its own process, and the only one that reads provider keys or opens a connection to a provider. The agent asks for a completion; it never gets a key, a client object or a provider address.
 
+The panel has a channel of its own to this process, with its own key and only three calls: list the services, list the models of one, and connect one. So a key that the user types in the panel goes straight to the gateway, and passes neither the core, the log nor the agent. The agent's channel does not have these calls.
+
 Phase 1 uses a **fake provider** that records what it receives. That makes “no planted secret was sent” a test of bytes, and needs no key or network.
 
 ## 2. Two layers
@@ -128,7 +130,7 @@ Each service has its own terms and prices, and may keep what it is sent. NVIDIA'
 
 ### Keys
 
-Keys are kept in Windows Credential Manager. There is no other store and no fall-back to a file. The user types a key into “Set up DeskPilot”, or into a terminal window with `python -m deskpilot.model_gateway.keys set NAME`, where NAME is a name from the settings; it is not shown, and it is refused if it comes from a pipe. `remove`, `models` and `probe` are the other commands. A saved key with a line end or other hidden character is refused as BAD_KEY before any call, because Python's own error message would quote the key. Any program of the same Windows user could read the entry (SECURITY_MODEL.md).
+Keys are kept in Windows Credential Manager. There is no other store and no fall-back to a file. The user types a key into “Set up DeskPilot”, or into a terminal window with `python -m deskpilot.model_gateway.keys set NAME`, where NAME is a name from the settings; it is not shown, and it is refused if it comes from a pipe. `remove`, `models` and `probe` are the other commands. In the panel (Details, “AI model”) the key is typed into a hidden field and cleared after it was sent. There the model is asked first: only if it answers is the key saved, the setting changed, and the model used from the next task on. A saved key is never shown and never sent to the panel; the panel learns only whether one is there. A saved key with a line end or other hidden character is refused as BAD_KEY before any call, because Python's own error message would quote the key. Any program of the same Windows user could read the entry (SECURITY_MODEL.md).
 
 ## 7. Audit
 

@@ -9,6 +9,7 @@ import time
 from pathlib import Path
 from typing import Any
 
+from ..config import save, settings, with_model
 from .broker import desktop, web
 from .broker.engine import Config, Core
 from .broker.pool import WorkerPool, supervisor_channel
@@ -33,6 +34,8 @@ HEAR_LIMIT = 45.0                                 # the first time, the speech m
 
 
 class Program:
+    browser: str | dict[str, Any] = "chrome"      # the one for website tasks
+
     def __init__(self, sup, data: Path, config: dict[str, Any],
                  agent: dict[str, Any] | None = None, gateway: dict[str, Any] | None = None):
         """`agent` and `gateway` replace the model settings. Only the test lab passes them."""
@@ -46,6 +49,7 @@ class Program:
             desktop.register(self.core.registry, config.get("desktop_apps"))
         if sys.platform == "win32" or "web" in config:
             web.register(self.core.registry, config.get("web"))
+        self.browser = web.chosen(config.get("web"))["browser"]
         self.core.schedule.register(self.core.registry)
         self.look_every = LOOK_EVERY
         self.trust = Trust(self.core)
@@ -77,11 +81,12 @@ class Program:
             lock=self.lock, gone=self.left, free=WITHOUT_LOCK)
         self.shell_key = role_key(secret, Role.SHELL).hex()
         self.gateway_address = api.new_address(self.data, "gateway")
-        self.gateway_key = secrets.token_hex(32)
+        self.gateway_key, self.connect_key = secrets.token_hex(32), secrets.token_hex(32)
         with self.lock:
             core.pool.start_process("deskpilot.model_gateway.main", {
                 "core": str(self.server.path), "core_key": role_key(secret, Role.GATEWAY).hex(),
                 "listen": self.gateway_address, "agent_key": self.gateway_key,
+                "shell_key": self.connect_key,
                 **self.gateway_config})
             self.start_shell()
             self.carry_on()
@@ -143,6 +148,8 @@ class Program:
     def start_shell(self) -> None:
         pid = self.core.pool.start_shell({"core": str(self.server.path), "key": self.shell_key,
                                           "data": str(self.data / "shell"),
+                                          "gateway": self.gateway_address,
+                                          "gateway_key": self.connect_key,
                                           **self.core.pool.stop_door()})
         if pid is None:                           # this supervisor was given no panel: a test
             return
@@ -218,7 +225,7 @@ class Program:
     def shell_calls(self) -> dict[str, Any]:
         return {"task.start": lambda request, plan=False, film=False: self.start_task(
                     request, plan, film), "app.view": self.view, "app.quit": self.quit.set,
-                "voice.hear": self.hear, "talk.on": self.talk.switch_on,
+                "model.use": self.use_model, "voice.hear": self.hear, "talk.on": self.talk.switch_on,
                 "talk.off": self.talk.switch_off, "talk.heard": self.talk.heard,
                 "talk.pause": self.talk.pause,
                 "talk.next": self.talk.next, "talk.go": self.talk.go, "saved.save": self.save, "saved.run": self.run_saved,
@@ -229,6 +236,17 @@ class Program:
                 "tools.view": self.view_tools, "tools.allow": self.allow_tool,
                 "tools.block": self.trust.block, "lesson.add": self.teach,
                 "lesson.forget": self.core.learning.unteach}
+
+    def use_model(self, service: str, model: str, address: str | None = None) -> dict[str, Any]:
+        """After the gateway has tried this model for the panel. Kept in config.json, and used
+        from the next task on. No key ever comes here."""
+        folder = self.data.parent
+        try:
+            save(folder, with_model(settings(folder), service, model, address))
+        except (OSError, SystemExit):
+            return {"refused": "NOT_SAVED"}
+        self.agent_config = {"provider": service, "model": model}
+        return {}
 
     def ask_person(self, task_id: str, kind: str, lines: list[str]) -> str:
         """The agent waits here: may the model go on, or is this plan right? A yes to either
@@ -380,6 +398,7 @@ class Program:
         core.handle_stops()
         out: dict[str, Any] = {"stopped": core.pool.control.stopped, "task": None,
                                "model": self.agent_config.get("model"), "waiting": [],
+                               "browser": self.browser,
                                "planned": core.schedule.all(),
                                "question": None, "tool_servers": len(self.servers), "saved": [
             {**{k: s[k] for k in ("saved_id", "name", "request", "inputs")},

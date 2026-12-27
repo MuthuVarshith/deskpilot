@@ -18,6 +18,7 @@ class Role(StrEnum):
     AGENT = "AGENT"
     GATEWAY = "GATEWAY"
     AGENT_TO_GATEWAY = "AGENT_TO_GATEWAY"
+    SHELL_TO_GATEWAY = "SHELL_TO_GATEWAY"   # the panel, to connect an AI model
     CORE = "CORE"                       # core to supervisor, Windows only
     WORKER = "WORKER"                   # worker to core, Windows only
 

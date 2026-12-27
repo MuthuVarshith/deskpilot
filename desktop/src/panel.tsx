@@ -3,7 +3,7 @@ import { useEffect, useLayoutEffect, useRef, useState, useSyncExternalStore, typ
   from "react";
 import { createRoot } from "react-dom/client";
 import { inParts, pcm16, Talk, type Mood } from "./talk";
-import type { Answer, Approval, Bridge, Planned, Saved, Step, ToolServer, View } from "./types";
+import type { Answer, Approval, Bridge, Planned, Saved, Service, Step, ToolServer, View } from "./types";
 
 declare global { interface Window { deskpilot: Bridge } }
 const dp = window.deskpilot;
@@ -44,7 +44,7 @@ const REASONS: Record<string, string> = {
 const REFUSED: Record<string, string> = {
   STOPPED: "DeskPilot is stopped. Clear Stop first.",
   BUSY: "Another task is still running.",
-  NO_MODEL: "No AI model is set up yet. Open “Set up DeskPilot” in the Start menu.",
+  NO_MODEL: "No AI model is connected yet. Connect one here.",
   NO_SPEECH_MODEL: "Voice is not set up on this computer yet.",
   NO_VOICE_MODEL: "DeskPilot’s own voice is not set up yet. Open “Set up DeskPilot”.",
   SILENCE: "The talk ended, because nobody spoke for 3 minutes.",
@@ -328,6 +328,111 @@ function Tools({ failed }: { failed: (why: string) => void }) {
     </div>))}</>;
 }
 
+const OWN = "-";                                              // another service, by its address
+const NOT_CONNECTED: Record<string, string> = {
+  NOT_A_KEY: "That does not look like a key.",
+  NO_KEY: "This service needs a key.",
+  KEY_REFUSED: "The service refused the key.",
+  NO_CREDIT: "Your account at the service has no credit left.",
+  REJECTED: "The service refused this. Check the model name, and whether your account may use it.",
+  RATE_LIMITED: "The service says there were too many requests. Try again later.",
+  TIMEOUT: "The answer took too long.",
+  UNAVAILABLE: "It could not be reached. For a model on this computer, start its program first.",
+  NOT_ON_THIS_COMPUTER: "Ollama runs this model in its cloud, not on this computer.",
+  LOCAL_ONLY: "Your settings allow only models on this computer.",
+  BAD_ADDRESS: "Write the address like https://api.example.com/v1",
+  NO_MODEL_NAME: "Choose a model, or type its exact name.",
+  NO_SAFE_STORE: "The key could not be saved in Windows Credential Manager.",
+  BAD_OUTPUT: "The model answered, but not as expected. Another one may do better.",
+  NOT_SAVED: "The settings could not be saved.",
+};
+
+/** Connects any AI model. The key is kept only in this form until it is sent, and then cleared. */
+function Model({ now }: { now: string | null }) {
+  const [open, setOpen] = useState(!now);
+  const [all, setAll] = useState<Service[]>([]);
+  const [service, setService] = useState("");
+  const [address, setAddress] = useState("");
+  const [key, setKey] = useState("");
+  const [model, setModel] = useState("");
+  const [found, setFound] = useState<string[] | null>(null);
+  const [doing, setDoing] = useState("");
+  const [says, setSays] = useState<{ good: boolean; text: string } | null>(null);
+  const load = () => dp.services().then((s) => { setAll(s); setService((old) => old || s[0]!.name); })
+    .catch(() => setSays({ good: false, text: "The list of services could not be read." }));
+  useEffect(() => { if (open) void load(); }, [open]);
+  const s = all.find((x) => x.name === service);
+  const where = [service, service === OWN ? address : null, key || null] as const;
+  const other = () => { setFound(null); setModel(""); setSays(null); };
+  const bad = (why?: string) =>
+    setSays({ good: false, text: NOT_CONNECTED[why ?? ""] ?? "That did not work. Try again." });
+  const list = async () => {
+    setSays(null);
+    setDoing("Reading the list of models");
+    const r = await dp.models(...where).catch(() => ({ refused: "", models: undefined }));
+    setDoing("");
+    if (r.models) setFound(r.models); else bad(r.refused);
+  };
+  const use = async () => {
+    setSays(null);
+    setDoing("Asking the model for one word");
+    const r = await dp.useModel(...where, model).catch(() => ({ refused: "", fits: false }));
+    setDoing("");
+    if (r.refused !== undefined) return bad(r.refused);
+    setKey("");
+    setSays({ good: !!r.fits, text: r.fits ? "Connected. The next task uses this model."
+      : "Connected, but it did not answer in the form DeskPilot needs. Another model may do better." });
+    void load();
+  };
+  const word = model.trim().toLowerCase();
+  const hits = (found ?? []).filter((m) => m.toLowerCase().includes(word) && m !== model);
+  return (
+    <section aria-label="AI model" className="mt-3">
+      <div className="flex items-center gap-2 text-sm">
+        <span className="min-w-0 flex-1 break-words">
+          <span className="block text-xs font-semibold text-soft">AI model</span>
+          {now ?? "None yet"}</span>
+        <Button aria-expanded={open} onClick={() => setOpen(!open)}>
+          {open ? "Hide" : now ? "Change" : "Connect"}</Button></div>
+      {open && <form className="mt-2 space-y-2 text-sm"
+        onSubmit={(e) => { e.preventDefault(); if (!doing) void use(); }}>
+        <select aria-label="Service" value={service} className={FIELD}
+          onChange={(e) => { setService(e.target.value); setKey(""); other(); }}>
+          {all.map((x) => <option key={x.name} value={x.name}>{x.title}</option>)}
+          <option value={OWN}>Another service, by its address</option></select>
+        {service === OWN && <input aria-label="Address" value={address} autoComplete="off"
+          placeholder="https://api.example.com/v1" className={FIELD}
+          onChange={(e) => { setAddress(e.target.value); other(); }} />}
+        {(service === OWN || (s && s.key !== null)) && <>
+          <input type="password" aria-label="Key" value={key} autoComplete="off" className={FIELD}
+            placeholder={s?.key ? "Your key is saved. Leave this empty to keep it" : "Your key"}
+            onChange={(e) => setKey(e.target.value)} />
+          <p className="text-xs text-soft">{s?.page && <>You can make a key at{" "}
+            <b className="font-semibold select-text">{s.page}</b>. </>}
+            It is kept in Windows Credential Manager. The service may charge your account.</p></>}
+        <div className="flex gap-2">
+          <input aria-label="Model" value={model} autoComplete="off" className={FIELD}
+            placeholder={found ? `Search ${found.length} models` : "Model name"}
+            onChange={(e) => setModel(e.target.value)} />
+          <Button disabled={!!doing} className="shrink-0" onClick={() => void list()}>
+            Show models</Button></div>
+        {found && hits.length > 0 && <ul aria-label="Models" className="space-y-0.5">
+          {hits.slice(0, 6).map((m) => <li key={m}><button type="button"
+            className="w-full break-all rounded px-2 py-1 text-left text-xs hover:bg-well"
+            onClick={() => setModel(m)}>{m}</button></li>)}
+          {hits.length > 6 && <li className="px-2 text-xs text-soft">
+            and {hits.length - 6} more. Type a part of the name.</li>}</ul>}
+        <button type="submit" disabled={!!doing || !model.trim()} className="rounded-md bg-pine px-3
+          py-1.5 text-sm font-semibold text-pine-ink hover:opacity-90 disabled:opacity-45">
+          Connect</button>
+        {doing && <p role="status" className="text-xs text-soft">{doing} …</p>}
+        {says && <p role={says.good ? "status" : "alert"}
+          className={`text-sm ${says.good ? "text-pine" : "text-red"}`}>{says.text}</p>}
+      </form>}
+    </section>
+  );
+}
+
 const SLOT = /\ue000(\d+)\ue001/;
 const FIELD = "w-full rounded-md bg-well px-2 py-1.5 text-sm outline-none focus:ring-2 ring-pine";
 
@@ -531,8 +636,9 @@ function Panel({ v }: { v: View | null }) {
       return setNote("Planned. You can see it under Saved.");
     }
     const r = await dp.start(text, plan, film).catch((): Answer => ({ refused: "" }));
-    if (r.refused === undefined) dp.setOpen(false);          // out of the way while it works
-    else failed(r.refused);
+    if (r.refused === undefined) return dp.setOpen(false);   // out of the way while it works
+    failed(r.refused);
+    if (r.refused === "NO_MODEL") setShown("details");
   };
   const failed = (why: string) => setProblem(REFUSED[why] ?? "That did not work. Try again.");
   const save = async () => {
@@ -545,6 +651,7 @@ function Panel({ v }: { v: View | null }) {
   };
   const asks = v?.waiting ?? [];
   const noBrowser = !!ended?.steps.some((s) => s.detail === "BROWSER_NOT_REACHABLE");
+  const browser = v?.browser === "msedge" ? "Edge" : "Chrome";
   const planned = v?.planned ?? [];
   const missed = planned.some((p) => p.state === "MISSED");
   return (
@@ -563,9 +670,10 @@ function Panel({ v }: { v: View | null }) {
           {asks.map((a) => a.action === "web.your_turn" ? <YourTurn key={a.fingerprint} a={a} />
             : <Ask key={a.approval_id} a={a} />)}
           {noBrowser && <section role="alert" className="p-1 text-sm">
-            <h2 className="text-[15px] font-semibold">Chrome could not be reached</h2>
-            <p>Open Chrome and go to <b className="select-text">chrome://inspect/#remote-debugging</b>.
-              Switch on remote debugging, start the task again, and press Allow when Chrome asks.</p>
+            <h2 className="text-[15px] font-semibold">{browser} could not be reached</h2>
+            <p>Open {browser} and go to{" "}
+              <b className="select-text">{browser.toLowerCase()}://inspect/#remote-debugging</b>.
+              Switch on remote debugging, start the task again, and press Allow when {browser} asks.</p>
           </section>}
           {details && (
             <section aria-label="Details" className="p-1">
@@ -577,6 +685,7 @@ function Panel({ v }: { v: View | null }) {
                   Recording: {v.task.film}</p>}
                 {v.task.film === "" && <p className="mt-1 text-xs text-soft">
                   Nothing could be recorded in this run.</p>}</>}
+              {!busy && v && <Model now={v.model} />}
               {!busy && !!v?.tool_servers && <Tools failed={failed} />}
               <div className="mt-2 text-xs">
                 <Tick on={saves ?? !!v?.saves_by_itself} set={(on) => { setSaves(on);
