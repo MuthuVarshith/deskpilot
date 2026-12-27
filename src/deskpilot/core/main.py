@@ -11,6 +11,7 @@ from typing import Any
 
 from sqlalchemy import text as sql
 
+from .. import languages
 from ..config import save, settings, with_model
 from .broker import desktop, web
 from .broker.engine import Config, Core
@@ -40,6 +41,7 @@ HEAR_LIMIT = 45.0                                 # the first time, the speech m
 class Program:
     browser: str | dict[str, Any] = "chrome"      # the one for website tasks
     first_view = "full"
+    spoken = languages.USUAL                      # the person's languages
 
     def __init__(self, sup, data: Path, config: dict[str, Any],
                  agent: dict[str, Any] | None = None, gateway: dict[str, Any] | None = None):
@@ -65,6 +67,7 @@ class Program:
                                           "local_only": config.get("local_only", False),
                                           "services": config.get("services", {}),
                                           "model": config.get("model")}
+        self.spoken = languages.chosen(config.get("languages")) or languages.USUAL
         self.lock, self.quit = threading.Lock(), threading.Event()
         self.current: str | None = None
         self.question: dict[str, Any] | None = None        # what the agent waits for
@@ -234,7 +237,8 @@ class Program:
     def shell_calls(self) -> dict[str, Any]:
         return {"task.start": lambda request, plan=False, film=False: self.start_task(
                     request, plan, film), "app.view": self.view, "app.quit": self.quit.set,
-                "model.use": self.use_model, "voice.hear": self.hear, "talk.on": self.talk.switch_on,
+                "model.use": self.use_model,
+                "speech.languages": self.speak_languages, "voice.hear": self.hear, "talk.on": self.talk.switch_on,
                 "talk.off": self.talk.switch_off, "talk.heard": self.talk.heard,
                 "talk.pause": self.talk.pause,
                 "talk.next": self.talk.next, "talk.go": self.talk.go, "saved.save": self.save, "saved.run": self.run_saved,
@@ -255,6 +259,18 @@ class Program:
         except (OSError, SystemExit):
             return {"refused": "NOT_SAVED"}
         self.agent_config = {"provider": service, "model": model}
+        return {}
+
+    def speak_languages(self, codes: list[str]) -> dict[str, Any]:
+        """What the person speaks. Kept in config.json."""
+        if not (found := languages.chosen(codes)):
+            return {"refused": "NO_LANGUAGE"}
+        folder = self.data.parent
+        try:
+            save(folder, settings(folder) | {"languages": list(found)})
+        except (OSError, SystemExit):
+            return {"refused": "NOT_SAVED"}
+        self.spoken = found
         return {}
 
     def ask_person(self, task_id: str, kind: str, lines: list[str]) -> str:
@@ -351,7 +367,7 @@ class Program:
             return {"refused": "BAD_SOUND"}
         r = self.core.pool.call("read-voice", {
             "driver": "hear", "pcm": pcm, "more": more, **({"live": True} if live else {}),
-            "folder": str(self.data.parent / "speech")}, HEAR_LIMIT)
+            "languages": self.spoken, "folder": str(self.data.parent / "speech")}, HEAR_LIMIT)
         if r["outcome"] != "RESPONDED":
             return {"refused": r["detail_code"]}
         return {"text": r["body"]["text"],
@@ -409,11 +425,11 @@ class Program:
                 at = c.execute(sql("SELECT occurred_at FROM events WHERE task_id = :t AND "
                                     "seq = 1"), {"t": t.task_id}).scalar()
                 last = c.execute(sql(
-                    "SELECT decision, labels, outcome FROM outbound_audit WHERE task_id = :t "
+                    "SELECT decision, outcome FROM outbound_audit WHERE task_id = :t "
                     "ORDER BY created_at DESC, rowid DESC LIMIT 1"), {"t": t.task_id}).first()
             why = None
             if last and t.status != "COMPLETE":
-                why = (json.loads(last.labels) or [None])[0] if last.decision == "BLOCK" \
+                why = "HELD_BACK" if last.decision == "BLOCK" \
                     else None if last.outcome in (None, "OK") else last.outcome
             self.earlier[t.task_id] = {
                 "seen": t.last_seq, "task_id": t.task_id, "status": t.status, "at": at, "why": why,
@@ -430,7 +446,10 @@ class Program:
                                "model": self.agent_config.get("model"), "waiting": [],
                                "browser": self.browser,
                                "planned": core.schedule.all(),
-                               "question": None, "tool_servers": len(self.servers), "saved": [
+                               "question": None, "languages": [
+                                   {"code": k, "name": x.name, "own": x.own, "voice": x.voice,
+                                    "on": k in self.spoken} for k, x in languages.ALL.items()],
+                               "tool_servers": len(self.servers), "saved": [
             {**{k: s[k] for k in ("saved_id", "name", "request", "inputs")},
              "by_itself": bool(s["by_itself"]),
              "steps": len(s["steps"]), "needs_model": not s["steps"] or any(
@@ -457,9 +476,9 @@ class Program:
             if q and (q["task_id"], q["answer"]) == (t.task_id, "WAIT") and t.status == "RUNNING":
                 out["question"] = {k: q[k] for k in ("task_id", "kind", "lines")}
             out["waiting"] = api.methods(core, None)[Role.SHELL]["approval.waiting"]()
-        out["recent"] = [{k: v for k, v in self.about(t).items() if k not in ("why", "seen")} for t in [
-            t for t in reversed(core.log.tasks.values()) if t.status not in ("RUNNING", "LOCKED")
-            ][:RECENT]]
+        ended = [t for t in reversed(core.log.tasks.values()) if t.status not in ("RUNNING", "LOCKED")]
+        out["recent"] = [{k: v for k, v in self.about(t).items() if k not in ("why", "seen")}
+                         for t in ended[:RECENT]]
         self.talk.look(out["waiting"], out["question"])
         out["talk"] = self.talk.view()
         return out

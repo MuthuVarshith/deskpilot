@@ -78,6 +78,7 @@ class Bridge:
             "talkPause": lambda pcm: self.ask("talk.pause", pcm=pcm),
             "talkNext": lambda: self.ask("talk.next"),
             "talkGo": lambda id: self.ask("talk.go", id=id),
+            "speakLanguages": lambda codes: self.ask("speech.languages", codes=codes),
             "decide": lambda approval_id, fingerprint, approve: self.ask(
                 "approval.decide", approval_id=approval_id, fingerprint=fingerprint,
                 approve=approve is True),

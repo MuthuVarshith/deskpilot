@@ -4,7 +4,7 @@ import { useEffect, useLayoutEffect, useRef, useState, useSyncExternalStore, typ
 import { createRoot } from "react-dom/client";
 import { bridge } from "./bridge";
 import { inParts, pcm16, Talk, type Mood } from "./talk";
-import type { Answer, Approval, Bridge, Planned, Saved, Service, Shape, Step, ToolServer, View } from "./types";
+import type { Answer, Approval, Bridge, Language, Planned, Saved, Service, Shape, Step, ToolServer, View } from "./types";
 
 declare global { interface Window { deskpilot: Bridge } }
 const dp = window.deskpilot = bridge;
@@ -345,8 +345,34 @@ const NOT_CONNECTED: Record<string, string> = {
   NO_MODEL_NAME: "Choose a model, or type its exact name.",
   NO_SAFE_STORE: "The key could not be saved in Windows Credential Manager.",
   BAD_OUTPUT: "The model answered, but not as expected. Another one may do better.",
+  HELD_BACK: "DeskPilot did not send the question, because its privacy rules forbid it.",
   NOT_SAVED: "The settings could not be saved.",
 };
+
+/** Which languages the person speaks. More than they need makes mistakes harder to notice. */
+function Languages({ all, failed }: { all: Language[]; failed: (why: string) => void }) {
+  const [now, setNow] = useState<string[] | null>(null);    // until the core has answered
+  const on = now ?? all.filter((x) => x.on).map((x) => x.code);
+  const set = async (code: string, yes: boolean) => {
+    const next = yes ? [...on, code] : on.filter((x) => x !== code);
+    if (!next.length) return;
+    setNow(next);
+    const r = await dp.speakLanguages(next).catch((): Answer => ({ refused: "" }));
+    if (r.refused !== undefined) failed("The languages could not be saved.");
+    setTimeout(() => setNow(null), 600);
+  };
+  return (
+    <fieldset className="mt-3">
+      <legend className="text-xs font-semibold text-soft">Languages I speak</legend>
+      <div className="mt-1 grid grid-cols-2 gap-x-3 gap-y-1 text-xs">
+        {all.map((x) => <Tick key={x.code} on={on.includes(x.code)}
+          set={(yes) => void set(x.code, yes)}>{x.name}{x.code !== "en" && `, ${x.own}`}</Tick>)}
+      </div>
+      <p className="mt-1 text-xs text-soft">Tick only yours, so that DeskPilot notices better when it
+        heard something wrong. It does not speak {all.filter((x) => !x.voice).map((x) => x.name)
+          .join(" and ")} yet, and shows its answers instead.</p>
+    </fieldset>);
+}
 
 /** Connects any AI model. The key is kept only in this form until it is sent, and then cleared. */
 function Model({ now }: { now: string | null }) {
@@ -681,7 +707,8 @@ function Panel({ v, full }: { v: View | null; full: boolean }) {
     <div className="mt-2 text-xs">
       <Tick on={saves ?? !!v?.saves_by_itself} set={(on) => { setSaves(on);
                   dp.saveByItself(on).catch(() => { setSaves(null); failed(""); }); }}>
-                  Save finished tasks and use them again</Tick></div></>;
+                  Save finished tasks and use them again</Tick></div>
+    {!!v && <Languages all={v.languages} failed={setProblem} />}</>;
   const keys = !v ? "" : v.shortcut ? `Stop: ${v.shortcut}`
                   : "The keys for Stop are used by another program. Use the Stop button.";
   const savedTasks = <>
@@ -708,14 +735,14 @@ function Panel({ v, full }: { v: View | null; full: boolean }) {
         {problem || (REFUSED[t.problem] ?? REFUSED["TALK"])}</p>;
   const write = <>
     {!busy && <div className="flex items-center gap-2">
-        <span className="drag"><Mark tone="text-pine" busy={false} size={30} /></span>
+        {!full && <span className="drag"><Mark tone="text-pine" busy={false} size={30} /></span>}
         <label htmlFor="task" className="sr-only">
           {teaching ? "What should it do differently next time?" : "What should DeskPilot do?"}</label>
         <input id="task" ref={box} value={text}
           placeholder={teaching ? "What should be different next time?" : "What should DeskPilot do?"}
           autoComplete="off" onChange={(e) => setText(e.target.value)}
           onKeyDown={(e) => { if (e.key === "Enter" && !e.nativeEvent.isComposing) void send();
-            if (e.key === "Escape") dp.setShape("bar"); }}
+            if (e.key === "Escape" && !full) dp.setShape("bar"); }}
           className="min-w-0 flex-1 bg-transparent py-1.5 text-[.9375rem] outline-none
             placeholder:text-soft" />
         <Microphone heard={(t) => { setText((old) => (old.trim() ? `${old.trim()} ` : "") + t);
@@ -742,8 +769,8 @@ function Panel({ v, full }: { v: View | null; full: boolean }) {
           </select></div>)}</>;
   const after = <>
     {ended?.why && !note && !text.trim() && (
-        <p className="px-1 pt-1.5 text-sm text-red">{NOT_CONNECTED[ended.why]
-          ?? "The AI service gave no answer that could be used."}</p>)}
+        <p className="px-1 pt-1.5 text-sm text-red">The AI model did not go on.{" "}
+          {NOT_CONNECTED[ended.why] ?? "Its service gave no answer."}</p>)}
     {ended?.kept && !note && !text.trim() && !teaching && (
         <p className="px-1 pt-1.5 text-xs">
           Saved. Next time I repeat these steps {ended.kept.needs_model
@@ -909,7 +936,7 @@ function Large({ v, shown, go, note, missed, pick, parts, film, stop }: { v: Vie
           <div className="space-y-4">{parts.urgent}</div>
           {task && <section aria-label="This task" className="mt-6">
             <p className="line-clamp-4 break-words text-lg select-text">{task.request}</p>
-            {parts.after}
+            <div className="-mx-1">{parts.after}</div>
             <Trail steps={task.steps} />
             {task.film && <p className="break-all text-sm text-soft select-text">
               Recording: {task.film}</p>}

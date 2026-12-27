@@ -229,6 +229,47 @@ def test_a_task_from_the_button_to_the_proof(desk):
     d.quit()
 
 
+def test_it_opens_as_a_full_window_and_gets_small(desk):
+    """Everything is seen at once and larger. While it works, only a bar is in the way."""
+    d = desk(agent="model", shape="", script=[
+        adds("Asha Rao", "asha@one.example"), says("finish"), "KEY_REFUSED"])
+    page = d.page
+    width = lambda: page.evaluate("innerWidth")  # noqa: E731
+    page.get_by_role("navigation", name="Main").wait_for()
+    assert width() > 760 and page.get_by_text("What should I do?").count() == 1
+    d.shot("full-first")
+    page.get_by_role("button", name="What is 47 plus 38 in Calculator?").click()       # an example
+    assert page.get_by_label("What should DeskPilot do?").input_value().startswith("What is 47")
+    d.ask('Add the customer "Asha Rao" with asha@one.example from "Blue Sky"')
+    d.until(lambda: width() == 340)                               # out of the way by itself
+    page.get_by_text("Done, every action proven").wait_for(timeout=30_000)
+
+    page.get_by_role("button", name="Full window").click()
+    page.get_by_label("Steps").get_by_text("Proven (A)").wait_for()
+    d.until(lambda: width() > 760)
+    d.shot("full-done")
+    d.ask("Tidy up")
+    d.until(lambda: width() == 340)
+    page.get_by_text("This could not be done").wait_for(timeout=30_000)
+    page.get_by_role("button", name="Full window").click()        # and why, in one sentence
+    page.get_by_text("The service refused the key.").wait_for()
+    earlier = page.get_by_label("Earlier")
+    assert "Asha Rao" in earlier.inner_text() and "1 of 1 proven" in earlier.inner_text()
+    d.shot("full-why")
+    for place in ("Saved tasks", "Planned", "Settings"):
+        page.get_by_role("button", name=place).click()
+        page.get_by_role("heading", name=place).wait_for()
+        d.shot(f"full-{place.split()[0].lower()}")
+    page.get_by_role("button", name="Make small").click()
+    d.until(lambda: width() == 340)
+    d.open()
+    page.get_by_text("The service refused the key.").wait_for()
+    page.get_by_role("button", name="Full window").click()
+    page.get_by_role("button", name="Settings").click()
+    page.get_by_role("button", name="Quit DeskPilot").click()
+    assert d.wait() == 0
+
+
 MICROPHONE = """async () => { try { (await navigator.mediaDevices.getUserMedia({audio: true}))
     .getTracks().forEach(t => t.stop()); return "open" } catch (e) { return e.name } }"""
 
@@ -460,7 +501,7 @@ def test_the_page_has_no_power_of_its_own(desk):
                      "giveCode", "goOn", "hear", "listen", "models", "onShape", "onView",
                      "planTask", "quit",
                      "runNow", "runSaved", "save", "saveByItself", "services", "setShape", "setSize",
-                     "start", "stop", "talkGo", "talkHeard", "talkNext", "talkOff", "talkOn", "talkPause",
+                     "speakLanguages", "start", "stop", "talkGo", "talkHeard", "talkNext", "talkOff", "talkOn", "talkPause",
                      "teach",
                      "tools", "unplan", "unteach", "useModel"]
     assert d.page.evaluate(

@@ -157,8 +157,10 @@ class Pipe:
 class Hidden(Connection):
     """The browser, and what one request may do in it."""
 
-    def __init__(self, host: str):
-        self.host = host
+    def __init__(self, site: str):
+        """`site`: scheme, host and port. Nothing else can be reached."""
+        self.site, url = site, urlsplit(site)
+        host = url.hostname or ""
         for old in Path(tempfile.gettempdir()).glob(f"{FOLDER}*"):       # Stop leaves them behind
             if time.time() - old.stat().st_mtime > DAY:
                 shutil.rmtree(old, ignore_errors=True)
@@ -172,6 +174,10 @@ class Hidden(Connection):
             "--window-size=1280,800",
             # No other computer can be looked up at all, whatever a page tries.
             f"--host-resolver-rules=MAP * ~NOTFOUND , EXCLUDE {place}",
+            # And no other port: everything else goes to a proxy that does not exist. This also stops
+            # what the page rules below never hear of, such as opening a line in advance.
+            "--proxy-server=http://127.0.0.1:9", "--proxy-bypass-list=<-loopback>;"
+            f"{place}:{url.port or {'http': 80}.get(url.scheme, 443)}",
             *(["--no-sandbox"] if sys.platform != "win32" else []), "about:blank"])
         self.n, self.end, self.leaving = 0, time.monotonic() + START, False
         self.sessions, self.worlds = {}, {}
@@ -364,11 +370,12 @@ class Browser:
         self.browser: Hidden | None = None
 
     def _open(self, req: dict[str, Any], path: str) -> Page:
-        host = urlsplit(req["base_url"]).hostname or ""
-        if self.browser is None or self.browser.host != host:
+        url = urlsplit(req["base_url"])
+        site = f"{url.scheme}://{url.netloc}"
+        if self.browser is None or self.browser.site != site:
             self._leave()
             try:
-                self.browser = Hidden(host)
+                self.browser = Hidden(site)
             except (Lost, Said, OSError, TimeoutError) as why:       # no page is open yet
                 print("browser did not start:", type(why).__name__, file=sys.stderr, flush=True)
                 raise Lost from None

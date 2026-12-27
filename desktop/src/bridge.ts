@@ -43,5 +43,5 @@ export const bridge: Bridge = {
   giveCode: ask("giveCode"), planTask: ask("planTask"), unplan: ask("unplan"),
   runNow: ask("runNow"), stop: ask("stop"), clearStop: ask("clearStop"),
   checkAgain: ask("checkAgain"), services: ask("services"), models: ask("models"),
-  useModel: ask("useModel"), quit: ask("quit"),
+  useModel: ask("useModel"), speakLanguages: ask("speakLanguages"), quit: ask("quit"),
 };

@@ -343,4 +343,9 @@ def main() -> None:
 
 
 if __name__ == "__main__":
-    main()
+    try:
+        main()
+    except BaseException:
+        log = DATA / "data/stderr.log"
+        print("stderr.log:", log.read_text(errors="replace")[-3000:] if log.exists() else "none")
+        raise

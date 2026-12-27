@@ -80,7 +80,11 @@ def test_a_page_cannot_call_another_site(env, trick):
                 c, _ = s.accept()
             except OSError:
                 return
-            calls.append(1)
+            c.settimeout(1)
+            try:
+                calls.append(c.recv(40))          # nothing: only a line was opened
+            except OSError:
+                calls.append(b"")
             c.close()
     threading.Thread(target=listen, daemon=True).start()
     e = env("M3", web=trick, elsewhere=f"http://127.0.0.1:{s.getsockname()[1]}")

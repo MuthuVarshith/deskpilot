@@ -27,6 +27,8 @@ export type Said = { id: string; text: string; pcm: string; rate: number; starts
   refused?: undefined };
 /** An AI service. `key`: whether one is saved, or null if it needs none. */
 export type Service = { name: string; title: string; page: string; key: boolean | null };
+/** `on`: the person speaks it. `voice`: DeskPilot can say something in it. */
+export type Language = { code: string; name: string; own: string; voice: boolean; on: boolean };
 export type View = {
   stopped: boolean;
   model: string | null;
@@ -42,6 +44,7 @@ export type View = {
   question: { task_id: string; kind: "PLAN" | "STUCK"; lines: string[] } | null;
   saved: Saved[];
   saves_by_itself: boolean;
+  languages: Language[];
   planned: Planned[];
   talk?: { on: boolean; waiting: number; lines: { who: "YOU" | "DESKPILOT"; text: string }[] };
   recent: { task_id: string; request: string; status: string; at: string; proven: number;
@@ -85,6 +88,7 @@ export type Bridge = {
   /** Nothing is changed unless the model answers. `fits`: also in the form DeskPilot needs. */
   useModel(service: string, address: string | null, key: string | null, model: string):
     Promise<{ model?: string; fits?: boolean; refused?: string }>;
+  speakLanguages(codes: string[]): Promise<Answer>;
   unplan(id: string): Promise<Answer>;
   runNow(id: string): Promise<Answer>;
   stop(): Promise<boolean>;

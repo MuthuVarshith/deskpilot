@@ -27,7 +27,7 @@ def ear(tmp_path):
     heard = []
 
     def load(folder):
-        return lambda sound: heard.append(len(sound)) or "  నోట్‌ప్యాడ్\n తెరువు "
+        return lambda sound, spoken: heard.append(len(sound)) or "  నోట్‌ప్యాడ్\n తెరువు "
     e = Ear(load)
     e.heard = heard
     e.ask = lambda pcm, more=False, folder=tmp_path: e.hear(
@@ -55,7 +55,7 @@ def test_what_cannot_be_heard_is_said_so(ear, pcm, why):
 
 def test_the_model_is_loaded_before_the_first_words(ear, tmp_path):
     loads = []
-    ear.load = lambda folder: loads.append(folder) or (lambda sound: "hello")
+    ear.load = lambda folder: loads.append(folder) or (lambda sound, spoken: "hello")
     ear.sound += b"xx"                             # the first part of a longer sentence
     assert ear.hear({"load": True, "folder": str(tmp_path)})["outcome"] == "RESPONDED"
     assert loads == [tmp_path] and ear.sound == b"xx" and not ear.heard
@@ -148,7 +148,7 @@ def test_in_a_conversation_only_a_voice_is_written_down(tmp_path):
                 raise RuntimeError
             return answers[0]
         return check
-    ear = Ear(lambda folder: lambda sound: "hello", load_check)
+    ear = Ear(lambda folder: lambda sound, spoken: "hello", load_check)
 
     def ask(**kw):
         r = ear.hear({"pcm": b64(tone(1)), "folder": str(tmp_path), **kw})

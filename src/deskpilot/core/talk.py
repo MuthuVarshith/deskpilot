@@ -12,6 +12,7 @@ import unicodedata
 import uuid
 from typing import Any
 
+from ..languages import ALL, language
 from ..setup_voice import has_program
 from .privacy.vault import PLACEHOLDER, Vault
 
@@ -102,24 +103,54 @@ SAY: dict[str, dict[str, str]] = {
         "late": "ನಿಮ್ಮ ಕೊನೆಯ ಮಾತುಗಳು ತಡವಾಗಿ ಬಂದವು. ದಯವಿಟ್ಟು ಮತ್ತೆ ಹೇಳಿ.",
         "hidden": "ಮರೆಮಾಡಿದ ಮಾಹಿತಿ"},
 }
-LANGUAGES = {"en": "English", "hi": "Hindi", "te": "Telugu", "kn": "Kannada"}
-SCRIPTS = {"hi": ("\u0900", "\u097f"), "te": ("\u0c00", "\u0c7f"), "kn": ("\u0c80", "\u0cff")}
+
+def fixed(lang: str) -> dict[str, str]:
+    """English, where nobody has written these sentences yet. The rest is still said in `lang`."""
+    return SAY.get(lang, SAY["en"])
+
 
 # Only when they are all that was said: "do not stop at the first one" stops nothing.
 WORDS = {
     "STOP": """stop|stop it|stop now|stop please|please stop|stop that|halt
         |रुको|रुक जाओ|रुकिए|रोको|रोक दो|बंद करो|स्टॉप
         |ఆపు|ఆపండి|ఆపేయ్|ఆపేయండి|ఆగు|ఆగండి|స్టాప్
-        |ನಿಲ್ಲಿಸು|ನಿಲ್ಲಿಸಿ|ನಿಲ್ಲು|ನಿಲ್ಲಿ|ಸ್ಟಾಪ್""",
+        |ನಿಲ್ಲಿಸು|ನಿಲ್ಲಿಸಿ|ನಿಲ್ಲು|ನಿಲ್ಲಿ|ಸ್ಟಾಪ್
+        |நிறுத்து|நிறுத்துங்கள்|நில்|நில்லுங்கள்|ஸ்டாப்
+        |നിർത്തൂ|നിർത്തുക|നിർത്ത്|നിൽക്കൂ|സ്റ്റോപ്പ്
+        |थांब|थांबा|थांबवा|बंद करा
+        |থামো|থামুন|থাম|বন্ধ করো|বন্ধ করুন|স্টপ
+        |રોકો|અટકો|થોભો|બંધ કરો|સ્ટોપ
+        |ਰੁਕੋ|ਰੋਕੋ|ਰੁਕ ਜਾਓ|ਬੰਦ ਕਰੋ|ਸਟਾਪ
+        |ରୁହ|ରୁହନ୍ତୁ|ବନ୍ଦ କର|ବନ୍ଦ କରନ୍ତୁ|ଷ୍ଟପ୍
+        |ৰখাওক|ৰ'ব|বন্ধ কৰক|বন্ধ কৰা
+        |रोक|रोक्नुहोस्|बन्द गर|बन्द गर्नुहोस्""",
     "NO": """no|nope|no no|wrong|that is wrong|that's wrong|cancel|cancel it|don't|do not
         |do not start|don't start|not that
         |नहीं|नही|मत करो|गलत|ग़लत|ना|रद्द करो|नो
         |వద్దు|కాదు|తప్పు|లేదు|రద్దు చేయి|నో
-        |ಬೇಡ|ಅಲ್ಲ|ಇಲ್ಲ|ತಪ್ಪು|ರದ್ದು ಮಾಡು|ನೋ""",
+        |ಬೇಡ|ಅಲ್ಲ|ಇಲ್ಲ|ತಪ್ಪು|ರದ್ದು ಮಾಡು|ನೋ
+        |வேண்டாம்|இல்லை|தவறு
+        |വേണ്ട|അല്ല|ഇല്ല|തെറ്റ്
+        |नको|नाही|चूक|चुकीचे
+        |না|ভুল|দরকার নেই
+        |ના|નહીં|ખોટું
+        |ਨਹੀਂ|ਨਾ|ਗਲਤ
+        |ନା|ନାହିଁ|ଭୁଲ
+        |নহয়|নালাগে|ভুল
+        |होइन|पर्दैन|गलत""",
     "YES": """yes|yes please|yeah|yep|ok|okay|start|yes start|go ahead|do it
         |हाँ|हां|हा|जी हाँ|जी हां|ठीक है|शुरू करो|यस|ओके
         |అవును|సరే|మొదలు పెట్టు|మొదలుపెట్టు|ఎస్|ఓకే
-        |ಹೌದು|ಸರಿ|ಶುರು ಮಾಡು|ಯೆಸ್|ಓಕೆ""",
+        |ಹೌದು|ಸರಿ|ಶುರು ಮಾಡು|ಯೆಸ್|ಓಕೆ
+        |ஆமாம்|ஆம்|சரி|தொடங்கு
+        |അതെ|ശരി|തുടങ്ങൂ
+        |हो|होय|ठीक आहे|सुरू करा
+        |হ্যাঁ|ঠিক আছে|শুরু করো|শুরু করুন
+        |હા|બરાબર|શરૂ કરો
+        |ਹਾਂ|ਠੀਕ ਹੈ|ਸ਼ੁਰੂ ਕਰੋ
+        |ହଁ|ଠିକ ଅଛି|ଆରମ୍ଭ କର
+        |হয়|ঠিক আছে|আৰম্ভ কৰক
+        |हजुर|हुन्छ|ठीक छ|सुरु गर""",
 }
 
 
@@ -171,18 +202,11 @@ def spoken_code(text: str) -> str | None:
 MEANS = {plain(w): what for what, line in WORDS.items() for w in line.split("|")}
 
 
-def language(text: str) -> str:
-    """By the letters. English words inside a sentence of another language do not decide."""
-    count = {k: sum(a <= c <= b for c in text) for k, (a, b) in SCRIPTS.items()}
-    best = max(count, key=lambda k: count[k])
-    return best if count[best] else "en"
-
-
 def mostly_in(text: str, lang: str) -> bool:
     """Is an answer in this language? Names and a quoted word in other letters do not change it."""
     letters = sum(c.isalpha() for c in text)
-    own = sum(a <= c <= b and c.isalpha() for c in text for a, b in (
-        SCRIPTS[lang],)) if lang in SCRIPTS else sum(c.isalpha() and c < "\u0250" for c in text)
+    first, last = ALL[lang].letters
+    own = sum(first <= c <= last and c.isalpha() for c in text)
     return own >= 0.3 * letters
 
 
@@ -249,6 +273,9 @@ class Talk:
 
     # -- on and off -----------------------------------------------------------------------
 
+    def language(self, text: str) -> str:
+        return language(text, self.p.spoken)
+
     def folder(self, what: str):
         return self.p.data.parent / what
 
@@ -281,7 +308,7 @@ class Talk:
         """A secret is neither spoken nor shown, and no placeholder is read aloud."""
         vault = self.p.core.vault(task_id) if task_id else Vault()
         text = "".join(c if c.isprintable() or c in "\u200c\u200d" else " " for c in text)
-        return PLACEHOLDER.sub(SAY[self.lang]["hidden"], Vault().mask(vault.mask(text)))
+        return PLACEHOLDER.sub(fixed(self.lang)["hidden"], Vault().mask(vault.mask(text)))
 
     def _say(self, text: str, shown: str | None = None) -> str:
         """Puts it at the end of the queue. The answer is the id of its last piece. With `shown`
@@ -290,13 +317,13 @@ class Talk:
         last = ""
         for piece in sentences(text):
             last = str(uuid.uuid4())
-            self.queue.append({"id": last, "text": piece, "lang": language(piece)
-                               if language(piece) != "en" else language(text), "starts": False,
+            self.queue.append({"id": last, "text": piece, "lang": self.language(piece)
+                               if self.language(piece) != "en" else self.language(text), "starts": False,
                                "shown": shown or piece})
         return last
 
     def say(self, *names: str) -> str:
-        return self._say(" ".join(SAY[self.lang][n] for n in names))
+        return self._say(" ".join(fixed(self.lang)[n] for n in names))
 
     def _line(self, who: str, text: str) -> None:
         self.lines = [*self.lines, {"who": who, "text": shorter(text, LINE)}][-LINES:]
@@ -330,7 +357,7 @@ class Talk:
         r = self.p.core.pool.call("read-speak", {
             "driver": "speak", "text": text, "lang": lang,
             "folder": str(self.folder("speech"))}, SPEAK_LIMIT)
-        if r["outcome"] == "RESPONDED" and text in (SAY[lang][x] for x in AT_ONCE):
+        if r["outcome"] == "RESPONDED" and text in (fixed(lang)[x] for x in AT_ONCE):
             self.sounds[lang, text] = r
         return r
 
@@ -340,10 +367,10 @@ class Talk:
             self.p.core.pool.call("read-voice", {
                 "driver": "hear", "load": True, "folder": str(self.folder("speech"))}, SPEAK_LIMIT)
             first = self.lang
-            for lang in (first, *(x for x in ("te", "en", "hi", "kn") if x != first)):
+            for lang in (first, *(x for x in self.p.spoken if x != first and x in SAY)):
                 for name in AT_ONCE:               # this loads both voices too
                     if self.on and self.turn == turn:      # what the person waits for comes first
-                        self._sound(SAY[lang][name], lang)
+                        self._sound(fixed(lang)[name], lang)
         except Exception:                          # then they are made when they are needed
             return
 
@@ -397,7 +424,7 @@ class Talk:
         if self.p.busy() or self.p.core.pool.control.stopped or plain(text) in MEANS \
                 or not self.p.simple(text) or "refused" in self.p.start_task(text):
             return False
-        self.lang, self.wish = language(text), None
+        self.lang, self.wish = self.language(text), None
         self._quiet()
         self._line("YOU", self._safe(text))
         self.short[self.p.current] = time.monotonic()
@@ -419,8 +446,8 @@ class Talk:
             self._quiet()
             self.say("again")
             return ""
-        if means is None or language(text) != "en":        # "stop" keeps the language
-            self.lang = language(text)
+        if means is None or self.language(text) != "en":        # "stop" keeps the language
+            self.lang = self.language(text)
         self._quiet()
         if means == "STOP" and running:
             self.wish = None
@@ -455,7 +482,7 @@ class Talk:
     def _offer(self, wish: dict[str, Any], how: str) -> None:
         """Read back what will start. Only the last piece starts it, once it was given out."""
         shown = shorter(self._safe(wish["text"]), LONGEST).rstrip(" .।")
-        id = self._say(SAY[self.lang][how].format(shown))
+        id = self._say(fixed(self.lang)[how].format(shown))
         self.queue[-1]["starts"] = True
         self.wish = {**wish, "id": id, "until": 0.0}
 
@@ -503,7 +530,7 @@ class Talk:
             r = self.p.core.give_code(c["approval"], c["mark"], c["digits"])
             self.say("once_more" if r.detail in ("BAD_CODE", "APPROVAL_EXPIRED") else "ok")
         elif digits := spoken_code(text):
-            how = SAY[self.lang]["is_it"]
+            how = fixed(self.lang)["is_it"]
             id = self._say(how.format(", ".join(digits)), how.format("•" * len(digits)))
             self.code = {"approval": a["approval_id"], "mark": a["fingerprint"],
                          "digits": digits, "id": id}
@@ -534,7 +561,7 @@ class Talk:
         """For the planner: does the person listen, and what was said before this task?"""
         if not self.on:
             return {}
-        return {"talk": True, "language": LANGUAGES[self.lang], "earlier": self.p.core.vault(task_id).mask_all(
+        return {"talk": True, "language": ALL[self.lang].name, "earlier": self.p.core.vault(task_id).mask_all(
             self.knows.setdefault(task_id, []))}
 
     def look(self, waiting: list[dict[str, Any]], question: dict[str, Any] | None) -> None:
@@ -557,14 +584,14 @@ class Talk:
             if a["fingerprint"] not in self.told:          # asked again after its time: said once
                 self.told.add(a["fingerprint"])
                 site = site_of_code(a)
-                self._say(SAY[self.lang]["code"].format(site)) if site else self.say("needs")
+                self._say(fixed(self.lang)["code"].format(site)) if site else self.say("needs")
         if question and (key := question["task_id"] + question["kind"]) not in self.told:
             self.told.add(key)
             if question["kind"] != "PLAN":
                 self.say("needs")
                 return
             lines = [self._safe(x, question["task_id"]) for x in question["lines"]]
-            self._say(" ".join([SAY[self.lang]["plan"], *(
+            self._say(" ".join([fixed(self.lang)["plan"], *(
                 x if x[-1:] in ".!?।" else x + "." for x in lines)]))
             self.plan = {"task": question["task_id"], "id": self.say("ask")}
 
@@ -579,16 +606,16 @@ class Talk:
             return
         words = shorter(self._safe(says, task_id), LONGEST) \
             if isinstance(says, str) and task_id in self.knows else ""
-        fixed = SAY[self.lang]
+        say = fixed(self.lang)
         if outcome == "COMPLETE" and words and not mostly_in(words, self.lang):
-            words = f"{fixed['done']} {words}"     # the model answered in another language
+            words = f"{say['done']} {words}"     # the model answered in another language
         if outcome == "COMPLETE":
-            self._say(words or fixed["done" if task_id in self.short else "COMPLETE"])
+            self._say(words or say["done" if task_id in self.short else "COMPLETE"])
             if self.p.core.your_turn(task_id) == "PAYMENT":
                 self.say("pay")
         elif words and not gave_up and not t.operations and not t.refused:
-            self._say(f"{fixed['answer']} {words}")
+            self._say(f"{say['answer']} {words}")
         else:                                     # only a reason for not doing it is passed on
-            self._say(f"{fixed[outcome]} {words if gave_up else ''}")
+            self._say(f"{say[outcome]} {words if gave_up else ''}")
         if self.p.core.unread(task_id):
             self.say("late")

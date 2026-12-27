@@ -31,6 +31,8 @@
 html, body, #root { height: 100%; margin: 0; overflow: hidden; background: var(--color-card); }
 html.large { font-size: 18px; }              /* everything in the full window is larger */
 html.large main { user-select: text; }
+html.large main .text-xs { font-size: .875rem; }
+html.large #task { font-size: 1.25rem; padding-block: .625rem; }
 body { font-family: var(--font-sans); color: var(--color-ink); user-select: none; }
 input:focus-visible { outline: none; }   /* the text cursor shows it */
 :focus-visible:not(input) { outline: 2px solid var(--color-pine); outline-offset: 2px; }
