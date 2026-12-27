@@ -358,6 +358,12 @@ class Whole:
             ["b2", "Hyderabad", "Bengaluru", "2027-01-15"]] and who[-1]["name"] == "Asha Rao", {
             "deskpilot_says": says, "passenger": who, "trip": trip, "paid": paid,
             "code_kept_in": kept, "model_calls": self.model_calls() - calls,
+            "steps": self.rows("SELECT tool, state FROM operations WHERE task_id = (SELECT task_id "
+                               "FROM operations ORDER BY rowid DESC LIMIT 1) ORDER BY rowid"),
+            "not_done_because": [x for x, in self.rows(
+                "SELECT json_extract(payload, '$.detail') FROM events WHERE event_type IN "
+                "('ACTION_CANCELLED', 'ACTION_FAILED', 'ACTION_UNCERTAIN') AND task_id = (SELECT "
+                "task_id FROM operations ORDER BY rowid DESC LIMIT 1) ORDER BY position")],
             "steps_saved": [r for r in self.rows(
                 "SELECT version, json_array_length(steps) FROM saved_tasks WHERE request LIKE "
                 "'%/bus/home%'")]}
