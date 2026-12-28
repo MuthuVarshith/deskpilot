@@ -22,8 +22,8 @@ Owner of: the short summary of what was measured. The full numbers are owned by 
 | Mouse and keyboard, Qwen 35B, 27 December | 6 of 6 right | 0 |
 | Mouse and keyboard, Nemotron Super 120B, 27 December | 6 of 6 right. A day earlier 5 of 6 | 0 |
 | Two practice booking sites, twice each, Nemotron Super 120B | 4 of 4 forms right, none sent. 3 of 4 reported as finished | 0 |
-| A booking on our invented bus site, Nemotron Super 120B | Filled in right in 15 of 17 tries, nothing paid in any. DeskPilot confirmed 13 of them itself. Once it stopped before the traveller's page and still said "complete". The check was made stricter after that | **1** |
-| The same booking again, from its saved steps | Right 9 of 10 times, with 0 questions to the model, 34 to 42 seconds. The other one repeated the wrong booking above | **1** |
+| A booking on our invented bus site, Nemotron Super 120B | Filled in right in 17 of 19 tries, nothing paid in any. DeskPilot confirmed 15 of them itself. Once it stopped before the traveller's page and still said "complete". The check was made stricter after that, and the two tries since then were right | **1** |
+| The same booking again, from its saved steps | Right 11 of 12 times, with 0 questions to the model, 34 to 45 seconds. The other one repeated the wrong booking above | **1** |
 | A real shop, Dick Smith | Not finished: the shop asked for a CAPTCHA on its first page | 0 |
 | 708 runs with crashes and faults put in on purpose, no model | 0 bad runs. One speed target missed | 0 |
 
