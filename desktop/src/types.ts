@@ -84,6 +84,8 @@ export type Bridge = {
   speechModels(service: string, key: string | null): Promise<{ models?: string[]; refused?: string }>;
   /** An empty `model`: DeskPilot takes the best one it knows of this service. */
   useSpeech(service: string, key: string | null, model: string): Promise<Answer>;
+  /** Opens the service's own page for keys in the person's browser. False: it could not. */
+  keyPage(service: string): Promise<boolean>;
   noSpeech(): Promise<Answer | null>;
   talkOn(): Promise<Answer | null>;
   talkOff(): Promise<unknown>;

@@ -17,6 +17,7 @@ from typing import Any, Protocol
 from ..core.ipc import framing
 from ..core.ipc.auth import Client, Role
 from ..core.ipc.server import connect
+from .outside import open_page
 
 HOST = "deskpilot.example"                        # only in this window: our own folder, no network
 PAGE = f"https://{HOST}/panel.html"
@@ -106,6 +107,7 @@ class Bridge:
             "noSpeech": self.no_speech,
             "hearOnline": lambda pcm, more: self.gateway(
                 "speech.hear", pcm=pcm, more=more is True),
+            "keyPage": self.key_page,
             "talkOnline": self.talk_online,
             "talkSay": lambda id: self.gateway("speech.say", id=id),
         }
@@ -200,6 +202,11 @@ class Bridge:
         if "refused" in r:
             return r
         return {**r, **(self.line.submit(self.ask, "speech.online", **r).result() or {})}
+
+    def key_page(self, service: Any) -> bool:
+        """The page names a service, never an address, and only DeskPilot's own list has these."""
+        return any(s["name"] == service and open_page(s["page"])
+                   for s in self.gateway("connect.services"))
 
     def talk_online(self, pcm: Any, more: Any, pause: Any) -> Any:
         """A piece of the conversation: the sound to the gateway, and its words to the core."""

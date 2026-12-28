@@ -517,11 +517,41 @@ def test_a_talk_online_in_the_window(desk):  # noqa: F811
     s.server.shutdown()
 
 
-def test_without_any_voice_the_talk_button_leads_to_the_settings(desk):  # noqa: F811
-    d = desk(agent="none", shape="full")
-    if d.page.evaluate("1") and (d.e.data.parent / "speech").exists():
-        pytest.skip("speech is set up in this test folder")
-    d.page.get_by_role("button", name="Talk with DeskPilot").click()
-    d.page.get_by_text("Voice is not set up yet.").wait_for()
-    assert d.page.get_by_label("Speech service").is_visible()
+def test_a_voice_button_without_a_voice_sets_it_up_there(desk):  # noqa: F811
+    d = desk(agent="none", shape="full", voice=False)
+    page = d.page
+    page.evaluate(PRETEND)
+    card = page.get_by_label("Set up voice", exact=True)
+    page.get_by_role("button", name="Talk with DeskPilot").click()
+    card.get_by_role("heading", name="Set up voice with Google Gemini").wait_for()
+    d.shot("voice-key")
+    on = card.get_by_role("button", name="Switch on and talk")
+    assert on.is_disabled() and card.get_by_role("button", name="Get a key").is_visible()
+    assert "cannot be masked" in card.inner_text() and not page.evaluate("tracks.length")
+    card.get_by_label("Voice key").fill("short")
+    on.click()
+    card.get_by_role("alert").wait_for()            # said there, and the talk stays off
+    assert not page.evaluate("tracks.length")
+    card.get_by_role("button", name="Another service").click()
+    page.get_by_label("Speech service").wait_for()                    # all the choices
+
+    # A service whose key is saved: one press, and the talk begins.
+    page.get_by_role("button", name="Work", exact=True).click()
+    page.evaluate("""() => { window.used = []; const dp = deskpilot;
+        dp.services = async () => [{ name: "groq", title: "Groq", page: "https://x.example",
+          key: true, hears: true, speaks: ["en"] }];
+        dp.useSpeech = async (...x) => { used.push(x); dp.talkOn = async () => ({}); return {}; }; }""")
+    page.get_by_role("button", name="Talk with DeskPilot").click()
+    card.get_by_role("heading", name="Use Groq for your voice too?").wait_for()
+    d.shot("voice-saved")
+    assert card.get_by_label("Voice key").count() == 0 and page.evaluate("used") == []
+    on.click()
+    page.get_by_role("button", name="End the talk").wait_for()
+    assert page.evaluate("used") == [["groq", None, ""]] and card.count() == 0
+    page.get_by_role("button", name="End the talk").click()
+
+    page.get_by_role("button", name="Speak").click()                  # and before they speak
+    card.get_by_role("button", name="Switch on", exact=True).wait_for()
+    assert not page.evaluate("tracks.some((t) => t.readyState === 'live')")
+    page.get_by_role("button", name="Settings").click()
     d.quit()

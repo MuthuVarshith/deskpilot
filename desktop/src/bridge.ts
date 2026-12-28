@@ -45,5 +45,5 @@ export const bridge: Bridge = {
   checkAgain: ask("checkAgain"), services: ask("services"), models: ask("models"),
   useModel: ask("useModel"), speakLanguages: ask("speakLanguages"),
   hearOnline: ask("hearOnline"), speechModels: ask("speechModels"), useSpeech: ask("useSpeech"),
-  noSpeech: ask("noSpeech"), talkOnline: ask("talkOnline"), talkSay: ask("talkSay"), quit: ask("quit"),
+  noSpeech: ask("noSpeech"), keyPage: ask("keyPage"), talkOnline: ask("talkOnline"), talkSay: ask("talkSay"), quit: ask("quit"),
 };

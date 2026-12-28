@@ -395,6 +395,66 @@ function useTitle(name: string | undefined): string {
   return title || name || "";
 }
 
+const canHear = (s: Service[]) => s.filter((x) => x.hears);
+/** The service that needs the least of them: a key that is saved already, and a voice. */
+const easiest = (s: Service[]) => { const can = canHear(s);
+  return can.find((x) => x.key && x.speaks.length) ?? can.find((x) => x.key)
+    ?? can.find((x) => x.speaks.includes("")) ?? can[0]; };
+
+/** Opens where they pressed a voice button and no voice is set up. With a saved key it takes one
+ *  press, without one a key. Nothing is sent before that press. */
+function VoiceSetup({ then, done, other, away }: { then: "talk" | "speak" | "offer";
+  done: () => void; other: () => void; away: () => void }) {
+  const [s, setS] = useState<Service | null>(null);
+  const [key, setKey] = useState("");
+  const [doing, setDoing] = useState(false);
+  const [problem, setProblem] = useState("");
+  const [again, setAgain] = useState(false);                 // the saved key did not work
+  useEffect(() => {
+    dp.services().then((x) => setS(easiest(x) ?? null))
+      .catch(() => setProblem("The list of services could not be read."));
+  }, []);
+  if (!s) return problem ? <p role="alert" className="p-1 text-sm text-red">{problem}</p> : null;
+  const title = s.title.split(" (")[0], asks = !s.key || again;
+  const use = async () => {
+    setProblem("");
+    setDoing(true);
+    const r = await dp.useSpeech(s.name, key.trim() || null, "").catch((): Answer => ({ refused: "" }));
+    setDoing(false);
+    if (r.refused === undefined) { setKey(""); return done(); }
+    if (r.refused === "KEY_REFUSED" || r.refused === "NO_KEY") setAgain(true);
+    setProblem(NOT_CONNECTED[r.refused] ?? "That did not work. Try again.");
+  };
+  const page = () => void dp.keyPage(s.name).then((ok) => { if (!ok) throw new Error(); })
+    .catch(() => setProblem(`The page could not be opened. Go to ${s.page}`));
+  return (
+    <section aria-label="Set up voice" className="rounded-xl border-2 border-pine p-3 text-sm">
+      <h2 className="text-base font-semibold">{asks ? `Set up voice with ${title}`
+        : `Use ${title} for your voice too?`}</h2>
+      <p className="mt-1">{asks ? "It needs a key from there. " : "Your key for it is saved already. "}
+        Nothing has to be downloaded.</p>
+      <form className="mt-2 space-y-2" onSubmit={(e) => { e.preventDefault(); if (!doing) void use(); }}>
+        {asks && <div className="flex gap-2">
+          <input type="password" aria-label="Voice key" value={key} autoComplete="off" className={FIELD}
+            placeholder="Paste your key here" onChange={(e) => setKey(e.target.value)} />
+          {s.page && <Button className="shrink-0" onClick={page}>Get a key</Button>}</div>}
+        <p className="text-xs text-soft">Your voice, and what DeskPilot says to you, then go to {title}.
+          A voice cannot be masked. The service may charge you, and may keep it{s.name === "gemini"
+            ? ". With a free key Google also uses it to improve its products" : ""}. You can switch it
+          off in the settings.</p>
+        <div className="flex flex-wrap items-center gap-3">
+          <button type="submit" disabled={doing || (asks && !key.trim())} className="rounded-md bg-pine
+            px-3 py-1.5 text-sm font-semibold text-pine-ink hover:opacity-90 disabled:opacity-45">
+            {doing ? "Trying it …" : then === "talk" ? "Switch on and talk" : "Switch on"}</button>
+          <button type="button" className="text-xs text-soft underline" onClick={other}>
+            Another service, or this computer only</button>
+          <button type="button" className="text-xs text-soft underline" onClick={away}>Not now</button>
+        </div>
+      </form>
+      {problem && <p role="alert" className="mt-2 text-red">{problem}</p>}
+    </section>);
+}
+
 /** Speech through the person's own AI service. It is offered first, because there is nothing to
  *  download, but it is off until they switch it on here. */
 function OnlineSpeech({ now, model, laptop, wanted }: {
@@ -412,10 +472,8 @@ function OnlineSpeech({ now, model, laptop, wanted }: {
   const bad = (why?: string) => setProblem(NOT_CONNECTED[why ?? ""] ?? "That did not work. Try again.");
   useEffect(() => {
     dp.services().then((s) => {
-      const can = s.filter((x) => x.hears);
-      setAll(can);
-      setService((old) => old || (can.find((x) => x.key && x.speaks.length) ?? can.find((x) => x.key)
-        ?? can.find((x) => x.speaks.includes("")) ?? can[0])?.name || "");
+      setAll(canHear(s));
+      setService((old) => old || easiest(s)?.name || "");
     }).catch(() => bad());
   }, [open, model]);
   const s = all.find((x) => x.name === service);
@@ -493,7 +551,7 @@ function OnlineSpeech({ now, model, laptop, wanted }: {
 }
 
 /** Connects any AI model. The key is kept only in this form until it is sent, and then cleared. */
-function Model({ now }: { now: string | null }) {
+function Model({ now, connected }: { now: string | null; connected: (s: Service | undefined) => void }) {
   const [open, setOpen] = useState(!now);
   const [all, setAll] = useState<Service[]>([]);
   const [service, setService] = useState("");
@@ -527,6 +585,7 @@ function Model({ now }: { now: string | null }) {
     setKey("");
     setSays({ good: !!r.fits, text: r.fits ? "Connected. The next task uses this model."
       : "Connected, but it did not answer in the form DeskPilot needs. Another model may do better." });
+    connected(s);
     void load();
   };
   const word = model.trim().toLowerCase();
@@ -691,7 +750,7 @@ async function record(): Promise<{ stop: () => Promise<Uint8Array> }> {
 }
 
 /** Press, speak, press again. What was heard goes into the line above. It starts nothing. */
-function Microphone({ heard, failed, using, online, noVoice }: { noVoice?: () => void;
+function Microphone({ heard, failed, using, online, noVoice, ready }: { noVoice?: () => void; ready?: boolean;
   heard: (t: string) => void; failed: (w: string) => void; using?: (on: boolean) => void;
   online?: boolean }) {                                      // the person switched that on
   const talking = useTalk().mood !== "off";                  // one microphone for one thing
@@ -708,9 +767,10 @@ function Microphone({ heard, failed, using, online, noVoice }: { noVoice?: () =>
       const pcm = await r.stop();
       await dp.listen(false);
       const a = await inParts<Heard>(pcm, online ? dp.hearOnline : dp.hear);
-      if (a.text) heard(a.text); else failed(a.refused ?? "NOTHING_HEARD");
+      if (a.text) heard(a.text);
+      else if ((a.refused ?? "") in NOT_SET_UP) noVoice ? noVoice() : failed(a.refused!);
+      else failed(a.refused ?? "NOTHING_HEARD");
       if (a.text && a.doubtful) failed("DOUBTFUL");
-      if ((a.refused ?? "") in NOT_SET_UP) noVoice?.();
     } catch { failed(""); }
     setState("off");
   };
@@ -722,6 +782,7 @@ function Microphone({ heard, failed, using, online, noVoice }: { noVoice?: () =>
   const press = async () => {
     if (state === "on") return finish();
     failed("-");
+    if (noVoice && ready === false) return noVoice();        // before they speak for nothing
     await dp.listen(true);
     try { now.current = await record(); } catch {
       await dp.listen(false);
@@ -766,11 +827,13 @@ function Panel({ v, full }: { v: View | null; full: boolean }) {
   const box = useRef<HTMLInputElement>(null);
   const busy = v?.task?.status === "RUNNING";
   const [status, tone] = line(v);
-  const [wantsVoice, setWantsVoice] = useState(false);
+  const [voice, setVoice] = useState<"" | "talk" | "speak" | "offer">("");   // its set-up is open
+  const [wantsVoice, setWantsVoice] = useState(false);       // and all its choices, in the settings
   const online = !!v?.online_speech, onScreen = v?.talk?.where === "SCREEN";
   const goesTo = useTitle(v?.online_speech?.service);
   useEffect(() => { box.current?.focus(); }, []);
-  useEffect(() => { if (t.problem in NOT_SET_UP) setShown("details"); }, [t.problem]);
+  useEffect(() => { if (t.problem in NOT_SET_UP) { setVoice("talk"); setShown(""); } }, [t.problem]);
+  useEffect(() => { if (v?.online_speech) setVoice(""); }, [!!v?.online_speech]);
   const send = async () => {
     if (!text.trim()) return;
     setProblem("");
@@ -826,14 +889,15 @@ function Panel({ v, full }: { v: View | null; full: boolean }) {
               Switch on remote debugging, start the task again, and press Allow when {browser} asks.</p>
           </section>}</>;
   const settings = <>
-    {!busy && v && <Model now={v.model} />}
+    {!busy && v && <Model now={v.model} connected={(s) => {
+      if (s?.hears && !v.online_speech && !v.laptop_speech) setVoice("offer"); }} />}
     {!busy && !!v?.tool_servers && <Tools failed={failed} />}
     <div className="mt-2 text-xs">
       <Tick on={saves ?? !!v?.saves_by_itself} set={(on) => { setSaves(on);
                   dp.saveByItself(on).catch(() => { setSaves(null); failed(""); }); }}>
                   Save finished tasks and use them again</Tick></div>
     {!!v && <OnlineSpeech now={v.online_speech} model={v.model}
-      laptop={v.laptop_speech} wanted={wantsVoice || t.problem in NOT_SET_UP} />}
+      laptop={v.laptop_speech} wanted={wantsVoice} />}
     {!!v && <Languages all={v.languages} failed={setProblem} />}</>;
   const keys = !v ? "" : v.shortcut ? `Stop: ${v.shortcut}`
                   : "The keys for Stop are used by another program. Use the Stop button.";
@@ -860,8 +924,14 @@ function Panel({ v, full }: { v: View | null; full: boolean }) {
             ? "Nothing you say is sent while a website waits for you."
             : `Online: your voice goes to ${goesTo}.`}</p>}
         </section>);
-  const trouble = (problem || t.problem) && <p role="alert" className="mb-1 px-1 text-sm text-red">
-        {problem || (REFUSED[t.problem] ?? REFUSED["TALK"])}</p>;
+  const said = problem || (t.problem in NOT_SET_UP && !busy ? "" : t.problem && (REFUSED[t.problem] ?? REFUSED["TALK"]));
+  const away = () => { setVoice(""); t.forget(); };
+  const trouble = <>
+    {said && <p role="alert" className="mb-1 px-1 text-sm text-red">{said}</p>}
+    {voice && !busy && <div className="mb-2"><VoiceSetup then={voice} away={away}
+      other={() => { away(); setWantsVoice(true); setShown("details"); }}
+      done={() => { away(); if (voice === "talk") void t.press();
+        else setNote("Voice is on. Press the microphone and speak."); }} /></div>}</>;
   const write = <>
     {!busy && <div className="flex items-center gap-2">
         {!full && <span className="drag"><Mark tone="text-pine" busy={false} size={30} /></span>}
@@ -874,7 +944,7 @@ function Panel({ v, full }: { v: View | null; full: boolean }) {
             if (e.key === "Escape" && !full) dp.setShape("bar"); }}
           className="min-w-0 flex-1 bg-transparent py-1.5 text-[.9375rem] outline-none
             placeholder:text-soft" />
-        <Microphone noVoice={() => { setWantsVoice(true); setShown("details"); }} heard={(t) => { setText((old) => (old.trim() ? `${old.trim()} ` : "") + t);
+        <Microphone ready={!v || !!v.online_speech || v.laptop_speech} noVoice={() => { setProblem(""); setVoice("speak"); setShown(""); }} heard={(t) => { setText((old) => (old.trim() ? `${old.trim()} ` : "") + t);
             box.current?.focus(); }}
           online={!!v?.online_speech}
           failed={(w) => setProblem(w === "-" ? "" : REFUSED[w] ?? NOT_CONNECTED[w]

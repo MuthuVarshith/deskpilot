@@ -201,8 +201,13 @@ def desk(env, browser_tool):
     made = []
 
     def new(count=2, mode="M1", agent="", script=None, settings=None, shell_start=None,
-            change=None, shape="bar", **kw):
+            change=None, shape="bar", voice=True, **kw):
         e = env(mode, **kw)
+        if voice:                                  # the models themselves are stand-ins (hears)
+            for name in ("tokens.txt", "rasa/tokens.txt"):
+                f = e.data.parent / "speech" / name
+                f.parent.mkdir(parents=True, exist_ok=True)
+                f.write_text("x")
         make_sheet(e.docs / "in.xlsx", people_for(1, count))
         what = {"sheet": str(e.docs / "in.xlsx"), "report": str(e.docs / "out.csv"),
                 "send": agent == "send"}
@@ -514,7 +519,7 @@ def test_the_page_has_no_power_of_its_own(desk):
     assert d.page.evaluate("[typeof require, typeof process, typeof module]") == ["undefined"] * 3
     names = d.page.evaluate("Object.keys(window.deskpilot).sort()")
     assert names == ["allowTool", "blockTool", "checkAgain", "clearStop", "decide", "forget",
-                     "giveCode", "goOn", "hear", "hearOnline", "listen", "models", "noSpeech", "onShape",
+                     "giveCode", "goOn", "hear", "hearOnline", "keyPage", "listen", "models", "noSpeech", "onShape",
                      "onView",
                      "planTask", "quit",
                      "runNow", "runSaved", "save", "saveByItself", "services", "setShape", "setSize",

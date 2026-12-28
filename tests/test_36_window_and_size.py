@@ -44,6 +44,18 @@ def bridge(monkeypatch):
     return b
 
 
+def test_a_page_for_a_key_is_opened_by_the_name_of_the_service(bridge, monkeypatch):
+    from deskpilot.shell import bridge as module, outside
+    opened = []
+    monkeypatch.setattr(module, "open_page", lambda page: opened.append(page) or True)
+    monkeypatch.setattr(bridge, "gateway", lambda method: [
+        {"name": "gemini", "page": "https://aistudio.google.com/apikey"}, {"name": "x", "page": ""}])
+    assert bridge.key_page("gemini") is True and opened == ["https://aistudio.google.com/apikey"]
+    assert not bridge.key_page("https://evil.example") and not bridge.key_page(None)
+    assert len(opened) == 1
+    assert not outside.open_page("") and not outside.open_page("file:///C:/x.exe")
+
+
 def test_the_page_can_only_call_what_is_listed(bridge):
     for name in ("ask", "lost", "leave", "__init__", "stop.clear", "approval.decide", "eval", ""):
         bridge.say(id=1, name=name, args=[])
