@@ -3,6 +3,7 @@ that the person types passes neither the core nor the agent. The agent's channel
 
 An answer never holds a key, and never the words of a service."""
 
+import time
 from typing import Any
 
 import keyring
@@ -11,7 +12,7 @@ from ..core.privacy.detectors import scan
 from . import keys
 from .addresses import BadAddress, name_for, split
 from .gateway import Gateway, ProviderError
-from .picking import TRIES, fitting
+from .picking import LONG_ENOUGH, TRIES, fitting
 from .providers import LOCAL, PROVIDERS, HttpProvider, make
 
 
@@ -81,9 +82,13 @@ class Connecting:
 
     @staticmethod
     def first_that_works(provider: HttpProvider, tries: list[str]) -> tuple[str, dict[str, Any]]:
-        """Only fixed, invented text is sent. One that answers in another form is the last resort."""
-        answered, why = None, "NO_MODEL_NAME"
+        """Only fixed, invented text is sent. A model that is not open to this key, has no requests
+        left or does not answer is passed over. One that answers in another form is the last
+        resort."""
+        answered, why, begun = None, "NO_MODEL_NAME", time.monotonic()
         for i, name in enumerate(tries):
+            if i and time.monotonic() - begun > LONG_ENOUGH:
+                break
             found = provider.probe(name)
             if found["text"] and found["structured"]:
                 return name, found

@@ -12,7 +12,9 @@ https://api-docs.deepseek.com/
 
 import re
 
-TRIES = 3                                         # models asked in one go, at most
+TRIES = 6                                         # models asked in one go, at most
+LONG_ENOUGH = 100.0                               # seconds after which no further one is asked
+EARLY = re.compile(r"preview|\bexp\b|experimental|\bbeta\b", re.I)
 # Made for something else than reading a text and answering with one step.
 OTHER_WORK = re.compile(
     r"embed|bge-|e5-|gte-|retriev|rerank|reward|guard|safety|moderation|detect|\bpii\b|parse|ocr"
@@ -50,8 +52,9 @@ def fitting(service: str, models: list[str]) -> tuple[list[str], int]:
     families = [sorted((m for m in can if re.search(p, m, re.I)), key=newness, reverse=True)
                 for p in FIRST.get(service, ())]
     # The newest of each family, then what is left of them: if a whole family is not open to this
-    # account, the next try is another one.
-    first = list(dict.fromkeys([f[0] for f in families if f] + [m for f in families for m in f[1:]]))
+    # account, the next try is another one. A preview comes after everything stable.
+    first = sorted(dict.fromkeys([f[0] for f in families if f] + [m for f in families for m in f[1:]]),
+                   key=lambda m: bool(EARLY.search(m)))
     if not first and len(can) == 1:               # such as a program here that holds one model
         first = can[:]
     return first + [m for m in can if m not in first], len(first)

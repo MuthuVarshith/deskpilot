@@ -16,7 +16,7 @@ from .core.privacy.detectors import scan
 from .model_gateway import keys
 from .model_gateway.addresses import BadAddress, name_for
 from .model_gateway.gateway import ProviderError
-from .model_gateway.hearing import WAIT, as_wav, tone, try_voice
+from .model_gateway.hearing import try_ear, try_voice
 from .model_gateway.picking import fitting
 from .model_gateway.providers import LOCAL, PROVIDERS, HttpProvider, make
 
@@ -222,8 +222,7 @@ def online_voice() -> bool:
     if input("Use it for your voice? (y/n) ").strip().lower() not in ("y", "yes"):
         return False
     try:
-        ear = provider.best_ear()
-        provider.hear(ear, as_wav(tone()), WAIT)
+        ear = try_ear(provider)
     except ProviderError as exc:
         print("That did not work.", WHY.get(exc.kind, exc.kind))
         return False

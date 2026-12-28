@@ -14,6 +14,7 @@ import io
 import math
 import sys
 import threading
+import time
 import unicodedata
 import uuid
 import wave
@@ -25,6 +26,7 @@ from ..core.privacy.detectors import scan
 from . import keys
 from .connecting import Connecting
 from .gateway import ProviderError
+from .picking import LONG_ENOUGH, TRIES
 from .providers import HttpProvider
 
 RATE, LONGEST = 16000, 30                          # sounds a second, seconds
@@ -58,14 +60,34 @@ def loudest(pcm: bytes) -> int:
     return max(max(sound), -min(sound))
 
 
+def try_ear(provider: HttpProvider) -> str:
+    """The first suggested model that takes a made tone. One that is not open to this key or has
+    no requests left is passed over. No sound of a person is used for this."""
+    why, begun = ProviderError("NO_MODEL_NAME"), time.monotonic()
+    for i, name in enumerate(provider.ears()[:TRIES]):
+        if i and time.monotonic() - begun > LONG_ENOUGH:
+            break
+        try:
+            provider.hear(name, as_wav(tone()), WAIT)
+            return name
+        except ProviderError as exc:
+            why = exc if i == 0 else why
+    raise why
+
+
 def try_voice(provider: HttpProvider) -> str:
     """The model that speaks, if one does. Without it Windows speaks, or the text is shown."""
     try:
-        if voice := provider.best_mouth():
-            provider.speak(voice, "Hello.", "en", SOON)
-        return voice
+        found = provider.mouths()[:3]
     except ProviderError:
         return ""
+    for name in found:
+        try:
+            provider.speak(name, "Hello.", "en", SOON)
+            return name
+        except ProviderError:
+            pass
+    return ""
 
 
 class Hearing:
@@ -98,11 +120,14 @@ class Hearing:
         """Nothing is changed unless the service took a made tone. The key is saved only then."""
         def what():
             provider, account = self._provider(service, key)
-            wanted = model.strip() or provider.best_ear()
-            if not wanted or len(wanted) > 200 or not wanted.isprintable() \
+            wanted = model.strip()
+            if len(wanted) > 200 or not wanted.isprintable() \
                     or any(h.kind == "API_KEY" for h in scan(wanted)):
                 raise ProviderError("NO_MODEL_NAME")
-            provider.hear(wanted, as_wav(tone()), WAIT)
+            if wanted:
+                provider.hear(wanted, as_wav(tone()), WAIT)
+            else:
+                wanted = try_ear(provider)
             if account:
                 keys.store().set_password(keys.SERVICE, account, key.strip())
             self.chosen = {"service": service, "model": wanted}

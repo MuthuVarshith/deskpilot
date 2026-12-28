@@ -12,7 +12,7 @@ from deskpilot.core.main import Program
 from deskpilot.core.talk import SAY
 from deskpilot.model_gateway.gateway import ProviderError
 from deskpilot.model_gateway.hearing import LONGEST, RATE, Hearing, as_wav, tone
-from deskpilot.model_gateway.providers import PROVIDERS, newest_mouth
+from deskpilot.model_gateway.providers import PROVIDERS, google_mouths
 from deskpilot.model_gateway.sound import Sound, from_wav
 from tests.test_16_providers import (  # noqa: F401
     ADDRESS,
@@ -247,14 +247,29 @@ def test_the_model_that_is_taken_if_none_is_named(own, monkeypatch, found, ear):
 
 
 def test_the_newest_of_googles_voices():
-    assert newest_mouth(["gemini-3.8-flash-tts", "gemini-3.8-flash-lite-tts", "gemini-3.5-flash",
-                         "gemini-3.1-flash-tts-preview"]) == "gemini-3.8-flash-lite-tts"
-    assert newest_mouth(["gemini-3.5-flash"]) == ""
+    assert google_mouths(["gemini-3.9-flash-tts-preview", "gemini-2.5-pro-preview-tts",
+                          "gemini-3.8-flash-tts", "gemini-3.8-flash-lite-tts", "gemini-3.5-flash"]) \
+        == ["gemini-3.8-flash-lite-tts", "gemini-3.8-flash-tts", "gemini-3.9-flash-tts-preview",
+            "gemini-2.5-pro-preview-tts"]
+    assert google_mouths(["gemini-3.5-flash"]) == []
+
+
+def test_a_speech_model_without_requests_is_passed_over(hearing, own, monkeypatch):  # noqa: F811
+    """Models of the service: the first two are not open to this key, the third takes the tone."""
+    monkeypatch.setattr(type(own.provider), "voices", {"en": "v"})
+    monkeypatch.setattr(type(own.provider), "mouths", lambda self: ["one", "two"])
+    listed = {"data": [{"id": n} for n in ("whisper-1", "whisper-large-v3", "gpt-transcribe")]}
+    own.script = [(200, {}, listed), (429, {}, {}), (404, {}, {}), (200, {}, {"text": ""}),
+                  (429, {}, {}), (200, {}, wav())]
+    assert hearing.use("mine", "", KEY) == {"service": "mine", "model": "whisper-1", "voice": "two"}
+    own.script = [(200, {}, listed), (429, {}, {}), (404, {}, {}), (503, {}, {})]
+    assert hearing.use("mine", "", KEY) == {"refused": "RATE_LIMITED"}
+    assert hearing.chosen["model"] == "whisper-1"                  # nothing was changed
 
 
 def test_what_is_said_comes_from_the_core_and_is_sent_once(hearing, own, monkeypatch):  # noqa: F811
     monkeypatch.setattr(type(own.provider), "voices", {"en": "v"})
-    monkeypatch.setattr(type(own.provider), "best_mouth", lambda self: "mouth")
+    monkeypatch.setattr(type(own.provider), "mouths", lambda self: ["mouth"])
     ready = {"a": {"text": "I opened it.", "lang": "en", "again": False},
              "ok": {"text": "Okay.", "lang": "en", "again": True},
              "key": {"text": f"The key is {KEY}", "lang": "en", "again": False},
@@ -279,7 +294,7 @@ def test_what_is_said_comes_from_the_core_and_is_sent_once(hearing, own, monkeyp
 
 def test_a_service_whose_voice_fails_still_listens(hearing, own, monkeypatch):  # noqa: F811
     monkeypatch.setattr(type(own.provider), "voices", {"en": "v"})
-    monkeypatch.setattr(type(own.provider), "best_mouth", lambda self: "mouth")
+    monkeypatch.setattr(type(own.provider), "mouths", lambda self: ["mouth"])
     own.script = [(200, {}, {"text": ""}), (400, {}, {})]
     assert hearing.use("mine", "w", KEY) == {"service": "mine", "model": "w"}
     assert hearing.say("a") == {"refused": "CANNOT_SPEAK"}

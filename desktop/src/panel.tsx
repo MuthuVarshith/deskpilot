@@ -342,7 +342,8 @@ const NOT_CONNECTED: Record<string, string> = {
   KEY_REFUSED: "The service refused the key.",
   NO_CREDIT: "Your account at the service has no credit left.",
   REJECTED: "The service refused this. Check the model name, and whether your account may use it.",
-  RATE_LIMITED: "The service says there were too many requests. Try again later.",
+  RATE_LIMITED: "The service says there were too many requests. With a free key that can also mean "
+    + "that this model is not open to you. Try another model, or try again later.",
   TIMEOUT: "The answer took too long.",
   UNAVAILABLE: "It could not be reached. For a model on this computer, start its program first.",
   NOT_ON_THIS_COMPUTER: "Ollama runs this model in its cloud, not on this computer.",
@@ -376,6 +377,15 @@ const NOT_DONE: Record<string, string> = {
   REPEATS_ITSELF: "The AI model tried the same thing again and again.",
   TOO_MANY_STEPS: "It took too many steps.",
 };
+
+/** Why none of several models worked, from the answer of the one that fits best. */
+const WHY: Record<string, string> = {
+  RATE_LIMITED: "The service says there were too many requests, or your account has no free requests "
+    + "for them. Wait a minute and try again, or look at your plan and limits at the service.",
+  REJECTED: "The service refused them. Your account may not be allowed to use them.",
+  BAD_OUTPUT: "They answered, but not as expected.",
+};
+const NONE = new Set(Object.keys(WHY));
 
 /** Which languages the person speaks. More than they need makes mistakes harder to notice. */
 function Languages({ all, failed }: { all: Language[]; failed: (why: string) => void }) {
@@ -445,7 +455,8 @@ function VoiceSetup({ then, done, other, away }: { then: "talk" | "speak" | "off
     setDoing(false);
     if (r.refused === undefined) { setKey(""); return done(); }
     if (r.refused === "KEY_REFUSED" || r.refused === "NO_KEY") setAgain(true);
-    setProblem(NOT_CONNECTED[r.refused] ?? "That did not work. Try again.");
+    setProblem(NONE.has(r.refused) ? `DeskPilot tried the speech models of ${title}, and none of them `
+      + `worked with this key. ${WHY[r.refused]}` : NOT_CONNECTED[r.refused] ?? "That did not work. Try again.");
   };
   const page = () => void dp.keyPage(s.name).then((ok) => { if (!ok) throw new Error(); })
     .catch(() => setProblem(`The page could not be opened. Go to ${s.page}`));
@@ -613,6 +624,8 @@ function Model({ now, connected }: { now: string | null; connected: (s: Service 
     setDoing("");
     if (r.refused !== undefined) {
       if (r.refused === "NO_MODEL_NAME" && !mine) void list();  // it could not choose by itself
+      if (!model.trim() && NONE.has(r.refused)) return setSays({ good: false, text: `DeskPilot tried `
+        + `the models that fit, and none of them worked with this key. ${WHY[r.refused]}` });
       return bad(r.refused);
     }
     setKey("");

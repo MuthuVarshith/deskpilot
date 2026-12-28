@@ -18,8 +18,8 @@ GOOGLE = ["antigravity-preview-05-2026", "antigravity-preview-latest", "aqa",
 
 def test_only_fitting_models_and_the_newest_quick_one_first():
     fits, first = fitting("gemini", GOOGLE)
-    assert fits[:4] == ["gemini-3.10-flash", "gemini-3.5-flash-lite", "gemini-3-flash-preview",
-                        "gemini-3.8-flash"]
+    assert fits[:6] == ["gemini-3.10-flash", "gemini-3.5-flash-lite", "gemini-3.8-flash",
+                        "gemini-3.5-flash", "gemini-2.5-flash", "gemini-3-flash-preview"]
     assert first == 6 and set(fits[first:]) == {"gemini-2.5-pro", "gemini-flash-latest",
                                                 "gemma-4-31b-it"}
 
@@ -75,3 +75,9 @@ def test_if_none_works_the_reason_of_the_suggested_one_is_told(answers, why):
     with pytest.raises(ProviderError) as e:
         Connecting.first_that_works(Service(answers), list(answers))
     assert e.value.kind == why
+
+
+def test_a_stable_model_comes_before_a_preview_and_a_picture_model_never():
+    fits, first = fitting("gemini", ["gemini-3.1-flash-image-preview", "gemini-3.9-flash-preview",
+                                     "gemini-3.5-flash-lite"])
+    assert fits == ["gemini-3.5-flash-lite", "gemini-3.9-flash-preview"] and first == 2
