@@ -121,7 +121,7 @@ If you use NVIDIA's free trial, its terms exclude production use and personal or
 
 DeskPilot is at version 0.1.0, an early version. It was tried on Windows test machines in the cloud with invented data. What it got right and wrong is in [RESULTS.md](docs/RESULTS.md).
 
-It can still make mistakes. In the tests it sometimes did not finish, and in 3 of 90 office tasks it said "complete" when the result was not right. Look at the result of anything important yourself.
+It can still make mistakes. In the tests it sometimes did not finish, and in 3 of 90 office tasks and 1 of 17 bookings it said "complete" when the result was not right. The cause in the booking was found and corrected. Look at the result of anything important yourself.
 
 Not tested yet:
 

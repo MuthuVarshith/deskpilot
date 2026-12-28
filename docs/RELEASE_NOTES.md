@@ -38,6 +38,10 @@ The lists of words are not complete, and a page can disguise a paying button. Do
 - New tasks need an AI model: your own API key for one of ten well-known services or any service with an OpenAI-style address, or a model on your own computer (Ollama, LM Studio, llama.cpp). Choose it in "Set up DeskPilot" or in the window under Settings.
 - A provider's own terms apply. NVIDIA's trial terms, for example, exclude production use and personal or confidential data.
 
+## It can be wrong
+
+In the tests DeskPilot sometimes did not finish a task. In 3 of 90 office tasks and 1 of 17 bookings on an invented site it said "complete" when the result was not right. The cause in the booking is corrected. Look at the result of anything important yourself.
+
 ## Not tested
 
 - Windows 10 and 11 with the installer. The tests ran on GitHub's Windows Server 2025 machines, and there was one short try on a Windows 11 laptop without an AI model.
