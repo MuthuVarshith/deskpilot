@@ -31,7 +31,7 @@ SITES = {                                          # the address, and what its t
     "whatsapp": ("https://web.whatsapp.com/", "WhatsApp"),
 }
 NAMES = {                                         # the third to fifth: what the speech model wrote for it
-    "notepad": "notepad|note pad|notebad|notecad|notyard|नोटपैड|नोट पैड|నోట్‌ప్యాడ్|నోట్ ప్యాడ్|ನೋಟ್‌ಪ್ಯಾಡ್|ನೋಟ್ ಪ್ಯಾಡ್",
+    "notepad": "notepad|note pad|notebad|notebared|notecad|notyard|नोटपैड|नोट पैड|నోట్‌ప్యాడ్|నోట్ ప్యాడ్|ನೋಟ್‌ಪ್ಯಾಡ್|ನೋಟ್ ಪ್ಯಾಡ್",
     "calculator": "calculator|कैलकुलेटर|కాలిక్యులేటర్|క్యాలిక్యులేటర్|ಕ್ಯಾಲ್ಕುಲೇಟರ್",
     "explorer": "file explorer|explorer|फाइल एक्सप्लोरर|ఫైల్ ఎక్స్‌ప్లోరర్|ಫೈಲ್ ಎಕ್ಸ್‌ಪ್ಲೋರರ್",
     "chrome": "chrome|google chrome|क्रोम|गूगल क्रोम|క్రోమ్|గూగుల్ క్రోమ్|ಕ್ರೋಮ್|ಗೂಗಲ್ ಕ್ರೋಮ್",

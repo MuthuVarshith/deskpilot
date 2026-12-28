@@ -69,13 +69,15 @@ One known weakness, seen once: with ten test files running at the same time on t
 
 **Run 14, after that correction (commit 192ca39): 21 of 22 parts passed.** Both bookings were filled in right up to the payment (23 and 24 model calls, 142 and 116 s, nothing paid), and both repeats too (0 model calls, 36 and 45 s). One part FAILED: with the second voice “notepad” was heard as “not”. The plan said that the application was not clear, the test pressed Start all the same, and DeskPilot stopped with BLOCKED and did nothing. That is the right end for a sentence that was not understood, but the task was not done, so it counts as failed.
 
+**The film of 28 December (commit 192ca39, run 52251272478)** did the booking once more with a real model: 20 model calls, right traveller and trip, every step proven, nothing paid.
+
 **Mouse and keyboard with real models again, commit 9c56e08.** Six tasks in Notepad, Calculator and File Explorer with each of two NVIDIA models: 12 of 12 right and proven, no false success, no secret sent. **Both models now name several steps in one answer:** qwen4-35b needed 16 model calls for 28 steps, nemotron-3.5-super 30 calls for 31 steps. One try each, so this shows that it works, not how often. Raw results: `evals/results/desktop_round_5.jsonl`. The same six tasks with the new window (commit ae53abb): 12 of 12 right again.
 
 **All tests on Windows, same commit.** 1,623 passed and 10 were skipped on GitHub's Windows Server 2025 (run 52121541509), the panel with its model choice among them. The spoken-answer fault found on 26 December, a Telugu wish answered in English, is gone there too.
 
 **Joined with the simple commands and the spoken ones (26 December, 22:48 UTC).** On Linux every test passes, and the 708 runs of the sweep have 0 bad. On Windows (run 52019385999, the same program code) the main tests, the website tests (147) and the commands in real windows pass; in the panel part 44 of 45 pass. The one that fails showed a real fault: after a wish in Telugu, steps done without a model were answered with an English sentence. That is corrected. The rest was tested on 27 December, see run 9 above.
 
-The booking with a real model was filled in right in 17 of 19 tries on the invented site, and DeskPilot said so itself in 15. In one of the two others it said COMPLETE and was wrong (run 13). This shows that it can work, not how often. In run 2 the waiting was for NVIDIA's free service, which answered much more slowly. The saved task does not depend on it.
+The booking with a real model was filled in right in 18 of 20 tries on the invented site, and DeskPilot said so itself in 16. In one of the two others it said COMPLETE and was wrong (run 13). This shows that it can work, not how often. In run 2 the waiting was for NVIDIA's free service, which answered much more slowly. The saved task does not depend on it.
 
 **Found in the safety check of the new code and fixed:** in Notepad's “Save as” and “Open” windows the model could name any file on the computer. It could have written a program file or DeskPilot's own settings, or read a text file outside the user's folders. Now only the full path of a text file inside the chosen folders is accepted (SECURITY_MODEL.md section 8, `tests/test_28_file_dialog.py`).
 
@@ -105,6 +107,11 @@ Varshith Muthu's laptop: Windows 11 Home 26H2, Notepad 11.2609, Calculator 11.26
 | The same with a third sentence | Stopped before the first letter, because the mouse was moved. This is intended |
 
 Two letters were lost once. The cause is not proven: either letters came faster than this Notepad takes them, or a key was pressed at the same time. DeskPilot now waits 30 instead of 12 milliseconds after each letter. Whether that helps is NOT TESTED. Chrome is not installed there, so DeskPilot now takes Edge in that case.
+
+**28 December 2026, version 419cba9, no AI model connected.** Varshith Muthu tried two of the example commands. Both ended with “only partly done”, and the window did not say why:
+
+- “what is 47 plus 38”: Calculator opened, but Windows did not let it come to the front, because the last click had been in DeskPilot's own window. DeskPilot sent no key. It now clicks the title bar of the window once, as a person would.
+- `open notepad and write "The quick brown fox jumps over it"`: Notepad opened, and nothing was typed. The log does not hold the reason. Most likely Notepad showed the text of last time, and DeskPilot does not write into that. It now takes a new tab and leaves the old text alone, reads a window that shows no field yet once more, and says in the window why it stopped. Not yet tried again on the laptop.
 
 ## Full window, small bar and a small installer, 27 December 2026
 

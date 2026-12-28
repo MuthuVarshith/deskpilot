@@ -251,7 +251,7 @@ The core compares the whole request with a fixed list of sentences in English, H
 
 Words around a command that change nothing, such as “please”, “now”, “for me” or “hey DeskPilot”, are left out first. If Notepad opens with the text of last time, as in Windows 11, the command takes a new tab with Ctrl+N and leaves that text alone. If the new window shows no text field yet, it is read once more. Each of the two is done once and needs its own proof.
 
-No English word is guessed and no spelling is corrected. Only the three words that the speech model was seen to write for Notepad (“notebad”, “notecad”, “notyard”) are in the list too; no other program has such a name. Everything else goes to the model as before. These steps pass the same gateway and need the same evidence.
+No English word is guessed and no spelling is corrected. Only the four words that the speech model was seen to write for Notepad (“notebad”, “notebared”, “notecad”, “notyard”) are in the list too; no other program has such a name. Everything else goes to the model as before. These steps pass the same gateway and need the same evidence.
 
 - **Order.** A command for the window in front comes first. Then a saved task. Then the other exact commands, but only if the person taught nothing that might matter. Then the model.
 - **They are not saved** as tasks, because they never need a model.

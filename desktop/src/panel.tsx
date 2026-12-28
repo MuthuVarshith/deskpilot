@@ -665,6 +665,8 @@ function line(v: View | null): [string, string] {
     return ["Filled in. Check it and pay in the browser", "text-pine"];
   if (v.talk?.on && v.task.status === "BLOCKED" && !v.task.steps.length)
     return ["Nothing was done", "text-soft"];                 // often only a question was answered
+  if (v.task.status === "COMPLETE" && v.task.steps.some((s) => s.state !== "VERIFIED"))
+    return ["Done, and the result is proven", "text-pine"];   // an earlier try did not work
   if (v.task.status !== "RUNNING") return OUTCOMES[v.task.status] ?? [words(v.task.status), "text-soft"];
   if (v.task.repeats) return ["Repeating steps I learned", "text-pine"];
   const last = v.task.steps.at(-1);
