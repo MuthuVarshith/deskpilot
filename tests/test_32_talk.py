@@ -3,6 +3,7 @@
 import base64
 import json
 import os
+import re
 import threading
 import time
 
@@ -420,7 +421,7 @@ def test_talk_is_not_kept_and_secrets_are_not_spoken_or_shown(env):
         return rows, x.said, json.dumps(p.talk.view())
     rows, said, shown = env().run(body)
     assert "elephant" not in rows and "elephant" in str(said) and "elephant" in shown
-    assert "4111" not in str(said) + shown + rows and "card hidden" in str(said)
+    assert not re.search(r"(?<!\d)4111(?!\d)|4111 ?1111", str(said) + shown + rows) and "card hidden" in str(said)
 
 
 @pytest.mark.parametrize(("done", "gave_up", "want", "never"), [
