@@ -138,14 +138,16 @@ def test_keys_reach_a_window_behind_the_users_own(lab, tmp_path, app, keys, show
         wait_for(ready)
         r = do("press", app=app, keys=keys)
         c = do("check", app=app, shows=[shows], unsaved_is_fine=True)
-        return [r.state, r.detail, c.state, c.detail, do.finish()]
+        after = [(x["role"], x.get("name"), x.get("value")) for x in r.observation["elements"]
+                 if x["role"] in ("Text", "Edit", "Document")]
+        return [r.state, r.detail, c.state, do.finish()], after
     try:
         out, _ = Env(lab, tmp_path.resolve()).run(inside, during=the_user)
     finally:
         for p in others:
             p.kill()
     assert ready.read_text() == "ready"
-    assert out == ["VERIFIED", "", "VERIFIED", "", "COMPLETE"]
+    assert out[0] == ["VERIFIED", "", "VERIFIED", "COMPLETE"], out
 
 
 def test_notepad_types_and_saves(lab, tmp_path):

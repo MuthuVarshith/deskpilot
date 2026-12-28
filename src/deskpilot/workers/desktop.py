@@ -91,6 +91,12 @@ class INPUT(ctypes.Structure):
     _fields_ = [("type", wt.DWORD), ("u", _U)]
 
 
+class GuiThread(ctypes.Structure):
+    _fields_ = [("size", wt.DWORD), ("flags", wt.DWORD), ("active", wt.HWND), ("focus", wt.HWND),
+                ("capture", wt.HWND), ("menu", wt.HWND), ("moving", wt.HWND), ("caret", wt.HWND),
+                ("where", wt.RECT)]
+
+
 def send(*inputs: INPUT) -> None:
     a = (INPUT * len(inputs))(*inputs)
     if user32.SendInput(len(inputs), a, ctypes.sizeof(INPUT)) != len(inputs):
@@ -644,6 +650,18 @@ class Desktop:
     def _in_front(self, req: dict[str, Any]) -> bool:
         return win32gui.GetForegroundWindow() in self.group(req)
 
+    @staticmethod
+    def _wait_for_keyboard() -> None:
+        """A window that has just come to the front may not take keys yet: the first would be lost."""
+        info, limit = GuiThread(), time.monotonic() + 1.0
+        info.size = ctypes.sizeof(info)
+        while time.monotonic() < limit:
+            # 0 is the thread of the window in front. GUI_INMOVESIZE: its title bar is still held.
+            if user32.GetGUIThreadInfo(0, ctypes.byref(info)) and info.focus \
+                    and not info.flags & 0x02:
+                return
+            time.sleep(0.03)
+
     def _press(self, req: dict[str, Any], keys: list[str], may_send) -> None:
         for i, k in enumerate(keys):
             if not may_send() or not self._in_front(req):
@@ -717,5 +735,6 @@ class Desktop:
                 if not self._in_front(req) and (spot := self._title_bar(front[0])):
                     self._click_at(*spot, front[0], may_send)
                     time.sleep(0.15)
+                self._wait_for_keyboard()
             self._press(req, req["keys"], may_send)
         return self._act(what)
