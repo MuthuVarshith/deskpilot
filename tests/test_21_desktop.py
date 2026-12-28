@@ -107,6 +107,19 @@ def test_an_old_screen_number_is_refused_and_the_new_screen_comes_back(env):
     assert on(env, body, fake) == 2
 
 
+def test_a_change_by_someone_else_is_no_proof_of_keys_that_were_not_sent(env):
+    """Seen on 28 December 2026 in the older Calculator: nothing was sent, its menus went away, and
+    the step counted as VERIFIED."""
+    fake = FakeDesktop()
+    fake.hand, fake.meanwhile = 1, "9"
+
+    def body(do, core):
+        do("open", app="calculator")
+        r = do("press", app="calculator", keys=["1", "2"])
+        return [r.state, r.detail, r.effect, fake.shown]
+    assert on(env, body, fake) == ["UNCERTAIN", "USER_MOVED_THE_MOUSE", "UNKNOWN", "09"]
+
+
 def test_a_window_that_lost_the_keyboard_is_the_same_window(env):
     """On 28 December 2026: Calculator was opened, then another window came to the front."""
     fake = FakeDesktop()

@@ -791,6 +791,10 @@ class Core:
                 and op.driver and op.driver["outcome"] == "NOT_SENT":
             # Two signs agree: nothing was pressed, and the application looks as before.
             v = Verdict("FAILED", v.grade, "ABSENT", detail=op.driver["detail_code"])
+        elif v.state == "VERIFIED" and expected == {"changed": True} \
+                and op.driver and op.driver["outcome"] == "NOT_SENT":
+            # It looks different, but not through this step: another window or the person did it.
+            v = Verdict("UNCERTAIN", v.grade, "UNKNOWN", detail=op.driver["detail_code"])
         order = "DCBA"
         if v.state == "VERIFIED" and order.index(v.grade.value) > order.index(tool.max_grade):
             g = type(v.grade)(tool.max_grade)

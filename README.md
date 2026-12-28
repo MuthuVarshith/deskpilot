@@ -125,7 +125,7 @@ It can still make mistakes. In the tests it sometimes did not finish, and in 3 o
 
 Not tested yet:
 
-- Windows 10, and the finished installer on Windows 11. A first short try on a normal Windows 11 laptop, without an AI model, worked in Calculator. In Notepad two letters were lost once, and DeskPilot noticed it and said it was not sure. It now types more slowly; whether that helps is not confirmed yet.
+- Windows 10, and the finished installer on Windows 11. Short tries on one Windows 11 laptop worked in part. Several commands failed there, and what was corrected since is in [PROGRESS.md](docs/PROGRESS.md). In Notepad two letters were lost once, and DeskPilot noticed it and said it was not sure. It now types more slowly; whether that helps is not confirmed yet.
 - A person's own voice, a real microphone, or noise in a room.
 - Online speech with any real service or language. It was tried only against stand-ins.
 - A real shop or booking site beyond its first page, and Chrome's own permission questions in a normal profile.

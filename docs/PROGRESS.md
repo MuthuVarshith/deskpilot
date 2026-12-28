@@ -125,10 +125,10 @@ Two letters were lost once. The cause is not proven: either letters came faster 
 
 | | Windows 11 machine (run started by hand) | Windows Server 2025 machine |
 | --- | --- | --- |
-| Calculator, 12*34= | PASS, 408 proven | **FAIL.** The older Calculator comes to the front and still shows 0. DeskPilot says “only partly done”. Cause not known |
+| Calculator, 12*34= | PASS, 408 proven | **FAIL.** The older Calculator comes to the front, and the other window takes the front back 8 milliseconds later. No key is sent, and DeskPilot says “only partly done”. Not solved |
 | Notepad, 42 | PASS | PASS |
 
-The test also found that DeskPilot took a window that had only lost the keyboard for a changed window, and stopped. Corrected. On the Windows 11 machine three other tests failed in the first run and one in the second, and not the same ones: the mouse moved by itself, a notice covered the text field, a file name was not typed right. DeskPilot stopped each time and claimed nothing.
+The test also found a wrong proof: no key was sent, but the menus of that Calculator had gone away, and the step counted as VERIFIED because the window looked different. The task itself did not count as complete. Now such a step is UNCERTAIN. And DeskPilot took a window that had only lost the keyboard for a changed window, and stopped. Corrected. On the Windows 11 machine three other tests failed in the first run and one in the second, and not the same ones: the mouse moved by itself, a notice covered the text field, a file name was not typed right. DeskPilot stopped each time and claimed nothing.
 
 ## Full window, small bar and a small installer, 27 December 2026
 

@@ -7,6 +7,7 @@ WHITE, SECRET = "#ffffff", "#ff0000"               # how the invented window loo
 
 class FakeDesktop:
     def __init__(self, lies=False, blocked="", extra=(), files=False):
+        self.meanwhile = ""                        # what someone else changes then
         self.hand, self.focus = 0, None            # which element has the keyboard
         self.lies, self.blocked, self.extra = lies, blocked, list(extra)
         self.app, self.text, self.shown, self.pressed = None, "", "0", []
@@ -104,6 +105,7 @@ class FakeDesktop:
         assert kind == "act-desktop"
         if self.hand and what != "open":           # the person's hand is on the mouse, this often
             self.hand -= 1
+            self.shown += self.meanwhile
             return {"outcome": "NOT_SENT", "detail_code": "USER_MOVED_THE_MOUSE"}
         if self.blocked and what != "open":
             return {"outcome": "NOT_SENT", "detail_code": self.blocked}
