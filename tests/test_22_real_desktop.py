@@ -89,17 +89,21 @@ def test_calculator_by_keyboard(lab, tmp_path):
 # Another program that has the keyboard and lets nobody else come to the front, as Windows does
 # while the user's last click was there.
 OTHER = """
-import ctypes, faulthandler, win32api, win32con, win32gui
+import ctypes, faulthandler, time, win32api, win32con, win32gui
 faulthandler.dump_traceback_later(20, exit=True)               # says where it waits, if it does
 kind = win32gui.WNDCLASS()
 kind.lpszClassName, kind.lpfnWndProc = "UsersWork", {}
 win32gui.RegisterClass(kind)
 h = win32gui.CreateWindow("UsersWork", "The user's work", win32con.WS_OVERLAPPEDWINDOW
                           | win32con.WS_VISIBLE, 0, 300, 300, 200, 0, 0, 0, None)
-win32api.keybd_event(win32con.VK_MENU, 0, 0, 0)
-win32gui.SetForegroundWindow(h)
-win32api.keybd_event(win32con.VK_MENU, 0, win32con.KEYEVENTF_KEYUP, 0)
-win32gui.PumpWaitingMessages()
+win32gui.SetWindowPos(h, win32con.HWND_TOPMOST, 0, 0, 0, 0, 3)
+win32api.SetCursorPos((150, 400))                                       # the user's click
+for what in (win32con.MOUSEEVENTF_LEFTDOWN, win32con.MOUSEEVENTF_LEFTUP):
+    win32api.mouse_event(what, 0, 0, 0, 0)
+for _ in range(20):
+    win32gui.PumpWaitingMessages()
+    time.sleep(0.05)
+win32gui.SetWindowPos(h, win32con.HWND_NOTOPMOST, 0, 0, 0, 0, 3)
 ok = win32gui.GetForegroundWindow() == h and ctypes.windll.user32.LockSetForegroundWindow(1)
 print("ready" if ok else "no desktop", flush=True)
 faulthandler.cancel_dump_traceback_later()

@@ -5,6 +5,7 @@ scripted agent. Nothing here can approve, send or verify anything.
 """
 
 import json
+import time
 from collections import Counter
 from collections.abc import Callable
 from typing import Any
@@ -16,6 +17,7 @@ from .scripted import Port, make
 MAX_STEPS = 60
 MAX_SAME = 3                     # the same failed proposal this often means it is stuck
 MAX_RESULT = 20_000              # characters of one result shown to the model
+HAND = 1.5                       # seconds in which a person lets go of the mouse
 KEEP_WHOLE = 6                   # older results are shortened
 
 RULES = """You control office applications for one user, only by proposing one action at a time.
@@ -194,6 +196,7 @@ class Planner:
         self.queue = list(quick or [])             # steps named ahead, by code or by the model
         self.quick = bool(quick)                   # by code: nothing is left when they are done
         self.helped: set[str] = set()              # what an exact command already tried to go on
+        self.last_ahead: dict[str, Any] = {}      # the last step of it, as it was named
         self.dropped = ""                          # why the steps named ahead ended
         # A window that DeskPilot did not open: no model can go on there.
         self.alone = any(x["action"].startswith("command.") for x in self.queue)
@@ -369,6 +372,8 @@ class Planner:
         """The next step that was named ahead. If it does not fit any more, the rest is dropped and
         the model is told with the last result."""
         last = self.steps[-1][1] if self.steps else {}
+        if self.steps and last.get("state") != "VERIFIED" and (a := self.once_more(last)):
+            return a
         if self.queue and self.steps and last.get("state") != "VERIFIED" \
                 and "earlier_talk" not in last:    # that is no step
             return self.drop("STEP_NOT_PROVEN")
@@ -385,7 +390,7 @@ class Planner:
                             or self.steps and self.steps[-1][0].startswith('{"action": "desktop.open"'))
         except ahead.Dropped as why:
             return self.help(str(why), app, now) or self.drop(str(why))
-        self.queue.pop(0)
+        self.last_ahead = self.queue.pop(0)
         return a
 
     def help(self, why: str, app: str | None, now: dict[str, Any] | None) -> dict[str, Any] | None:
@@ -400,6 +405,20 @@ class Planner:
         if why == "ELEMENT_NOT_FOUND" and not ahead.fields(now):
             return ahead.own("desktop.look", app=app)
         return None
+
+    def once_more(self, last: dict[str, Any]) -> dict[str, Any] | None:
+        """The person's hand was still on the mouse, so nothing was clicked or typed: FAILED means
+        that the core knows this. An exact command waits a moment, looks, and tries this step once
+        again. A second time the hand wins."""
+        why = "USER_MOVED_THE_MOUSE"
+        a = self.last_ahead
+        if not self.quick or why in self.helped or (last.get("state"), last.get("detail")) != (
+                "FAILED", why) or not a["action"].startswith("desktop."):
+            return None
+        self.helped.add(why)
+        self.queue.insert(0, a)
+        time.sleep(HAND)
+        return ahead.own("desktop.look", app=a["arguments"]["app"])
 
     def drop(self, why: str) -> None:
         self.dropped = why

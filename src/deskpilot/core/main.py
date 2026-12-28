@@ -496,7 +496,7 @@ class Program:
             why = None
             if last and t.status != "COMPLETE":
                 why = "HELD_BACK" if last.decision == "BLOCK" \
-                    else None if last.outcome in (None, "OK") else last.outcome
+                    else None if last.outcome in (None, "OK") else last.outcome.split()[0]
             reasons = []
             if t.status != "COMPLETE" and why is None:           # the step says more than the end
                 step = next((o.detail for o in reversed(t.operations.values())

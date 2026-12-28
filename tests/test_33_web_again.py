@@ -13,6 +13,7 @@ from deskpilot.core.broker import web
 from deskpilot.core.ipc import api
 from deskpilot.core.learning import saved as L
 from deskpilot.core.learning.place import page_of, spot, spotted
+from testlab.harness import without_digests
 from testlab.chrome import OTHER, Chrome, program
 from testlab.fake_web import HOST, FakeWeb, el
 from tests.test_24_learning import never
@@ -363,7 +364,7 @@ def test_the_same_booking_again_needs_no_model(env, chrome):
     assert not e.truth("PAID") and len(e.truth("CODE_SENT")) == 4
     for x in e.truth("CODE_SENT"):
         for f in e.data.rglob("*"):
-            assert not f.is_file() or x["code"].encode() not in f.read_bytes(), f
+            assert not f.is_file() or x["code"].encode() not in without_digests(f.read_bytes()), f
 
 
 @needs_chrome

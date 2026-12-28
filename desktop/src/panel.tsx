@@ -1033,7 +1033,8 @@ function Panel({ v, full }: { v: View | null; full: boolean }) {
   const after = <>
     {ended?.why && !note && !text.trim() && (
         <p className="px-1 pt-1.5 text-sm text-red">The AI model did not go on.{" "}
-          {NOT_CONNECTED[ended.why] ?? "Its service gave no answer."}</p>)}
+          {ended.why === "REJECTED" ? "The service did not accept this question. Say it again, or "
+            + "choose another model." : NOT_CONNECTED[ended.why] ?? "Its service gave no answer."}</p>)}
     {reason && !note && !text.trim() && (
         <p className="px-1 pt-1.5 text-sm text-red">{NOT_DONE[reason]}
           {!v?.model && " With an AI model connected, I could look for another way."}</p>)}

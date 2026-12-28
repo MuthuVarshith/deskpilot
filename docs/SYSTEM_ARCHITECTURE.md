@@ -249,7 +249,7 @@ The core compares the whole request with a fixed list of sentences in English, H
 - open Notepad and write a quoted text;
 - a sum of two whole numbers in Calculator.
 
-Words around a command that change nothing, such as “please”, “now”, “for me” or “hey DeskPilot”, are left out first. If Notepad opens with the text of last time, as in Windows 11, the command takes a new tab with Ctrl+N and leaves that text alone. If the new window shows no text field yet, it is read once more. Each of the two is done once and needs its own proof.
+Words around a command that change nothing, such as “please”, “now”, “for me” or “hey DeskPilot”, are left out first. If Notepad opens with the text of last time, as in Windows 11, the command takes a new tab with Ctrl+N and leaves that text alone. If the new window shows no text field yet, it is read once more. If the person's hand was still on the mouse, so that nothing was clicked or typed, DeskPilot waits a moment, looks, and tries that one step again; the second time the hand wins. Each of the three is done once and needs its own proof.
 
 No English word is guessed and no spelling is corrected. Only the four words that the speech model was seen to write for Notepad (“notebad”, “notebared”, “notecad”, “notyard”) are in the list too; no other program has such a name. Everything else goes to the model as before. These steps pass the same gateway and need the same evidence.
 

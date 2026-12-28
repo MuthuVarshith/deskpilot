@@ -233,6 +233,23 @@ def test_a_field_that_comes_late_is_waited_for(env):
     assert (r["outcome"], r["bodies"], r["text"]) == ("COMPLETE", [], "Milk")
 
 
+@pytest.mark.parametrize("line, does", [(WRITE, "type"), ("What is 4 plus 3", "press")])
+def test_a_hand_on_the_mouse_is_waited_for_once(env, line, does, monkeypatch):
+    monkeypatch.setattr("deskpilot.agent_host.planner.HAND", 0.01)
+    fake = FakeDesktop()
+    fake.hand = 1
+    r = run(env, fake, None, line, by_quick=True)
+    assert (r["outcome"], r["bodies"], r["pressed"]) == ("COMPLETE", [], ["open", does])
+
+
+def test_the_second_time_the_hand_wins(env, monkeypatch):
+    monkeypatch.setattr("deskpilot.agent_host.planner.HAND", 0.01)
+    fake = FakeDesktop()
+    fake.hand = 2
+    r = run(env, fake, lambda _: says(("give_up", {})), WRITE, by_quick=True)
+    assert r["pressed"] == ["open"] and r["text"] == "" and r["outcome"] != "COMPLETE"
+
+
 def test_opening_alone_is_not_enough_when_more_was_asked(env):
     """The person's sentence decides it, not the model."""
     r = run(env, FakeDesktop(), one_by_one([says(OPEN)] + [says(("finish", {}))] * 3),

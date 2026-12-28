@@ -10,6 +10,7 @@ from deskpilot.agent_host.planner import WEB_RULES
 from deskpilot.agent_host.scripted import make
 from deskpilot.core.broker import web
 from deskpilot.core.ipc import api
+from testlab.harness import without_digests
 from testlab.fake_web import HOST, FakeWeb, el
 from tests.test_17_planner import plan
 
@@ -115,7 +116,7 @@ def test_a_booking_stops_before_payment_and_the_code_is_nowhere(env, capfd):
     files = [f for f in e.data.rglob("*") if f.is_file()]
     assert any(f.name == "deskpilot.db" for f in files)
     for f in files:
-        raw = f.read_bytes()
+        raw = without_digests(f.read_bytes())
         assert b"482913" not in raw and b"482 913" not in raw, f
 
 

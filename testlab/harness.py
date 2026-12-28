@@ -1,6 +1,7 @@
 """Run a test body inside a real core process, under a real supervisor."""
 
 import json
+import re
 import time
 import traceback
 import uuid
@@ -90,6 +91,11 @@ class Env:
     def send(self, core, to="friend@shop.example", body="Hello", **kw):
         return make(self.task, "email.send", {"draft_id": self.draft(core, to, body), "to": to,
                                               "subject": "Hi", "body": body}, "SEND", **kw)
+
+
+def without_digests(raw: bytes) -> bytes:
+    """A code of six digits can stand in a SHA-256 by chance, as on 28 December 2026."""
+    return re.sub(rb"[0-9a-f]{64}", b"", raw)
 
 
 def events(core, task, kind=None):

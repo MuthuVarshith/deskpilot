@@ -11,6 +11,7 @@ from playwright.sync_api import sync_playwright
 
 from deskpilot.core.broker import web
 from deskpilot.core.ipc import api
+from testlab.harness import without_digests
 from testlab.chrome import Chrome, program
 from tests.test_17_planner import plan
 from tests.test_28_web_rules import Tab
@@ -160,7 +161,7 @@ def test_the_model_books_up_to_the_payment(env, chrome):
     code = e.truth("CODE_SENT")[0]["code"]
     assert code not in "".join(r["bodies"])
     for f in e.data.rglob("*"):
-        assert not f.is_file() or code.encode() not in f.read_bytes(), f
+        assert not f.is_file() or code.encode() not in without_digests(f.read_bytes()), f
     assert chrome.alive()                          # with the tab, for the person to pay
 
 
@@ -199,13 +200,13 @@ def test_the_person_gives_the_code_in_the_panel(desk, chrome):  # noqa: F811
     ticks.start()                                  # this thread's Playwright is busy with the panel
     ticks.join()
     done.click()
-    page.get_by_text("Done, every action proven").wait_for(timeout=30_000)
+    page.get_by_text("Done, and the result is proven").wait_for(timeout=30_000)  # one was refused
     assert d.e.truth("CODE_TRIED")[0]["ok"] is True and d.e.truth("CAPTCHA_DONE")
     d.quit()                                       # Windows locks the files until then
     for f in d.e.data.parent.rglob("*"):
         if f.is_file() and f.name != "truth.jsonl" and "chrome" not in f.relative_to(
                 d.e.data.parent).parts:
-            assert not re.search(code.encode(), f.read_bytes()), f
+            assert not re.search(code.encode(), without_digests(f.read_bytes())), f
 
 
 @needs_panel

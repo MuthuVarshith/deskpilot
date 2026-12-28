@@ -49,7 +49,7 @@ def methods(core: Core, agent_task: str | None) -> dict[Role, dict[str, Any]]:
     def outcome(request_id: str, outcome: str) -> bool:
         with core.db.begin() as c:
             return c.execute(text("UPDATE outbound_audit SET outcome = :o WHERE request_id = :r"),
-                             {"o": outcome[:40], "r": request_id}).rowcount == 1
+                             {"o": outcome[:60], "r": request_id}).rowcount == 1
 
     def status(op_id: str):
         core.handle_stops()
