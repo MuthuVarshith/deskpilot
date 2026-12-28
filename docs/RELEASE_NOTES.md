@@ -44,12 +44,12 @@ In the tests DeskPilot sometimes did not finish a task. In 3 of 90 office tasks 
 
 ## Not tested
 
-- Windows 10 and 11 with the installer. The tests ran on GitHub's Windows Server 2025 machines, and there was one short try on a Windows 11 laptop without an AI model.
+- Windows 10 and 11 with the installer. The tests ran on GitHub's Windows Server 2025 machines, and there were short tries on one Windows 11 laptop. Several commands failed there; what was corrected since is in PROGRESS.md.
 - The languages other than English, Hindi, Telugu and Kannada with real speech.
 - Windows 10 without Microsoft's WebView2. DeskPilot needs it for its window and says so when it is missing. Windows 11 has it.
 - Websites in Microsoft Edge, which DeskPilot takes where Chrome is missing.
 - Online speech with every real service, in every language and with a person's voice.
-- Any AI service other than NVIDIA with its real service. The others were tried only against stand-ins that speak their format.
+- Any AI service other than NVIDIA with its real service. The others were tried only against stand-ins that speak their format. Google Gemini was connected on a laptop with an earlier version, and it refused the first task. The likely cause is corrected, but it was not tried again with a real key.
 - A person's own voice, a real microphone and real speakers. The fixed Hindi, Telugu and Kannada sentences were not checked by a native speaker.
 - A real shop or booking site beyond its first page. The one try, at Dick Smith, ended at a CAPTCHA.
 
