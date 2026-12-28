@@ -39,6 +39,7 @@ class Desk:
         p.core, p.data, p.films, p.question, p.current = core, e.data, {}, None, None
         p.agent_config = {"provider": "brain", "model": "m"} if model else {}
         p.servers, p.leaning, p.lock, p.earlier = {}, set(), threading.Lock(), {}
+        p.reasons = {}
         p.talk = Talk(p)
         p.start_agent = lambda task, steps=None, plan=False, quick=None: setattr(
             self, "begun", (steps, plan))          # exact commands: see test_33_fewer_questions.py

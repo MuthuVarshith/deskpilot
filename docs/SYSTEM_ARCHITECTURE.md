@@ -236,7 +236,7 @@ A model may add `"then"` with at most 12 further steps to its answer. Each is a 
 | FIELD_IS_NOT_EMPTY | The step writes into a window that was just opened, and there is text already, such as an older draft |
 | NEEDS_PERSON, NOT_AHEAD, OLD_SCREEN, SCREEN_NOT_READ | A person is needed, the tool must be decided on alone (outside tools, planned tasks, sites, the person's turn), or there is no fresh reading |
 
-A dropped step was never sent, so it is in no log and in no saved task. After the last step the model looks once more, except as in section 2.
+A dropped step was never sent, so it is in no log and in no saved task. If the task ends there, the panel says why in one sentence. It has a sentence for each known code and shows nothing for others; the code is kept in memory only. After the last step the model looks once more, except as in section 2.
 
 ### Exact commands
 
@@ -248,6 +248,8 @@ The core compares the whole request with a fixed list of sentences in English, H
 - a new, the next or the previous browser tab;
 - open Notepad and write a quoted text;
 - a sum of two whole numbers in Calculator.
+
+Words around a command that change nothing, such as “please”, “now”, “for me” or “hey DeskPilot”, are left out first. If Notepad opens with the text of last time, as in Windows 11, the command takes a new tab with Ctrl+N and leaves that text alone. If the new window shows no text field yet, it is read once more. Each of the two is done once and needs its own proof.
 
 No English word is guessed and no spelling is corrected. Only the three words that the speech model was seen to write for Notepad (“notebad”, “notecad”, “notyard”) are in the list too; no other program has such a name. Everything else goes to the model as before. These steps pass the same gateway and need the same evidence.
 

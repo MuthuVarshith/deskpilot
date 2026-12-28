@@ -605,6 +605,42 @@ class Desktop:
             time.sleep(0.05)
         return own
 
+    @staticmethod
+    def _is_title_bar(hwnd: int, x: int, y: int) -> bool:
+        """Does the window itself say that this point only moves it? A tab or button says no."""
+        under = user32.WindowFromPoint(wt.POINT(x, y))
+        if not under or user32.GetAncestor(under, 2) != hwnd:            # GA_ROOT
+            return False
+        where = (y & 0xFFFF) << 16 | x & 0xFFFF
+        for h in dict.fromkeys((under, hwnd)):
+            answer = ctypes.c_size_t()
+            if not user32.SendMessageTimeoutW(h, win32con.WM_NCHITTEST, 0, where,
+                                              win32con.SMTO_ABORTIFHUNG, 200, ctypes.byref(answer)):
+                return False
+            if ctypes.c_int(answer.value & 0xFFFFFFFF).value != win32con.HTTRANSPARENT:
+                return answer.value == win32con.HTCAPTION
+        return False
+
+    def _title_bar(self, hwnd: int) -> tuple[int, int] | None:
+        left, top, right, _ = win32gui.GetWindowRect(hwnd)
+        for y in range(top + 10, top + 50, 8):
+            for part in (0.5, 0.6, 0.7, 0.4, 0.8, 0.3):
+                x = round(left + (right - left) * part)
+                if self._is_title_bar(hwnd, x, y):
+                    return x, y
+        return None
+
+    def _click_at(self, x: int, y: int, hwnd: int, may_send) -> None:
+        self._move(x, y, may_send)
+        time.sleep(0.08)
+        if pointer() != (x, y):
+            raise NotSent("USER_MOVED_THE_MOUSE")
+        if not self._is_title_bar(hwnd, x, y):
+            raise NotSent("SOMETHING_COVERS_IT")
+        if not may_send():
+            raise NotSent("STOPPED")
+        send(mouse(win32con.MOUSEEVENTF_LEFTDOWN), mouse(win32con.MOUSEEVENTF_LEFTUP))
+
     def _in_front(self, req: dict[str, Any]) -> bool:
         return win32gui.GetForegroundWindow() in self.group(req)
 
@@ -676,5 +712,10 @@ class Desktop:
                 self.raise_(front[0])
                 user32.SetForegroundWindow(front[0])
                 time.sleep(0.15)
+                # Windows refuses that while the user's last click was in another program, such
+                # as DeskPilot's own window. A click on the title bar works then, as with a person.
+                if not self._in_front(req) and (spot := self._title_bar(front[0])):
+                    self._click_at(*spot, front[0], may_send)
+                    time.sleep(0.15)
             self._press(req, req["keys"], may_send)
         return self._act(what)

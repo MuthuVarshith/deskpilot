@@ -4,6 +4,7 @@ import base64
 import io
 import os
 import shutil
+import subprocess
 import sys
 import time
 from pathlib import Path
@@ -15,6 +16,7 @@ if sys.platform != "win32":
     pytest.skip("needs Windows", allow_module_level=True)
 
 from deskpilot.agent_host.replay import Replay
+from deskpilot.core.learning import quick
 from deskpilot.core.main import Program
 from testlab.harness import Env
 from testlab.setup_core import register_desktop
@@ -80,6 +82,43 @@ def test_calculator_by_keyboard(lab, tmp_path):
         c = do("check", app="calculator", shows=["408"])
         return [r.state, r.detail, c.state, do.finish()]
     assert run(lab, tmp_path, body) == ["VERIFIED", "", "VERIFIED", "COMPLETE"]
+
+
+# Another program that has the keyboard and lets nobody else come to the front, as Windows does
+# while the user's last click was there.
+OTHER = """
+import time, win32api, win32con, win32gui, ctypes
+kind = win32gui.WNDCLASS()
+kind.lpszClassName, kind.lpfnWndProc = "UsersWork", win32gui.DefWindowProc
+win32gui.RegisterClass(kind)
+h = win32gui.CreateWindow("UsersWork", "The user's work", win32con.WS_OVERLAPPEDWINDOW
+                          | win32con.WS_VISIBLE, 0, 300, 300, 200, 0, 0, 0, None)
+win32api.keybd_event(win32con.VK_MENU, 0, 0, 0)
+win32gui.SetForegroundWindow(h)
+win32api.keybd_event(win32con.VK_MENU, 0, win32con.KEYEVENTF_KEYUP, 0)
+win32gui.PumpWaitingMessages()
+ok = win32gui.GetForegroundWindow() == h and ctypes.windll.user32.LockSetForegroundWindow(1)
+print("ready" if ok else "no desktop", flush=True)
+win32gui.PumpMessages()
+"""
+
+
+@pytest.mark.parametrize(("app", "keys", "shows"), [
+    ("calculator", [*"12*34", "Enter"], "408"), ("notepad", list("Milk"), "Milk")])
+def test_keys_reach_a_window_behind_the_users_own(lab, tmp_path, app, keys, shows):
+    """On 28 December 2026 a sum failed on a laptop: DeskPilot's own window had the keyboard, and
+    Windows did not let the calculator come to the front."""
+    def body(do, core, e):
+        do("open", app=app)
+        other = subprocess.Popen([sys.executable, "-c", OTHER], stdout=subprocess.PIPE, text=True)
+        try:
+            assert other.stdout.readline().strip() == "ready"
+            r = do("press", app=app, keys=keys)
+            c = do("check", app=app, shows=[shows], unsaved_is_fine=True)
+            return [r.state, r.detail, c.state, c.detail, do.finish()]
+        finally:
+            other.kill()
+    assert run(lab, tmp_path, body) == ["VERIFIED", "", "VERIFIED", "", "COMPLETE"]
 
 
 def test_notepad_types_and_saves(lab, tmp_path):
@@ -386,3 +425,38 @@ def test_a_film_shows_only_its_own_window_and_covers_a_card_number(lab, tmp_path
         if name == "plain":                        # it was really drawn, not left black or empty
             white = sum(n for n, c in colours if min(c) > 235) / (inner.width * inner.height)
             assert white > 0.7, white
+
+
+def test_text_of_last_time_stays_as_it_is(lab, tmp_path):
+    """The newer Notepad opens with what was in it. An exact command then takes a new tab."""
+    kept = Path(os.environ["LOCALAPPDATA"], "Packages", "Microsoft.WindowsNotepad_8wekyb3d8bbwe",
+                "LocalState", "TabState")
+
+    def body(do, core, e):
+        import win32con
+        import win32gui
+        r = do("open", app="notepad")
+        do("type", app="notepad", element=find(r, "Text Editor"), text="An older draft")
+        h = core._screens(do.task).windows["notepad"]["hwnd"]
+        win32gui.PostMessage(h, win32con.WM_CLOSE, 0, 0)
+        end = time.monotonic() + 8
+        while win32gui.IsWindow(h) and win32gui.IsWindowVisible(h):
+            if time.monotonic() > end:
+                return "this Notepad asks what to do with the text"
+            time.sleep(0.2)
+        core.complete(do.task, True)
+        line = 'Open Notepad and write "Milk"'
+        e.task = core.create_task(line)
+        r = plan(core, e, None, quick=quick.steps(line, core.desktop_apps()))
+        seen = [[x["name"], x.get("value", "")] for x in core._screens(e.task).last["notepad"][
+            "elements"] if x["role"] in ("TabItem", "Edit", "Document")]
+        return [r["outcome"], r["why"], r["states"], seen]
+    try:
+        out = run(lab, tmp_path, body)
+        print(out)
+        if isinstance(out, str):
+            pytest.skip("NOT TESTED: " + out)
+        assert out[0] == "COMPLETE"
+    finally:
+        close_all()
+        shutil.rmtree(kept, ignore_errors=True)

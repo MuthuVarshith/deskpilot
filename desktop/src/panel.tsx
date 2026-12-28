@@ -357,6 +357,26 @@ const NOT_CONNECTED: Record<string, string> = {
   ONLINE_IS_OFF: "Online speech is switched off. Switch it on again in the settings.",
 };
 
+/** Why the work stopped before it was done. A code that is not here is not shown. */
+const NOT_DONE: Record<string, string> = {
+  ANOTHER_WINDOW_IS_IN_FRONT: "Another window stayed in front, so I did not type.",
+  SOMETHING_COVERS_IT: "Something covered the place where I wanted to click.",
+  USER_MOVED_THE_MOUSE: "You moved the mouse, so I let go of it.",
+  ANOTHER_WINDOW: "A question or a message came up in the program.",
+  FIELD_IS_NOT_EMPTY: "The window opened with text in it, and I did not want to change that.",
+  ELEMENT_NOT_FOUND: "I did not find the place to write in the window.",
+  SCREEN_NOT_READ: "I could not read the window.",
+  STEP_NOT_PROVEN: "I could not prove that the last step worked.",
+  NOTHING_CHANGED: "I could not prove that the last step worked.",
+  NOT_SHOWN: "What I expected at the end did not show.",
+  NOT_USED: "Some details you gave were not entered anywhere.",
+  NOT_SENT: "The form is filled in, but not sent.",
+  PERSON_IS_NEEDED: "The page still waits for something that only you can do.",
+  GIVE_UP: "The AI model did not see how to go on.",
+  REPEATS_ITSELF: "The AI model tried the same thing again and again.",
+  TOO_MANY_STEPS: "It took too many steps.",
+};
+
 /** Which languages the person speaks. More than they need makes mistakes harder to notice. */
 function Languages({ all, failed }: { all: Language[]; failed: (why: string) => void }) {
   const [now, setNow] = useState<string[] | null>(null);    // until the core has answered
@@ -850,6 +870,7 @@ function Panel({ v, full }: { v: View | null; full: boolean }) {
   const t = useTalk();
   const [saves, setSaves] = useState<boolean | null>(null);  // until the core has answered
   const ended = v?.task && v.task.status !== "RUNNING" ? v.task : null;
+  const reason = ended?.reasons?.find((r) => r in NOT_DONE);
   const box = useRef<HTMLInputElement>(null);
   const busy = v?.task?.status === "RUNNING";
   const [status, tone] = line(v);
@@ -997,6 +1018,9 @@ function Panel({ v, full }: { v: View | null; full: boolean }) {
     {ended?.why && !note && !text.trim() && (
         <p className="px-1 pt-1.5 text-sm text-red">The AI model did not go on.{" "}
           {NOT_CONNECTED[ended.why] ?? "Its service gave no answer."}</p>)}
+    {reason && !note && !text.trim() && (
+        <p className="px-1 pt-1.5 text-sm text-red">{NOT_DONE[reason]}
+          {!v?.model && " With an AI model connected, I could look for another way."}</p>)}
     {ended?.kept && !note && !text.trim() && !teaching && (
         <p className="px-1 pt-1.5 text-xs">
           Saved. Next time I repeat these steps {ended.kept.needs_model
