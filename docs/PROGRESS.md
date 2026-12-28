@@ -121,6 +121,15 @@ Two letters were lost once. The cause is not proven: either letters came faster 
 - The audit keeps the HTTP status and the service's own short error code.
 - If a hand is on the mouse during an exact command, DeskPilot waits a moment and tries that step once more.
 
+**Tested in the real programs on 28 December 2026 (commit a9ecdf4).** Another program has the keyboard and lets nobody come to the front, as DeskPilot's own window did on the laptop:
+
+| | Windows 11 machine (run started by hand) | Windows Server 2025 machine |
+| --- | --- | --- |
+| Calculator, 12*34= | PASS, 408 proven | **FAIL.** The older Calculator comes to the front and still shows 0. DeskPilot says “only partly done”. Cause not known |
+| Notepad, 42 | PASS | PASS |
+
+The test also found that DeskPilot took a window that had only lost the keyboard for a changed window, and stopped. Corrected. On the Windows 11 machine three other tests failed in the first run and one in the second, and not the same ones: the mouse moved by itself, a notice covered the text field, a file name was not typed right. DeskPilot stopped each time and claimed nothing.
+
 ## Full window, small bar and a small installer, 27 December 2026
 
 Varshith Muthu decided that DeskPilot opens as a large window like a dashboard, and that it can be made small like a navigation bar while it works. It also had to become much smaller, and to know more languages. What the window shows is in PRODUCT_REQUIREMENTS.md, how it is made in TECHNICAL_DESIGN.md, the languages in VOICE.md section 8, and the measured sizes in INSTALLER.md.
