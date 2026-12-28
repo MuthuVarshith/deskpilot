@@ -463,9 +463,11 @@ def test_what_is_missing_is_said_and_the_microphone_stays_off(talk):
     t = talk()
     t.put("refuse", [{"refused": "NO_VOICE_MODEL"}, {"refused": "NO_SPEECH_MODEL"}])
     t.d.open()
-    for words in ("has no voice on this computer yet", "Voice is not set up"):
+    for _ in range(2):                                    # not a message but the way out of it
         t.page.get_by_role("button", name="Talk with DeskPilot").click()
-        t.page.get_by_text(words).wait_for()
+        t.page.get_by_role("heading", name="Set up voice with Google Gemini").wait_for()
+        t.page.get_by_role("button", name="Not now").click()
+        t.page.get_by_role("heading", name="Set up voice").wait_for(state="detached")
     assert t.live() == 0 and not t.page.evaluate("tracks.length")
     t.page.evaluate("""() => {
         navigator.mediaDevices.getUserMedia = async () => { throw new Error('x') } }""")

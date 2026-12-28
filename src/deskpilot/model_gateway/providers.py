@@ -45,6 +45,7 @@ from typing import Any
 from .addresses import HERE, split
 from .sound import Sound, from_wav
 from .gateway import Action, ProviderError
+from .picking import EARLY, newness
 
 MAX_ANSWER = 2_000_000
 ACTION_SCHEMA = Action.model_json_schema()
@@ -103,16 +104,25 @@ class HttpProvider:
     def hearing_models(self) -> list[str]:
         return [m for m in self.models() if re.search(self.hears, m, re.I)]
 
+    def ears(self) -> list[str]:
+        """Those that DeskPilot can take, the suggested one first and every preview last."""
+        rank = {m: i for m in self.hearing_models()
+                if (i := next((i for i, w in enumerate(BEST_EARS) if re.search(w, m, re.I)), None))
+                is not None}
+        newest = sorted(rank, key=lambda m: (newness(m), m), reverse=True)
+        return sorted(newest, key=lambda m: (bool(EARLY.search(m)), rank[m]))
+
     def best_ear(self) -> str:
-        found = self.hearing_models()
-        for wanted in BEST_EARS:
-            if fits := [m for m in found if re.search(wanted, m, re.I)]:
-                return max(fits, key=lambda m: ([int(n) for n in re.findall(r"\d+", m)], m))
-        raise ProviderError("NO_MODEL_NAME")
+        if not (found := self.ears()):
+            raise ProviderError("NO_MODEL_NAME")
+        return found[0]
 
     def best_mouth(self) -> str:
         """The model that speaks, or "" if this service has none that DeskPilot knows."""
-        return ""
+        return next(iter(self.mouths()), "")
+
+    def mouths(self) -> list[str]:
+        return []
 
     def voice(self, lang: str) -> str:
         if not (found := self.voices.get(lang) or self.voices.get("")):
@@ -309,10 +319,10 @@ class OpenRouter(Chat):
 
     voices = {"": "Kore"}                         # Gemini's, the only ones for so many languages
 
-    def best_mouth(self):
+    def mouths(self):
         found = names(self.request(
             "GET", self.base + "/models?output_modalities=speech", None, 30), "id")
-        return newest_mouth([m for m in found if m.startswith("google/")])
+        return google_mouths([m for m in found if m.startswith("google/")])
 
     def speak(self, model, text, lang, timeout):
         return Sound(self.request("POST", self.base + "/audio/speech", {
@@ -326,8 +336,8 @@ class Groq(Chat):
     hears = SPEECH
     voices = {"en": "hannah"}
 
-    def best_mouth(self):
-        return "canopylabs/orpheus-v1-english"
+    def mouths(self):
+        return ["canopylabs/orpheus-v1-english"]
 
 
 class Mistral(Chat):
@@ -337,8 +347,8 @@ class Mistral(Chat):
     hears = SPEECH
     voices = {"en": "voice_447", "hi": "voice_3139"}
 
-    def best_mouth(self):
-        return "voxtral-mini-tts-3-0"
+    def mouths(self):
+        return ["voxtral-mini-tts-3-0"]
 
     def speak(self, model, text, lang, timeout):
         answer = self.request("POST", self.base + "/audio/speech", {
@@ -368,8 +378,8 @@ class Together(Chat):
     hearing = {"language": "auto"}                # it takes everything for English otherwise
     voices = {"en": "af_heart"}
 
-    def best_mouth(self):
-        return "hexgrad/Kokoro-82M"
+    def mouths(self):
+        return ["hexgrad/Kokoro-82M"]
 
 
 class Anthropic(HttpProvider):
@@ -458,8 +468,8 @@ class Gemini(HttpProvider):
 
     voices = {"": "Kore"}
 
-    def best_mouth(self):
-        return newest_mouth(self.models())
+    def mouths(self):
+        return google_mouths(self.models())
 
     def speak(self, model, text, lang, timeout):
         answer = self.request("POST", "/v1beta/interactions", {
@@ -542,11 +552,13 @@ def names(answer: Any, field: str, where: str = "data") -> list[str]:
         raise ProviderError("BAD_OUTPUT") from None
 
 
-def newest_mouth(models: list[str]) -> str:
-    """Of Gemini's speaking models the newest one. The light one of two answers sooner."""
-    found = [m for m in models if re.search(r"gemini-[\d.]+-flash(-lite)?-tts$", m)]
-    return max(found, key=lambda m: ([int(n) for n in re.findall(r"\d+", m)], "-lite" in m),
-               default="")
+def google_mouths(models: list[str]) -> list[str]:
+    """Gemini's speaking models, the newest first and every preview last. The light one of two
+    answers sooner."""
+    found = [m for m in models
+             if re.search(r"gemini-[\d.]+-(flash|pro)(-lite)?-(preview-)?tts(-preview)?$", m)]
+    found.sort(key=lambda m: ("-pro" not in m, newness(m), "-lite" in m), reverse=True)
+    return sorted(found, key=lambda m: bool(EARLY.search(m)))
 
 
 def decoded(answer: Any, where: Callable[[Any], str]) -> bytes:

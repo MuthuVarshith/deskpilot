@@ -12,7 +12,7 @@ from deskpilot.core.main import Program
 from deskpilot.core.talk import SAY
 from deskpilot.model_gateway.gateway import ProviderError
 from deskpilot.model_gateway.hearing import LONGEST, RATE, Hearing, as_wav, tone
-from deskpilot.model_gateway.providers import PROVIDERS, newest_mouth
+from deskpilot.model_gateway.providers import PROVIDERS, google_mouths
 from deskpilot.model_gateway.sound import Sound, from_wav
 from tests.test_16_providers import (  # noqa: F401
     ADDRESS,
@@ -247,14 +247,29 @@ def test_the_model_that_is_taken_if_none_is_named(own, monkeypatch, found, ear):
 
 
 def test_the_newest_of_googles_voices():
-    assert newest_mouth(["gemini-3.8-flash-tts", "gemini-3.8-flash-lite-tts", "gemini-3.5-flash",
-                         "gemini-3.1-flash-tts-preview"]) == "gemini-3.8-flash-lite-tts"
-    assert newest_mouth(["gemini-3.5-flash"]) == ""
+    assert google_mouths(["gemini-3.9-flash-tts-preview", "gemini-2.5-pro-preview-tts",
+                          "gemini-3.8-flash-tts", "gemini-3.8-flash-lite-tts", "gemini-3.5-flash"]) \
+        == ["gemini-3.8-flash-lite-tts", "gemini-3.8-flash-tts", "gemini-3.9-flash-tts-preview",
+            "gemini-2.5-pro-preview-tts"]
+    assert google_mouths(["gemini-3.5-flash"]) == []
+
+
+def test_a_speech_model_without_requests_is_passed_over(hearing, own, monkeypatch):  # noqa: F811
+    """Models of the service: the first two are not open to this key, the third takes the tone."""
+    monkeypatch.setattr(type(own.provider), "voices", {"en": "v"})
+    monkeypatch.setattr(type(own.provider), "mouths", lambda self: ["one", "two"])
+    listed = {"data": [{"id": n} for n in ("whisper-1", "whisper-large-v3", "gpt-transcribe")]}
+    own.script = [(200, {}, listed), (429, {}, {}), (404, {}, {}), (200, {}, {"text": ""}),
+                  (429, {}, {}), (200, {}, wav())]
+    assert hearing.use("mine", "", KEY) == {"service": "mine", "model": "whisper-1", "voice": "two"}
+    own.script = [(200, {}, listed), (429, {}, {}), (404, {}, {}), (503, {}, {})]
+    assert hearing.use("mine", "", KEY) == {"refused": "RATE_LIMITED"}
+    assert hearing.chosen["model"] == "whisper-1"                  # nothing was changed
 
 
 def test_what_is_said_comes_from_the_core_and_is_sent_once(hearing, own, monkeypatch):  # noqa: F811
     monkeypatch.setattr(type(own.provider), "voices", {"en": "v"})
-    monkeypatch.setattr(type(own.provider), "best_mouth", lambda self: "mouth")
+    monkeypatch.setattr(type(own.provider), "mouths", lambda self: ["mouth"])
     ready = {"a": {"text": "I opened it.", "lang": "en", "again": False},
              "ok": {"text": "Okay.", "lang": "en", "again": True},
              "key": {"text": f"The key is {KEY}", "lang": "en", "again": False},
@@ -279,7 +294,7 @@ def test_what_is_said_comes_from_the_core_and_is_sent_once(hearing, own, monkeyp
 
 def test_a_service_whose_voice_fails_still_listens(hearing, own, monkeypatch):  # noqa: F811
     monkeypatch.setattr(type(own.provider), "voices", {"en": "v"})
-    monkeypatch.setattr(type(own.provider), "best_mouth", lambda self: "mouth")
+    monkeypatch.setattr(type(own.provider), "mouths", lambda self: ["mouth"])
     own.script = [(200, {}, {"text": ""}), (400, {}, {})]
     assert hearing.use("mine", "w", KEY) == {"service": "mine", "model": "w"}
     assert hearing.say("a") == {"refused": "CANNOT_SPEAK"}
@@ -413,10 +428,12 @@ def test_switched_on_used_and_switched_off_in_the_window(desk):  # noqa: F811
     page.get_by_role("button", name="Settings").click()
     page.get_by_label("Service", exact=True).select_option(label="Another service, by its address")
     page.get_by_label("Address").fill(address)
+    s.script = [(404, {}, "")]                       # no list there, so the name is typed
+    page.get_by_role("button", name="Choose the model myself").click()
     page.get_by_label("Model", exact=True).fill("m")
     s.script = [(200, {}, "ready"), (200, {}, "x")]
     page.locator("form").get_by_role("button", name="Connect").click()
-    page.get_by_text("Connected, but").wait_for()
+    page.get_by_text("Connected with m, but").wait_for()
 
     tick = page.get_by_label("Online speech, about 100 languages")
     assert not tick.is_checked()
@@ -517,11 +534,41 @@ def test_a_talk_online_in_the_window(desk):  # noqa: F811
     s.server.shutdown()
 
 
-def test_without_any_voice_the_talk_button_leads_to_the_settings(desk):  # noqa: F811
-    d = desk(agent="none", shape="full")
-    if d.page.evaluate("1") and (d.e.data.parent / "speech").exists():
-        pytest.skip("speech is set up in this test folder")
-    d.page.get_by_role("button", name="Talk with DeskPilot").click()
-    d.page.get_by_text("Voice is not set up yet.").wait_for()
-    assert d.page.get_by_label("Speech service").is_visible()
+def test_a_voice_button_without_a_voice_sets_it_up_there(desk):  # noqa: F811
+    d = desk(agent="none", shape="full", voice=False)
+    page = d.page
+    page.evaluate(PRETEND)
+    card = page.get_by_label("Set up voice", exact=True)
+    page.get_by_role("button", name="Talk with DeskPilot").click()
+    card.get_by_role("heading", name="Set up voice with Google Gemini").wait_for()
+    d.shot("voice-key")
+    on = card.get_by_role("button", name="Switch on and talk")
+    assert on.is_disabled() and card.get_by_role("button", name="Get a key").is_visible()
+    assert "cannot be masked" in card.inner_text() and not page.evaluate("tracks.length")
+    card.get_by_label("Voice key").fill("short")
+    on.click()
+    card.get_by_role("alert").wait_for()            # said there, and the talk stays off
+    assert not page.evaluate("tracks.length")
+    card.get_by_role("button", name="Another service").click()
+    page.get_by_label("Speech service").wait_for()                    # all the choices
+
+    # A service whose key is saved: one press, and the talk begins.
+    page.get_by_role("button", name="Work", exact=True).click()
+    page.evaluate("""() => { window.used = []; const dp = deskpilot;
+        dp.services = async () => [{ name: "groq", title: "Groq", page: "https://x.example",
+          key: true, hears: true, speaks: ["en"] }];
+        dp.useSpeech = async (...x) => { used.push(x); dp.talkOn = async () => ({}); return {}; }; }""")
+    page.get_by_role("button", name="Talk with DeskPilot").click()
+    card.get_by_role("heading", name="Use Groq for your voice too?").wait_for()
+    d.shot("voice-saved")
+    assert card.get_by_label("Voice key").count() == 0 and page.evaluate("used") == []
+    on.click()
+    page.get_by_role("button", name="End the talk").wait_for()
+    assert page.evaluate("used") == [["groq", None, ""]] and card.count() == 0
+    page.get_by_role("button", name="End the talk").click()
+
+    page.get_by_role("button", name="Speak").click()                  # and before they speak
+    card.get_by_role("button", name="Switch on", exact=True).wait_for()
+    assert not page.evaluate("tracks.some((t) => t.readyState === 'live')")
+    page.get_by_role("button", name="Settings").click()
     d.quit()

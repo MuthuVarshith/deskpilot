@@ -133,6 +133,9 @@ export class Talk {
     return r;
   }
 
+  /** The person has seen the problem. */
+  forget(): void { this.tell(""); }
+
   /** The microphone is really off after this, not only unused. */
   async end(problem = ""): Promise<void> {
     this.tries += 1;

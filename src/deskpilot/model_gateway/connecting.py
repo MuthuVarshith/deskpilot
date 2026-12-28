@@ -3,6 +3,7 @@ that the person types passes neither the core nor the agent. The agent's channel
 
 An answer never holds a key, and never the words of a service."""
 
+import time
 from typing import Any
 
 import keyring
@@ -11,6 +12,7 @@ from ..core.privacy.detectors import scan
 from . import keys
 from .addresses import BadAddress, name_for, split
 from .gateway import Gateway, ProviderError
+from .picking import LONG_ENOUGH, TRIES, fitting
 from .providers import LOCAL, PROVIDERS, HttpProvider, make
 
 
@@ -73,22 +75,48 @@ class Connecting:
             provider = self.provider(service, address, key)[2]
             if provider.hosted and self.gateway.local_only:
                 raise ProviderError("LOCAL_ONLY")
-            return {"models": provider.models()}
+            found = provider.models()
+            fits, first = fitting(service, found)
+            return {"models": found, "fits": fits, "best": fits[0] if first else None}
         return self.attempt(what)
+
+    @staticmethod
+    def first_that_works(provider: HttpProvider, tries: list[str]) -> tuple[str, dict[str, Any]]:
+        """Only fixed, invented text is sent. A model that is not open to this key, has no requests
+        left or does not answer is passed over. One that answers in another form is the last
+        resort."""
+        answered, why, begun = None, "NO_MODEL_NAME", time.monotonic()
+        for i, name in enumerate(tries):
+            if i and time.monotonic() - begun > LONG_ENOUGH:
+                break
+            found = provider.probe(name)
+            if found["text"] and found["structured"]:
+                return name, found
+            if found["text"]:
+                answered = answered or (name, found)
+            elif i == 0:
+                why = found.get("error", "BAD_OUTPUT")
+        if not answered:
+            raise ProviderError(why)
+        return answered
 
     def use(self, service: str, model: str, address: str | None = None, key: str | None = None
             ) -> dict[str, Any]:
-        """Nothing is changed unless the model answers. The key is saved only then."""
+        """Nothing is changed unless the model answers. The key is saved only then. Without a
+        name DeskPilot chooses: a suggested model that answers in the form it needs."""
         def what():
             name, services, provider, account = self.provider(service, address, key)
             wanted = model.strip()
             if provider.hosted and self.gateway.local_only:
                 raise ProviderError("LOCAL_ONLY")
-            if not wanted or len(wanted) > 200 or any(h.kind == "API_KEY" for h in scan(wanted)):
+            if len(wanted) > 200 or any(h.kind == "API_KEY" for h in scan(wanted)):
                 raise ProviderError("NO_MODEL_NAME")
-            found = provider.probe(wanted)
-            if not found["text"]:
-                raise ProviderError(found.get("error", "BAD_OUTPUT"))
+            if wanted:
+                tries = [wanted]
+            else:
+                fits, first = fitting(service, provider.models())
+                tries = fits[:min(first, TRIES)]
+            wanted, found = self.first_that_works(provider, tries)
             if account:
                 keys.store().set_password(keys.SERVICE, account, key.strip())
             self.services = services

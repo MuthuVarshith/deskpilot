@@ -85,6 +85,8 @@ export type Bridge = {
   speechModels(service: string, key: string | null): Promise<{ models?: string[]; refused?: string }>;
   /** An empty `model`: DeskPilot takes the best one it knows of this service. */
   useSpeech(service: string, key: string | null, model: string): Promise<Answer>;
+  /** Opens the service's own page for keys in the person's browser. False: it could not. */
+  keyPage(service: string): Promise<boolean>;
   noSpeech(): Promise<Answer | null>;
   talkOn(): Promise<Answer | null>;
   talkOff(): Promise<unknown>;
@@ -102,7 +104,7 @@ export type Bridge = {
   planTask(request: string, at: string, repeat: string): Promise<Answer>;
   services(): Promise<Service[]>;
   models(service: string, address: string | null, key: string | null):
-    Promise<{ models?: string[]; refused?: string }>;
+    Promise<{ models?: string[]; fits?: string[]; best?: string | null; refused?: string }>;
   /** Nothing is changed unless the model answers. `fits`: also in the form DeskPilot needs. */
   useModel(service: string, address: string | null, key: string | null, model: string):
     Promise<{ model?: string; fits?: boolean; refused?: string }>;
