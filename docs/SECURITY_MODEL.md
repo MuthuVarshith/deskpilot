@@ -102,7 +102,7 @@ It has one consequence for the earlier plan. Uvicorn, which runs FastAPI, can li
 | Pipe name | Random for each launch | Harder to guess or claim first |
 | Access list | The current logon session only, set explicitly | The [Windows default](https://learn.microsoft.com/en-ie/Windows/Win32/ipc/named-pipe-security-and-access-rights) gives Everyone read access |
 | `FILE_FLAG_FIRST_PIPE_INSTANCE` | On | Start-up fails if something already claimed the name |
-| Pipe instances | All made at the start: 8 for the core's server, 1 for each worker | Nobody can add an instance later. If someone got in between, the last one fails and the server does not start |
+| Pipe instances | All made at the start: 8 for the core's server and the model gateway's, 2 for the agent of a task, 1 for each worker | Nobody can add an instance later. If someone got in between, the last one fails and the server does not start |
 | Client process number | Checked for the core and for each worker | It must be the process the supervisor started |
 | `PIPE_REJECT_REMOTE_CLIENTS` | On | No access over the network |
 | Message size | 1 MB limit | A bad client cannot exhaust memory |
@@ -116,6 +116,7 @@ Python's own asyncio pipe server passes no security settings, so it would get th
 3. The core checks that the client process is the one the supervisor started. This is an extra check, not the proof, because process IDs can be reused.
 4. Each connection has a role: SHELL, AGENT, GATEWAY or WORKER. Each role has a fixed list of messages. Only SHELL can carry an approval.
 5. A session credential lasts 10 minutes and is renewed on the same connection. Every message has a counter, so a replay is refused.
+6. A session that has ended is never renewed. When nothing was sent for 8 minutes or more, also because the computer slept, or after an error, the client opens a new connection to the same address, and both sides prove themselves again from the start. A call that may have arrived is not sent again: its error goes to the caller. The old connection is closed only after the new one is proven, and a client counts as gone when it has no connection left.
 
 **As built in Phase 1.** The core creates the launch secret in memory and derives a different key for each role, so a role cannot claim to be another. The supervisor passes each child only its own key, through standard input. On Linux the server checks that the client has the same user ID; the process ID check in step 3 is still to be done with the Windows pipe. Workers have no socket at all: each holds one private channel that it inherited. There is therefore no WORKER role in use. The desktop lease is only a number until there is a desktop worker.
 

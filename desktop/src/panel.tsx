@@ -376,6 +376,8 @@ const NOT_DONE: Record<string, string> = {
   GIVE_UP: "The AI model did not see how to go on.",
   REPEATS_ITSELF: "The AI model tried the same thing again and again.",
   TOO_MANY_STEPS: "It took too many steps.",
+  MODEL_NOT_REACHED: "The connection to the AI model broke inside DeskPilot, and nothing was sent. "
+    + "Try again. If it happens again, close DeskPilot and open it.",
 };
 
 /** Why none of several models worked, from the answer of the one that fits best. */

@@ -33,7 +33,8 @@ AGENT_START = 30.0
 RECENT = 30                                       # finished tasks in the list
 # Why an agent stopped, as far as the panel has a sentence for it.
 STOPPED = ("STEP_NOT_PROVEN", "FIELD_IS_NOT_EMPTY", "ELEMENT_NOT_FOUND", "ANOTHER_WINDOW",
-           "SCREEN_NOT_READ", "GIVE_UP", "REPEATS_ITSELF", "TOO_MANY_STEPS")
+           "SCREEN_NOT_READ", "GIVE_UP", "REPEATS_ITSELF", "TOO_MANY_STEPS",
+           "MODEL_NOT_REACHED")
 LOOK_EVERY = 5.0                                  # seconds between looks at the planned tasks
 WITHOUT_LOCK = frozenset({"voice.hear", "talk.heard", "talk.pause", "talk.words",
                           "talk.next"})           # speech takes seconds
@@ -203,7 +204,8 @@ class Program:
                 "task.context": lambda: {**core.context(task_id), **self.talk.about(task_id)},
                 "task.finish": lambda gave_up=False, says="", why="": self.finished(
                     task_id, gave_up, says, why)}},
-            lock=self.lock, connections=1, gone=lambda role: self.agent_left(task_id, server))
+            lock=self.lock, connections=2,       # the second for a new connection after a long wait
+            gone=lambda role: self.agent_left(task_id, server))
         core.pool.start_process("deskpilot.agent_host.main", {
             "core": str(server.path), "core_key": role_key(secret, Role.AGENT).hex(),
             "gateway": self.gateway_address, "gateway_key": self.gateway_key,
@@ -403,6 +405,7 @@ class Program:
         outcome = self.core.complete(task_id, gave_up)
         if why in STOPPED:                         # the agent's word, so only a known one
             self.reasons[task_id] = why
+            print("a task ended:", why, file=sys.stderr, flush=True)
         try:
             if task_id not in self.leaning:
                 self.core.learning.keep(task_id)

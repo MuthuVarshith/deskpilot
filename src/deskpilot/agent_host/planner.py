@@ -335,7 +335,11 @@ class Planner:
             self.why = "PLAN_NOT_WANTED"
             return False
         for _ in range(2):
-            a = self.ask([*self.start, {"role": "user", "text": PLAN}]).get("action") or {}
+            answer = self.ask([*self.start, {"role": "user", "text": PLAN}])
+            if answer.get("error") == "NOT_REACHED":
+                self.why = "MODEL_NOT_REACHED"
+                return False
+            a = answer.get("action") or {}
             if a.get("action") == "give_up":
                 self.why = "GIVE_UP"
                 return False
