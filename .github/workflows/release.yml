@@ -1,15 +1,18 @@
 name: Release
-# Makes the installer, tries it, and puts it into a DRAFT release, only when the commit message
-# contains "[release]". A person looks at the draft and publishes it. No key and no secret of the
+# Makes the installer, tries it, and puts it into a DRAFT release, only when it is
+# started by hand. A person looks at the draft and publishes it. No key and no secret of the
 # project is used. The version is the one in pyproject.toml, the text is docs/RELEASE_NOTES.md.
 on:
-  push:
-    branches: [main]
+  workflow_dispatch:                 # started by hand, so that a push does not start nine runs
+    inputs:
+      what:
+        description: Which part
+        default: "[release]"
 permissions:
   contents: read
 jobs:
   installer:
-    if: contains(github.event.head_commit.message, '[release]')
+    if: contains(inputs.what, '[release]')
     runs-on: windows-latest
     timeout-minutes: 45
     env:

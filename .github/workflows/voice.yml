@@ -3,19 +3,22 @@ name: Voice check
 # on Linux; "[voice proof windows]": the same on Windows.
 # No key, and nobody's own voice.
 on:
-  push:
-    branches: [main]
+  workflow_dispatch:                 # started by hand, so that a push does not start nine runs
+    inputs:
+      what:
+        description: Which part
+        default: "[voice proof]"
 permissions:
   contents: read
 env:
   PYTHONPATH: src:.
 jobs:
   proof:
-    if: contains(github.event.head_commit.message, '[voice proof')
-    runs-on: ${{ contains(github.event.head_commit.message, '[voice proof windows]') && 'windows-latest' || 'ubuntu-latest' }}
+    if: contains(inputs.what, '[voice proof')
+    runs-on: ${{ contains(inputs.what, '[voice proof windows]') && 'windows-latest' || 'ubuntu-latest' }}
     timeout-minutes: 30
     env:
-      PYTHONPATH: ${{ contains(github.event.head_commit.message, '[voice proof windows]') && 'src;.' || 'src:.' }}
+      PYTHONPATH: ${{ contains(inputs.what, '[voice proof windows]') && 'src;.' || 'src:.' }}
       PYTHONUTF8: "1"
     steps:
       - uses: actions/checkout@v5

@@ -24,7 +24,7 @@ Also forbidden by their terms: Cleartrip, Air India, AbhiBus, Wyndham, Target. C
 
 ## Real shops that allow it
 
-They sell goods, not tickets. Varshith Muthu chose Dick Smith on 26 December 2026. Its [robots.txt](https://www.dicksmith.com.au/robots.txt) lets programs search and open the cart, but not sort or filter, so the task forbids both. The commit tag is `[live shop]`; the run stops in the cart, before “Checkout”. The one run ended on the first page with a CAPTCHA, which only a person may solve, so it is not repeated on a machine where nobody sits. Details: PROGRESS.md. The clauses are read again right before a run, because each shop can change them.
+They sell goods, not tickets. Varshith Muthu chose Dick Smith on 26 December 2026. Its [robots.txt](https://www.dicksmith.com.au/robots.txt) lets programs search and open the cart, but not sort or filter, so the task forbids both. The run stops in the cart, before “Checkout”. The one run ended on the first page with a CAPTCHA, which only a person may solve, so it is not repeated on a machine where nobody sits. Details: PROGRESS.md. The clauses are read again right before a run, because each shop can change them.
 
 | Shop | What it says | A run could |
 | --- | --- | --- |
@@ -41,4 +41,4 @@ They are real websites on the internet, but they sell nothing. **They are not re
 | [BlazeDemo](https://blazedemo.com/), a flight agency | A sample site by BlazeMeter for testing. Its robots.txt closes nothing | On the page with the card fields, before “Purchase Flight”. That page shows the same flight whatever was chosen, so our check does not prove that the cheapest one was picked |
 | [Hotel Planisphere](https://hotel-example-site.takeyaqa.dev/en-US/index.html), a hotel | Made for learning to test with programs. It keeps everything in the browser. No load tests | On the filled form, before “Confirm Reservation” |
 
-`python -X utf8 -m evals.sites nvidia MODEL --out FOLDER` runs both. The commit tag is `[live sites]`. The result is read from the page and from Chrome's own list of requests. Results are in PROGRESS.md.
+`python -X utf8 -m evals.sites nvidia MODEL --out FOLDER` runs both. On GitHub it is `live.yml` with `[live sites]`. The result is read from the page and from Chrome's own list of requests. Results are in PROGRESS.md.

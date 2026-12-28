@@ -2,7 +2,6 @@
 
 import base64
 import contextlib
-import faulthandler
 import io
 import os
 import shutil
@@ -90,9 +89,10 @@ def test_calculator_by_keyboard(lab, tmp_path):
 # Another program that has the keyboard and lets nobody else come to the front, as Windows does
 # while the user's last click was there.
 OTHER = """
-import time, win32api, win32con, win32gui, ctypes
+import ctypes, faulthandler, win32api, win32con, win32gui
+faulthandler.dump_traceback_later(20, exit=True)               # says where it waits, if it does
 kind = win32gui.WNDCLASS()
-kind.lpszClassName, kind.lpfnWndProc = "UsersWork", win32gui.DefWindowProc
+kind.lpszClassName, kind.lpfnWndProc = "UsersWork", {}
 win32gui.RegisterClass(kind)
 h = win32gui.CreateWindow("UsersWork", "The user's work", win32con.WS_OVERLAPPEDWINDOW
                           | win32con.WS_VISIBLE, 0, 300, 300, 200, 0, 0, 0, None)
@@ -102,6 +102,7 @@ win32api.keybd_event(win32con.VK_MENU, 0, win32con.KEYEVENTF_KEYUP, 0)
 win32gui.PumpWaitingMessages()
 ok = win32gui.GetForegroundWindow() == h and ctypes.windll.user32.LockSetForegroundWindow(1)
 print("ready" if ok else "no desktop", flush=True)
+faulthandler.cancel_dump_traceback_later()
 win32gui.PumpMessages()
 """
 
@@ -111,20 +112,36 @@ win32gui.PumpMessages()
 def test_keys_reach_a_window_behind_the_users_own(lab, tmp_path, app, keys, shows):
     """On 28 December 2026 a sum failed on a laptop: DeskPilot's own window had the keyboard, and
     Windows did not let the calculator come to the front."""
-    def body(do, core, e):
-        faulthandler.dump_traceback_later(60, exit=True)       # says where it waits, if it does
+    opened, ready, others = tmp_path / "opened", tmp_path / "ready", []
+
+    def wait_for(file):
+        limit = time.monotonic() + 40
+        while not file.exists():
+            assert time.monotonic() < limit, file.name
+            time.sleep(0.05)
+
+    def the_user(_):                               # not started by DeskPilot, as in real life
+        wait_for(opened)
+        others.append(subprocess.Popen([sys.executable, "-c", OTHER], stdout=subprocess.PIPE,
+                                       text=True))
+        ready.write_text(others[0].stdout.readline().strip())
+
+    def inside(core, e):
+        register_desktop(core)
+        do = Hand(core, e)
         do("open", app=app)
-        other = subprocess.Popen([sys.executable, "-c", OTHER], stdout=subprocess.PIPE, text=True)
-        try:
-            assert other.stdout.readline().strip() == "ready"
-            print("the other window is ready", file=sys.stderr, flush=True)
-            r = do("press", app=app, keys=keys)
-            c = do("check", app=app, shows=[shows], unsaved_is_fine=True)
-            return [r.state, r.detail, c.state, c.detail, do.finish()]
-        finally:
-            other.kill()
-            faulthandler.cancel_dump_traceback_later()
-    assert run(lab, tmp_path, body) == ["VERIFIED", "", "VERIFIED", "", "COMPLETE"]
+        opened.write_text("")
+        wait_for(ready)
+        r = do("press", app=app, keys=keys)
+        c = do("check", app=app, shows=[shows], unsaved_is_fine=True)
+        return [r.state, r.detail, c.state, c.detail, do.finish()]
+    try:
+        out, _ = Env(lab, tmp_path.resolve()).run(inside, during=the_user)
+    finally:
+        for p in others:
+            p.kill()
+    assert ready.read_text() == "ready"
+    assert out == ["VERIFIED", "", "VERIFIED", "", "COMPLETE"]
 
 
 def test_notepad_types_and_saves(lab, tmp_path):

@@ -1,15 +1,18 @@
 name: Demo film
-# Runs only when the commit message holds "[demo]". Films the real program for README.md with
+# Films the real program for README.md with
 # evals/demo.py. Everything comes out through the log: python -m evals.film LOG FOLDER.
 # The key is a repository secret of Varshith Muthu. Invented data only.
 on:
-  push:
-    branches: [main, claude/project-thread-ctu7kk]
+  workflow_dispatch:                 # started by hand, so that a push does not start nine runs
+    inputs:
+      what:
+        description: Which part
+        default: "[demo]"
 permissions:
   contents: read
 jobs:
   demo:
-    if: contains(github.event.head_commit.message, '[demo]')
+    if: contains(inputs.what, '[demo]')
     runs-on: windows-latest
     timeout-minutes: 35
     env:

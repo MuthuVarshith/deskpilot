@@ -1,14 +1,17 @@
 name: Live model check
-# Runs only when the commit message asks for it, for example "[live nvidia]".
+# Asks a real model. "what" says which part, for example "[live nvidia]".
 # The key is a repository secret that Varshith Muthu adds. Only invented data is sent.
 on:
-  push:
-    branches: [main]
+  workflow_dispatch:                 # started by hand, so that a push does not start nine runs
+    inputs:
+      what:
+        description: Which part
+        default: "[live desktop]"
 permissions:
   contents: read
 jobs:
   live:
-    if: contains(github.event.head_commit.message, '[live')
+    if: contains(inputs.what, '[live')
     runs-on: windows-latest
     timeout-minutes: 60
     env:
@@ -26,7 +29,7 @@ jobs:
           GEMINI_API_KEY: ${{ secrets.GEMINI_API_KEY }}
         run: python tools/ci_keys.py
       - name: Check
-        if: contains(github.event.head_commit.message, '[live nvidia]')
+        if: contains(inputs.what, '[live nvidia]')
         shell: bash
         run: |
           while read -r provider models; do
@@ -34,7 +37,7 @@ jobs:
           done < <(tr -d '\r' < evals/live_models.txt)
       # "[live tasks]": the Phase 3 tasks, one line of options for each run in evals/live_tasks.txt
       - name: Tasks
-        if: contains(github.event.head_commit.message, '[live tasks]')
+        if: contains(inputs.what, '[live tasks]')
         shell: bash
         run: |
           mkdir -p out
@@ -43,7 +46,7 @@ jobs:
           done < <(tr -d '\r' < evals/live_tasks.txt)
       # "[live desktop]": real models with mouse and keyboard, evals/live_desktop.txt
       - name: Desktop
-        if: contains(github.event.head_commit.message, '[live desktop]')
+        if: contains(inputs.what, '[live desktop]')
         shell: bash
         run: |
           python -X utf8 -m pytest -q --tb=short tests/test_22_real_desktop.py -k "stop or keyboard" || true
@@ -53,16 +56,16 @@ jobs:
           done < <(tr -d '\r' < evals/live_desktop.txt)
       # "[live sites]": the public practice websites, docs/WEBSITES.md. One light round.
       - name: Practice websites
-        if: contains(github.event.head_commit.message, '[live sites]')
+        if: contains(inputs.what, '[live sites]')
         shell: bash
         run: python -X utf8 -m evals.sites nvidia nvidia/nemotron-3.5-super-vl-120b-a12b --runs 2 --out sites-out
       # "[live shop]": one real shop, search and cart, no order. Read its terms again first.
       - name: One real shop
-        if: contains(github.event.head_commit.message, '[live shop]')
+        if: contains(inputs.what, '[live shop]')
         shell: bash
         run: python -X utf8 -m evals.sites nvidia nvidia/nemotron-3.5-super-vl-120b-a12b --jobs shop --out sites-out
       - uses: actions/upload-artifact@v5
-        if: contains(github.event.head_commit.message, '[live desktop]')
+        if: contains(inputs.what, '[live desktop]')
         with:
           name: desktop
           path: desktop-out

@@ -1,14 +1,17 @@
 name: Installer
-# Makes the installer and tries it, only when the commit message contains "[installer]".
+# Makes the installer and tries it.
 # Described in docs/INSTALLER.md. No key and no secret is used.
 on:
-  push:
-    branches: [main, "claude/**"]
+  workflow_dispatch:                 # started by hand, so that a push does not start nine runs
+    inputs:
+      what:
+        description: Which part
+        default: "[installer]"
 permissions:
   contents: read
 jobs:
   installer:
-    if: contains(github.event.head_commit.message, '[installer]')
+    if: contains(inputs.what, '[installer]')
     runs-on: windows-latest
     timeout-minutes: 45
     env:

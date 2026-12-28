@@ -1,13 +1,16 @@
 name: Local model check
 # "[local model]": small free models on this machine, without a key and without any service.
 on:
-  push:
-    branches: [main]
+  workflow_dispatch:                 # started by hand, so that a push does not start nine runs
+    inputs:
+      what:
+        description: Which part
+        default: "[local model]"
 permissions:
   contents: read
 jobs:
   local:
-    if: contains(github.event.head_commit.message, '[local model]')
+    if: contains(inputs.what, '[local model]')
     runs-on: ubuntu-latest
     timeout-minutes: 45
     strategy:

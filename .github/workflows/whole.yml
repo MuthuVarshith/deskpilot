@@ -1,14 +1,17 @@
 name: The whole of DeskPilot
-# Runs only when the commit message holds "[whole]". One test through every part, with the real
+# One test through every part, with the real
 # program, evals/whole.py. The key is a repository secret of Varshith Muthu. Invented data only.
 on:
-  push:
-    branches: [main]
+  workflow_dispatch:                 # started by hand, so that a push does not start nine runs
+    inputs:
+      what:
+        description: Which part
+        default: "[whole]"
 permissions:
   contents: read
 jobs:
   whole:
-    if: contains(github.event.head_commit.message, '[whole]')
+    if: contains(inputs.what, '[whole]')
     runs-on: windows-latest
     timeout-minutes: 50
     strategy:

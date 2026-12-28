@@ -11,7 +11,7 @@ permissions:
   contents: read
 jobs:
   windows:
-    if: ${{ !inputs.only && !contains(github.event.head_commit.message, '[live') && !contains(github.event.head_commit.message, '[desktop') && !contains(github.event.head_commit.message, '[local') && !contains(github.event.head_commit.message, '[voice') && !contains(github.event.head_commit.message, '[whole]') && !contains(github.event.head_commit.message, '[quick]') && !contains(github.event.head_commit.message, '[panel]') }}       # their own workflows
+    if: ${{ !inputs.only && !contains(github.event.head_commit.message, '[quick]') && !contains(github.event.head_commit.message, '[panel]') }}
     name: windows (${{ matrix.part }})
     runs-on: windows-latest
     timeout-minutes: 60
@@ -87,6 +87,8 @@ jobs:
         run: python -X utf8 -m pytest -v -s -rs --tb=short -o faulthandler_timeout=90 tests/test_18_browser.py tests/test_27_web_driver.py tests/test_31_frames.py tests/test_31_practice_sites.py tests/test_33_web_again.py
   only:
     if: ${{ inputs.only }}
+    # A search for a cause: its result is read from the log. A mail for each try helps nobody.
+    continue-on-error: true
     runs-on: windows-latest
     timeout-minutes: 30
     env:

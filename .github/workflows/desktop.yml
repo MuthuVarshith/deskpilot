@@ -1,14 +1,17 @@
 name: Desktop check
-# Runs only when the commit message holds "[desktop". No key and no secret is used here.
+# The tools in real applications. No key and no secret is used here.
 on:
-  push:
-    branches: [main]
+  workflow_dispatch:                 # started by hand, so that a push does not start nine runs
+    inputs:
+      what:
+        description: Which part
+        default: "[desktop windows 11]"
 permissions:
   contents: read
 jobs:
   desktop:
-    if: contains(github.event.head_commit.message, '[desktop')
-    runs-on: ${{ contains(github.event.head_commit.message, 'windows 11') && 'windows-11-arm' || 'windows-latest' }}
+    if: contains(inputs.what, '[desktop')
+    runs-on: ${{ contains(inputs.what, 'windows 11') && 'windows-11-arm' || 'windows-latest' }}
     timeout-minutes: 20
     env:
       PYTHONPATH: src;.
@@ -20,7 +23,7 @@ jobs:
           architecture: x64
       - name: Finish the first-time setup of the test machine
         # Its desktop does not answer until then. This is a throw-away machine.
-        if: contains(github.event.head_commit.message, 'windows 11')
+        if: contains(inputs.what, 'windows 11')
         shell: pwsh
         run: |
           $k = 'HKCU:\Software\Microsoft\Windows\CurrentVersion\UserProfileEngagement'
@@ -39,23 +42,23 @@ jobs:
           if (-not (Get-Process explorer -ErrorAction SilentlyContinue)) { Start-Process explorer.exe }
           Start-Sleep 8
       - name: Probe
-        if: contains(github.event.head_commit.message, '[desktop probe]')
+        if: contains(inputs.what, '[desktop probe]')
         run: |
           pip install comtypes==1.5.1 pillow pywin32==312 pydantic
           python -X utf8 tools/probe_desktop.py
       - name: Set up
-        if: ${{ !contains(github.event.head_commit.message, '[desktop probe]') }}
+        if: ${{ !contains(inputs.what, '[desktop probe]') }}
         run: |
           pip install --require-hashes -r requirements.lock
           python tools/get_sqlite.py
       - name: Tools in real applications
-        if: ${{ !contains(github.event.head_commit.message, '[desktop probe]') }}
+        if: ${{ !contains(inputs.what, '[desktop probe]') }}
         timeout-minutes: 10
         env:
           DESKPILOT_SHOTS: films
         run: python -X utf8 -m pytest -v -s --tb=short -o faulthandler_timeout=90 tests/test_22_real_desktop.py
       - name: Keep the films for a day (invented data only)
-        if: ${{ always() && !contains(github.event.head_commit.message, '[desktop probe]') }}
+        if: ${{ always() && !contains(inputs.what, '[desktop probe]') }}
         uses: actions/upload-artifact@v4
         with:
           name: films
