@@ -114,6 +114,13 @@ Two letters were lost once. The cause is not proven: either letters came faster 
 - “what is 47 plus 38”: Calculator opened, but Windows did not let it come to the front, because the last click had been in DeskPilot's own window. DeskPilot sent no key. It now clicks the title bar of the window once, as a person would.
 - `open notepad and write "The quick brown fox jumps over it"`: Notepad opened, and nothing was typed. The log does not hold the reason. Most likely Notepad showed the text of last time, and DeskPilot does not write into that. It now takes a new tab and leaves the old text alone, reads a window that shows no field yet once more, and says in the window why it stopped. Not yet tried again on the laptop.
 
+**The same day, version 192ca39, with a Gemini key.** Varshith Muthu chose a model by hand three times. Two were made for other work or gave “too many requests”, gemini-3.1-flash-lite connected. The next command, of the kind “open X and write Y”, was stopped because the mouse was moved, and the question to Gemini after it was REJECTED. The HTTP status was not kept. The likely cause: DeskPilot sent its earlier steps as steps of the model, and Google wants those back exactly as the model made them. Corrected, and NOT TESTED with a real Gemini key:
+
+- After a key, one press on Connect tries the fitting models until one works. The test question now looks like a real task.
+- Gemini gets the whole conversation as one text and the form of an answer in words.
+- The audit keeps the HTTP status and the service's own short error code.
+- If a hand is on the mouse during an exact command, DeskPilot waits a moment and tries that step once more.
+
 ## Full window, small bar and a small installer, 27 December 2026
 
 Varshith Muthu decided that DeskPilot opens as a large window like a dashboard, and that it can be made small like a navigation bar while it works. It also had to become much smaller, and to know more languages. What the window shows is in PRODUCT_REQUIREMENTS.md, how it is made in TECHNICAL_DESIGN.md, the languages in VOICE.md section 8, and the measured sizes in INSTALLER.md.
