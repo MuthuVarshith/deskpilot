@@ -36,7 +36,7 @@ def cuts(marks: list[dict], passed: set[str], length: float) -> list[tuple]:
         go, done, more = (at("window", x) for x in ("started", "done", "settings"))
         out += [(at("window", "begin"), go, 1, "The full window. Press an example, or write a task"),
                 (go, done, 2, "While it works, it is only a small bar"),
-                (done, more, 1, "Every step has its proof"),
+                (done, more, 1, "Each step says if it is proven or was refused"),
                 (more, at("window", "end"), 1, "Settings: your AI model and your languages")]
     if "talk" in passed:
         go, done = at("talk", "started"), at("talk", "done")
