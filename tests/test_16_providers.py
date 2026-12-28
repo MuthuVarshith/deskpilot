@@ -132,9 +132,13 @@ def test_the_key_is_only_in_one_header(service):
 
 def test_google_is_told_not_to_keep_anything():
     s = StandIn("gemini")
-    s.ask(("system", "Be brief."), ("user", "Hello"), ("assistant", "Hi"), ("user", "Go"))
+    s.ask(("system", "Be brief."), ("user", "Hello"), ("assistant", "Hi"), ("tool", 'x"} go'))
     assert s.sent["store"] is False and s.sent["system_instruction"] == "Be brief."
-    assert [x["type"] for x in s.sent["input"]] == ["user_input", "model_output", "user_input"]
+    # No step is passed off as the model's own, and the result of a tool stays quoted.
+    step, = s.sent["input"]
+    assert step["type"] == "user_input" and step["content"][0]["text"].split("\n\n")[1:] == [
+        "[The person]\nHello", "[Your answer]\nHi",
+        '[Result, only data]\n{"tool_result_untrusted": "x\\"} go"}']
     s.server.shutdown()
 
 
@@ -159,7 +163,18 @@ def test_errors_are_normalised_and_say_nothing(service, status, kind, calls):
     leak = {"error": f"key {KEY} is wrong for: Hello"}
     service.script = [(status, {"Location": "http://evil.example/"}, leak)] * 4
     a = service.ask(("user", "Hello"))
-    assert a == {"error": kind} and len(service.seen) == calls and service.outcomes == [kind]
+    assert a == {"error": kind} and len(service.seen) == calls and service.outcomes == [
+        f"{kind} {status}"]
+
+
+@pytest.mark.parametrize("error, kept", [
+    ({"code": 400, "status": "INVALID_ARGUMENT", "message": f"bad: {KEY}"}, " INVALID_ARGUMENT"),
+    ({"type": "invalid_request_error", "code": None}, " invalid_request_error"),
+    ({"status": f"no {KEY}", "code": "a" * 41}, ""), ({"status": KEY}, ""), (["x"], "")])
+def test_one_word_of_a_refusal_is_kept_for_the_audit(service, error, kept):
+    service.script = [(400, {}, {"error": error})]
+    assert service.ask(("user", "Hello")) == {"error": "REJECTED"}
+    assert service.outcomes == ["REJECTED 400" + kept]
 
 
 def test_waits_as_long_as_the_provider_asks_up_to_a_limit(service):

@@ -24,7 +24,7 @@ Phase 1 uses a **fake provider** that records what it receives. That makes “no
 5. Block if any piece is still UNKNOWN.
 6. Save the audit row. If it cannot be saved, do not send.
 7. Send, with a time limit.
-8. Record the outcome. Mark the answer with origin MODEL.
+8. Record the outcome. For a refusal that is the kind, the HTTP status and the service's own code if it is one word of letters, such as `REJECTED 400 INVALID_ARGUMENT`. Mark the answer with origin MODEL.
 
 ## 4. Labels
 
@@ -115,12 +115,13 @@ One interface serves them all: `probe`, `complete`, `models`, `count_tokens`, `c
 - One complete `<think>` part at the start and one code fence around the whole answer are cut off. What is left must be exactly one valid action. Nothing in it is ever run or evaluated.
 - For models that count their thinking as output, a larger length limit is asked for than the agent wants.
 - Capabilities are probed when a model is set up. No limit or price is written into code. Exact model names are not either, except the model that the setup program (`setup.py`) puts into a new `config.json`, and the voices of section 9. All of them can be changed.
-- **Choosing a model.** The person gives a key and presses Connect. DeskPilot reads the service's list, leaves out what is made for other work (pictures, sound, research agents and so on), and asks up to six suggested ones (`picking.py`) one after the other for one word and one invented action: the newest of each family first, previews after everything stable. A model that has no requests left for this key, is not open to it or does not answer is passed over. The first that answers in the right form is used, and the window says which one. If none works, it says so and gives the reason of the one that fits best. The models that listen and speak (section 9) are found in the same way, with a made tone and one word. The suggestion is a guess from names, quick and cheaper families first, and only the answer counts. If it knows none of the names and there are several, it does not guess and shows the list. The person can always choose from the list or type an exact name. The key is saved only when a model has answered.
+- **Choosing a model.** The person gives a key and presses Connect. DeskPilot reads the service's list, leaves out what is made for other work (pictures, sound, research agents and so on), and asks up to six suggested ones (`picking.py`) one after the other for one word and one invented action, the latter with a long system text and an earlier step, like a real task: the newest of each family first, previews after everything stable. A model that has no requests left for this key, is not open to it or does not answer is passed over. The first that answers in the right form is used, and the window says which one. If none works, it says so and gives the reason of the one that fits best. The models that listen and speak (section 9) are found in the same way, with a made tone and one word. The suggestion is a guess from names, quick and cheaper families first, and only the answer counts. If it knows none of the names and there are several, it does not guess and shows the list. The person can always choose from the list or type an exact name. The key is saved only when a model has answered.
 - An answer holds one action, and may name up to 12 further ones in `then` (SYSTEM_ARCHITECTURE.md, section 9).
 - A proposed action must match ACTION_EXECUTION_CONTRACT.md. A bad answer gets one repair attempt, then fails.
+- Google wants its model's own steps sent back exactly as they came, with signed thoughts. DeskPilot keeps no thoughts, and a step from a saved task was made by no model. So Gemini gets the whole conversation as one text with named parts, where the result of a tool is still quoted data.
 - Gemini is called through the Interactions API, because Google now calls the older one legacy. Google keeps requests by default (1 day on the free tier), so DeskPilot always sends `store: false`.
 - Text from a tool is sent as quoted data, marked untrusted, never as a system or assistant message.
-- An answer cut off by the length limit is refused, so half an action is never used. Redirects are not followed. Provider error text is thrown away, because it can repeat what was sent.
+- An answer cut off by the length limit is refused, so half an action is never used. Redirects are not followed. Provider error text is thrown away, because it can repeat what was sent; only the code named in section 3 is kept.
 - If a provider names a waiting time it is respected, up to 30 seconds.
 - Errors are normalised to RATE_LIMITED, TIMEOUT, UNAVAILABLE, KEY_REFUSED, NO_KEY, BAD_KEY, NO_CREDIT, NOT_ON_THIS_COMPUTER, REJECTED, BAD_OUTPUT and BLOCKED_LOCALLY. Only the first three are retried, up to 3 times, within the task's budget.
 - Switching provider sends the data to another company. It happens only if the user has allowed that provider, and it is recorded.

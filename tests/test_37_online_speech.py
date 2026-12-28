@@ -129,7 +129,7 @@ def test_what_stops_the_sound(hearing, own):  # noqa: F811
     hearing.connecting.gateway.local_only = False
     own.script = [(503, {}, {"error": KEY})]
     assert hearing.hear(VOICE, False) == {"refused": "UNAVAILABLE"}
-    assert len(own.seen) == 1 and hearing.outcomes == ["UNAVAILABLE"]       # sent once, not again
+    assert len(own.seen) == 1 and hearing.outcomes == ["UNAVAILABLE 503"]       # sent once, not again
 
 
 @pytest.mark.parametrize("args,why", [
@@ -287,7 +287,7 @@ def test_what_is_said_comes_from_the_core_and_is_sent_once(hearing, own, monkeyp
     assert hearing.say("te") == {"refused": "CANNOT_SPEAK"}
     assert hearing.say("key") == hearing.say("unknown") == {"refused": "HELD_BACK"}
     assert len(own.seen) == 3
-    assert hearing.outcomes == ["OK", "OK", "KEPT", "UNAVAILABLE", "CANNOT_SPEAK", "HELD_BACK"]
+    assert hearing.outcomes == ["OK", "OK", "KEPT", "UNAVAILABLE 503", "CANNOT_SPEAK", "HELD_BACK"]
     hearing.connecting.gateway.local_only = True
     assert hearing.say("a") == {"refused": "LOCAL_ONLY"}
 
