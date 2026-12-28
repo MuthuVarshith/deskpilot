@@ -17,6 +17,7 @@ from .model_gateway import keys
 from .model_gateway.addresses import BadAddress, name_for
 from .model_gateway.gateway import ProviderError
 from .model_gateway.hearing import WAIT, as_wav, tone, try_voice
+from .model_gateway.picking import fitting
 from .model_gateway.providers import LOCAL, PROVIDERS, HttpProvider, make
 
 PROVIDER = "nvidia"
@@ -122,15 +123,17 @@ def choose_key(provider: HttpProvider, account: str, optional: bool) -> bool:
     return saved or optional
 
 
-def choose_model(provider: HttpProvider, usual: str | None) -> str | None:
+def choose_model(provider: HttpProvider, usual: str | None, service: str = "") -> str | None:
     """Enter takes the usual one. Everything else is a number, a part of a name or a whole name."""
     try:
         found = provider.models()
     except ProviderError as exc:
         found = []
         print("\nThe list of models could not be read.", WHY.get(exc.kind, exc.kind))
-    shown = found[:SHOWN] if len(found) <= SHOWN else []
-    print(f"\nWhich model? {len(found)} can be chosen." if found else "\nWhich model?")
+    fits, first = fitting(service, found)         # the suggested ones first
+    usual = usual or (fits[0] if first else None)
+    shown = fits if len(fits) <= SHOWN else []
+    print(f"\nWhich model? {len(fits)} fit this work." if fits else "\nWhich model?")
     last = ""
     for _ in range(30):
         for i, name in enumerate(shown, 1):
@@ -176,7 +179,7 @@ def model() -> None:
         return
     usual = before.get("model") if before.get("provider") == name \
         else MODEL if name == PROVIDER else None
-    wanted = choose_model(provider, usual)
+    wanted = choose_model(provider, usual, name)
     if not wanted:
         print("No model was chosen, so the settings stay as they are.")
         return

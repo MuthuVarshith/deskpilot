@@ -92,7 +92,7 @@ class Hearing:
 
     def models(self, service: str, key: str | None = None) -> dict[str, Any]:
         return self.connecting.attempt(
-            lambda: {"models": self._provider(service, key)[0].hearing_models()})
+            lambda: {"models": self._provider(service, key)[0].ears()})
 
     def use(self, service: str, model: str, key: str | None = None) -> dict[str, Any]:
         """Nothing is changed unless the service took a made tone. The key is saved only then."""

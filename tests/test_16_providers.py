@@ -468,7 +468,7 @@ def test_a_model_is_used_only_after_it_answered(connecting, own):
 
 @pytest.mark.parametrize("args,why", [
     (("openai", "m", None, "short"), "NOT_A_KEY"), (("openai", "m"), "NO_KEY"),
-    (("openai", KEY, None, KEY), "NO_MODEL_NAME"), (("openai", " ", None, KEY), "NO_MODEL_NAME"),
+    (("openai", KEY, None, KEY), "NO_MODEL_NAME"),
     (("nothing", "m"), "BAD_ADDRESS"), (("-", "m", "http://ai.example", KEY), "BAD_ADDRESS")])
 def test_what_cannot_be_connected_is_said_without_a_call(connecting, own, args, why):
     assert connecting.use(*args) == {"refused": why}

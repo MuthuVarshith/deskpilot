@@ -683,7 +683,8 @@ def test_any_model_can_be_connected_in_the_panel(desk):
     service = StandIn("chat", lambda connect: None)
     address = f"http://127.0.0.1:{service.server.server_port}/v1"
     account = f"127-0-0-1-{service.server.server_port}@127.0.0.1:{service.server.server_port}"
-    models = json.dumps({"data": [{"id": f"maker/model-{i}"} for i in range(9)]}).encode()
+    models = json.dumps({"data": [{"id": n} for n in (
+        *(f"maker/model-{i}" for i in range(9)), "maker/deep-research-1", "maker/tts-2")]}).encode()
     d = desk(agent="none")
     page, config = d.page, d.e.data.parent / "config.json"
     before = config.read_text() if config.exists() else None
@@ -691,13 +692,19 @@ def test_any_model_can_be_connected_in_the_panel(desk):
     d.details()
     page.get_by_label("Service").select_option(label="Another service, by its address")
     page.get_by_label("Address").fill("http://ai.example/v1")          # not https
-    page.get_by_role("button", name="Show models").click()
+    page.get_by_role("button", name="Choose the model myself").click()
     page.get_by_text("Write the address like").wait_for()
     page.get_by_label("Address").fill(address)
     page.get_by_label("Key").fill(KEY)
     service.script = [(200, {}, models)]
     page.get_by_role("button", name="Show models").click()
+    listed = page.get_by_label("Models", exact=True).get_by_role("button")
+    page.get_by_role("button", name="maker/model-7").wait_for()
+    assert listed.count() == 9                             # only what can do this work
+    page.get_by_text("Also show 2 made for other work").click()
+    page.get_by_role("button", name="maker/tts-2").wait_for()
     page.get_by_label("Model", exact=True).fill("MODEL-7")
+    assert listed.count() == 1
     page.get_by_role("button", name="maker/model-7").click()
     d.shot("connect")
 
@@ -710,7 +717,7 @@ def test_any_model_can_be_connected_in_the_panel(desk):
     if WINDOWS:
         from deskpilot.model_gateway import keys
         try:
-            page.get_by_text("Connected. The next task uses this model.").wait_for()
+            page.get_by_text("Connected. The next task uses maker/model-7.").wait_for()
             assert keys.read(account) == KEY and page.get_by_label("Key").input_value() == ""
         finally:
             keys.store().delete_password(keys.SERVICE, account)
@@ -720,14 +727,27 @@ def test_any_model_can_be_connected_in_the_panel(desk):
     assert all(h["Authorization"] == f"Bearer {KEY}" for _, h, _ in service.seen)
 
     page.get_by_label("Key").fill("")                      # a program here needs no key
+    if WINDOWS:                                            # connected, so the form is as at first
+        page.get_by_role("button", name="Choose the model myself").wait_for()
+        service.script = [(200, {}, models)]
+        page.get_by_role("button", name="Choose the model myself").click()
+        page.get_by_role("button", name="maker/model-7").click()
     service.script = [(200, {}, "ready"), (200, {}, ACTION)]
     connect.click()
-    page.get_by_text("Connected. The next task uses this model.").wait_for()
+    page.get_by_text("Connected. The next task uses maker/model-7.").wait_for()
     assert "Authorization" not in service.seen[-1][1]
     saved = json.loads(config.read_text())
     assert (saved["provider"], saved["model"]) == (account.split("@")[0], "maker/model-7")
     assert saved["services"] == {saved["provider"]: {"address": address}}
     d.shot("connected")
+
+    # With several unknown names DeskPilot does not guess. It opens the list.
+    service.script = [(200, {}, models), (200, {}, models)]
+    connect.click()
+    page.get_by_text("Choose a model, or type its exact name.").wait_for()
+    listed.nth(8).wait_for()
+    assert listed.count() == 9
+    page.get_by_role("button", name="Let DeskPilot choose the model").click()
 
     service.script = [(200, {}, adds("Asha Rao", "asha@one.example")["text"]),
                       (200, {}, says("finish")["text"])]

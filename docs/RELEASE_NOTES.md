@@ -8,7 +8,7 @@ The first release. DeskPilot is a Windows desktop agent that proves what it did:
 - Tasks typed or spoken. Speech becomes text on your computer or through your AI service. On your computer it knows 13 languages: English, Hindi, Telugu, Kannada, Tamil, Malayalam, Marathi, Bengali, Gujarati, Punjabi, Odia, Assamese and Nepali.
 - Voice without a download, through the AI service you choose. It is off until you switch it on. Your voice, and what DeskPilot says to you, then go to that service. A voice cannot be masked, and the service may charge for it or keep it. While a website waits for a sign-in code, nothing you say is sent.
 - Voice on your own computer instead, if you prefer, after a download of about 790 MB.
-- The AI model of your choice, with your own key or on your own computer.
+- The AI model of your choice, with your own key or on your own computer. After you paste a key, DeskPilot finds a fitting model itself. You can also choose one.
 - A spoken conversation, if you switch it on: DeskPilot reads back what it heard, leaves time to object, and answers aloud. A spoken yes never answers an approval or a payment.
 - Short commands such as "open Chrome" or "scroll down" without an AI model, in English, Hindi, Telugu and Kannada.
 - Mouse and keyboard work in Notepad, Calculator and File Explorer, with a visible pointer.

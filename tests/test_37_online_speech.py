@@ -413,10 +413,12 @@ def test_switched_on_used_and_switched_off_in_the_window(desk):  # noqa: F811
     page.get_by_role("button", name="Settings").click()
     page.get_by_label("Service", exact=True).select_option(label="Another service, by its address")
     page.get_by_label("Address").fill(address)
+    s.script = [(404, {}, "")]                       # no list there, so the name is typed
+    page.get_by_role("button", name="Choose the model myself").click()
     page.get_by_label("Model", exact=True).fill("m")
     s.script = [(200, {}, "ready"), (200, {}, "x")]
     page.locator("form").get_by_role("button", name="Connect").click()
-    page.get_by_text("Connected, but").wait_for()
+    page.get_by_text("Connected with m, but").wait_for()
 
     tick = page.get_by_label("Online speech, about 100 languages")
     assert not tick.is_checked()

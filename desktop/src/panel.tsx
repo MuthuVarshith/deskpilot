@@ -414,6 +414,8 @@ function VoiceSetup({ then, done, other, away }: { then: "talk" | "speak" | "off
     dp.services().then((x) => setS(easiest(x) ?? null))
       .catch(() => setProblem("The list of services could not be read."));
   }, []);
+  const seen = useRef<HTMLElement>(null);                    // it may open while they are further down
+  useEffect(() => { void seen.current?.scrollIntoView({ block: "nearest" }); }, [!s]);
   if (!s) return problem ? <p role="alert" className="p-1 text-sm text-red">{problem}</p> : null;
   const title = s.title.split(" (")[0], asks = !s.key || again;
   const use = async () => {
@@ -428,7 +430,7 @@ function VoiceSetup({ then, done, other, away }: { then: "talk" | "speak" | "off
   const page = () => void dp.keyPage(s.name).then((ok) => { if (!ok) throw new Error(); })
     .catch(() => setProblem(`The page could not be opened. Go to ${s.page}`));
   return (
-    <section aria-label="Set up voice" className="rounded-xl border-2 border-pine p-3 text-sm">
+    <section aria-label="Set up voice" ref={seen} className="rounded-xl border-2 border-pine p-3 text-sm">
       <h2 className="text-base font-semibold">{asks ? `Set up voice with ${title}`
         : `Use ${title} for your voice too?`}</h2>
       <p className="mt-1">{asks ? "It needs a key from there. " : "Your key for it is saved already. "}
@@ -558,7 +560,9 @@ function Model({ now, connected }: { now: string | null; connected: (s: Service 
   const [address, setAddress] = useState("");
   const [key, setKey] = useState("");
   const [model, setModel] = useState("");
-  const [found, setFound] = useState<string[] | null>(null);
+  const [found, setFound] = useState<{ all: string[]; fits: string[] } | null>(null);
+  const [mine, setMine] = useState(false);                   // they choose the model themselves
+  const [every, setEvery] = useState(false);                 // also those made for other work
   const [doing, setDoing] = useState("");
   const [says, setSays] = useState<{ good: boolean; text: string } | null>(null);
   const load = () => dp.services().then((s) => { setAll(s); setService((old) => old || s[0]!.name); })
@@ -566,30 +570,45 @@ function Model({ now, connected }: { now: string | null; connected: (s: Service 
   useEffect(() => { if (open) void load(); }, [open]);
   const s = all.find((x) => x.name === service);
   const where = [service, service === OWN ? address : null, key || null] as const;
-  const other = () => { setFound(null); setModel(""); setSays(null); };
+  const other = () => { setFound(null); setModel(""); setSays(null); setEvery(false); };
   const bad = (why?: string) =>
     setSays({ good: false, text: NOT_CONNECTED[why ?? ""] ?? "That did not work. Try again." });
   const list = async () => {
     setSays(null);
+    setMine(true);
     setDoing("Reading the list of models");
-    const r = await dp.models(...where).catch(() => ({ refused: "", models: undefined }));
+    const r = await dp.models(...where).catch((): Awaited<ReturnType<typeof dp.models>> => ({ refused: "" }));
     setDoing("");
-    if (r.models) setFound(r.models); else bad(r.refused);
+    if (!r.models) return bad(r.refused);
+    setFound({ all: r.models, fits: r.fits ?? r.models });
+    setModel((old) => old || r.best || "");
   };
+  const page = () => void dp.keyPage(service).then((ok) => { if (!ok) throw new Error(); })
+    .catch(() => setSays({ good: false, text: `The page could not be opened. Go to ${s?.page}` }));
   const use = async () => {
     setSays(null);
-    setDoing("Asking the model for one word");
-    const r = await dp.useModel(...where, model).catch(() => ({ refused: "", fits: false }));
+    setDoing(model.trim() ? "Asking the model for one word" : "Finding a model that fits");
+    const r = await dp.useModel(...where, model)
+      .catch((): Awaited<ReturnType<typeof dp.useModel>> => ({ refused: "" }));
     setDoing("");
-    if (r.refused !== undefined) return bad(r.refused);
+    if (r.refused !== undefined) {
+      if (r.refused === "NO_MODEL_NAME" && !mine) void list();  // it could not choose by itself
+      return bad(r.refused);
+    }
     setKey("");
-    setSays({ good: !!r.fits, text: r.fits ? "Connected. The next task uses this model."
-      : "Connected, but it did not answer in the form DeskPilot needs. Another model may do better." });
+    setMine(false);
+    other();
+    setSays({ good: !!r.fits, text: r.fits ? `Connected. The next task uses ${r.model}.`
+      : `Connected with ${r.model}, but it did not answer in the form DeskPilot needs. Another model may do better.` });
     connected(s);
     void load();
   };
-  const word = model.trim().toLowerCase();
-  const hits = (found ?? []).filter((m) => m.toLowerCase().includes(word) && m !== model);
+  const word = found?.all.includes(model) ? "" : model.trim().toLowerCase();   // a choice is no search
+  const having = (l: string[]) => l.filter((m) => m.toLowerCase().includes(word));
+  const near = having(found?.fits ?? []);
+  const hits = found && (every || (word && !near.length)) ? having(found.all) : near;
+  const more = found ? found.all.length - found.fits.length : 0;
+  const lacking = !!s && s.key === false && !key.trim() && service !== OWN;
   return (
     <section aria-label="AI model" className="mt-3">
       <div className="flex items-center gap-2 text-sm">
@@ -608,27 +627,34 @@ function Model({ now, connected }: { now: string | null; connected: (s: Service 
           placeholder="https://api.example.com/v1" className={FIELD}
           onChange={(e) => { setAddress(e.target.value); other(); }} />}
         {(service === OWN || (s && s.key !== null)) && <>
-          <input type="password" aria-label="Key" value={key} autoComplete="off" className={FIELD}
-            placeholder={s?.key ? "Your key is saved. Leave this empty to keep it" : "Your key"}
-            onChange={(e) => setKey(e.target.value)} />
+          <div className="flex gap-2">
+            <input type="password" aria-label="Key" value={key} autoComplete="off" className={FIELD}
+              placeholder={s?.key ? "Your key is saved. Leave this empty to keep it" : "Paste your key here"}
+              onChange={(e) => setKey(e.target.value)} />
+            {s?.page && <Button className="shrink-0" onClick={page}>Get a key</Button>}</div>
           <p className="text-xs text-soft">{s?.page && <>You can make a key at{" "}
             <b className="font-semibold select-text">{s.page}</b>. </>}
             It is kept in Windows Credential Manager. The service may charge your account.</p></>}
-        <div className="flex gap-2">
+        {mine && <><div className="flex gap-2">
           <input aria-label="Model" value={model} autoComplete="off" className={FIELD}
-            placeholder={found ? `Search ${found.length} models` : "Model name"}
+            placeholder={found ? "Search, or type its exact name" : "Model name"}
             onChange={(e) => setModel(e.target.value)} />
           <Button disabled={!!doing} className="shrink-0" onClick={() => void list()}>
             Show models</Button></div>
-        {found && hits.length > 0 && <ul aria-label="Models" className="space-y-0.5">
-          {hits.slice(0, 6).map((m) => <li key={m}><button type="button"
-            className="w-full break-all rounded px-2 py-1 text-left text-xs hover:bg-well"
-            onClick={() => setModel(m)}>{m}</button></li>)}
-          {hits.length > 6 && <li className="px-2 text-xs text-soft">
-            and {hits.length - 6} more. Type a part of the name.</li>}</ul>}
-        <button type="submit" disabled={!!doing || !model.trim()} className="rounded-md bg-pine px-3
-          py-1.5 text-sm font-semibold text-pine-ink hover:opacity-90 disabled:opacity-45">
-          Connect</button>
+        {found && hits.length > 0 && <ul aria-label="Models" className="max-h-56 space-y-0.5 overflow-y-auto">
+          {hits.map((m) => <li key={m}><button type="button" aria-pressed={m === model}
+            className={`w-full break-all rounded px-2 py-1 text-left text-xs hover:bg-well ${
+              m === model ? "bg-well font-semibold" : ""}`}
+            onClick={() => setModel(m)}>{m}</button></li>)}</ul>}
+        {found && more > 0 && <Tick on={every} set={setEvery}><span className="text-xs">Also show {more}{" "}
+          made for other work, such as pictures or sound</span></Tick>}</>}
+        <div className="flex flex-wrap items-center gap-3">
+          <button type="submit" disabled={!!doing || lacking || (mine && !model.trim())}
+            className="rounded-md bg-pine px-3 py-1.5 text-sm font-semibold text-pine-ink
+              hover:opacity-90 disabled:opacity-45">Connect</button>
+          <button type="button" className="text-xs text-soft underline" disabled={!!doing}
+            onClick={() => { if (mine) { setMine(false); other(); } else void list(); }}>
+            {mine ? "Let DeskPilot choose the model" : "Choose the model myself"}</button></div>
         {doing && <p role="status" className="text-xs text-soft">{doing} …</p>}
         {says && <p role={says.good ? "status" : "alert"}
           className={`text-sm ${says.good ? "text-pine" : "text-red"}`}>{says.text}</p>}

@@ -26,7 +26,7 @@ DeskPilot opens its window without any setting. When a task is started without a
 
 1. asks which AI service to use: one of the well-known ones, a program on this computer, or another service by its address (MODEL_GATEWAY.md section 6). Enter takes NVIDIA, or the one chosen before;
 2. asks for the key of that service, if it needs one. The typing is not shown. The key goes only into Windows Credential Manager, never into a file, an argument or a log;
-3. reads the list of models that this key can use, and lets the user choose by number, by a part of the name or by the whole name;
+3. reads the list of models that this key can use, suggests one that fits (Enter takes it), and lets the user choose another by number, by a part of the name or by the whole name;
 4. writes the service, the model and, if none was chosen before, the folder `Documents\DeskPilot` into `config.json`. Other settings stay;
 5. asks the model for one word and for one invented action, and says whether it answers and in the form DeskPilot needs. Only fixed, invented text is sent;
 6. offers voice (VOICE.md): first through the chosen AI service, if it can listen, with nothing to download, and then the speech models for this computer, about 790 MB. Only a clear yes switches either on.

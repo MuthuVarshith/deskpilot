@@ -103,8 +103,14 @@ class HttpProvider:
     def hearing_models(self) -> list[str]:
         return [m for m in self.models() if re.search(self.hears, m, re.I)]
 
-    def best_ear(self) -> str:
+    def ears(self) -> list[str]:
+        """All of them, the suggested one first."""
         found = self.hearing_models()
+        best = self.best_ear(found) if found else ""
+        return sorted(found, key=lambda m: m != best)
+
+    def best_ear(self, found: list[str] | None = None) -> str:
+        found = self.hearing_models() if found is None else found
         for wanted in BEST_EARS:
             if fits := [m for m in found if re.search(wanted, m, re.I)]:
                 return max(fits, key=lambda m: ([int(n) for n in re.findall(r"\d+", m)], m))
