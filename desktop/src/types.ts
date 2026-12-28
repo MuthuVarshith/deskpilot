@@ -42,6 +42,7 @@ export type View = {
   waiting: Approval[];
   task: { task_id: string; status: string; request: string; steps: Step[]; saved_id: string | null;
     why: string | null;                           // the AI service's reason, if that ended it
+    reasons: string[] | null;                     // otherwise codes for why the work stopped, best first
     film?: string | null; declined: boolean; your_turn: "PAYMENT" | null;
     repeats: boolean;                             // steps that DeskPilot found itself
     kept: Saved | null } | null;                  // what was saved by itself after this task

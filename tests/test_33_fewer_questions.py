@@ -41,6 +41,7 @@ def run(env, fake, think, request="Write Milk", **kw):
             kw["quick"] = quick.steps(request, core.desktop_apps())
         r = plan(core, e, think, **kw)
         return {**r, "pressed": [p[0] for p in fake.pressed], "did": fake.pressed, "text": fake.text,
+                "drafts": fake.drafts,
                 "app": fake.app, "asked": len(core.log.tasks[e.task].approvals)}
     return env().run(body)
 
@@ -155,6 +156,7 @@ def test_what_the_person_or_an_outside_program_decides_is_never_named_ahead(name
 # -- exact commands -----------------------------------------------------------------------------
 
 @pytest.mark.parametrize("line, app", [
+    ("Hey DeskPilot, open Notepad now", "notepad"), ("ok, just open my calculator for me", "calculator"),
     ("Open Notepad", "notepad"), ("Open Notebad.", "notepad"), ("please open the calculator app.", "calculator"),
     ("Could you open File Explorer?", "explorer"), ("नोटपैड खोलो", "notepad"),
     ("कैलकुलेटर को खोलो।", "calculator"), ("notepad kholo", "notepad"),
@@ -202,6 +204,33 @@ def test_the_model_takes_over_when_an_exact_command_does_not_work(env):
     r = run(env, fake, one_by_one([says(text, CHECK), says(("finish", {}))]),
             'Open Notepad and write "Milk"', by_quick=True)
     assert (r["outcome"], r["pressed"], r["text"]) == ("COMPLETE", ["open", "type"], "Milk")
+
+
+WRITE = 'Open Notepad and write "Milk"'
+
+
+def test_an_older_draft_stays_and_the_text_goes_into_a_new_tab(env):
+    """The Notepad of Windows 11 opens with the text of last time."""
+    fake = FakeDesktop()
+    fake.text = "An older draft"
+    r = run(env, fake, None, WRITE, by_quick=True)
+    assert (r["outcome"], r["bodies"], r["text"]) == ("COMPLETE", [], "Milk")
+    assert r["drafts"] == ["An older draft"] and ["press", ["Ctrl+N"]] in r["did"]
+
+
+def test_a_draft_that_no_new_tab_hides_is_not_touched(env):
+    fake = FakeDesktop(lies=True)                  # Ctrl+N does nothing
+    fake.text = "An older draft"
+    r = run(env, fake, lambda _: says(("give_up", {})), WRITE, by_quick=True)
+    assert r["text"] == "An older draft" and r["pressed"] == ["open", "press"]
+    assert r["outcome"] != "COMPLETE"
+
+
+def test_a_field_that_comes_late_is_waited_for(env):
+    fake = FakeDesktop()
+    fake.slow = 1
+    r = run(env, fake, None, WRITE, by_quick=True)
+    assert (r["outcome"], r["bodies"], r["text"]) == ("COMPLETE", [], "Milk")
 
 
 def test_opening_alone_is_not_enough_when_more_was_asked(env):
@@ -503,14 +532,6 @@ def test_steps_ahead_do_not_answer_another_question():
     keys = {"action": "desktop.press", "arguments": {"app": "x", "keys": ["Delete"]}}
     with pytest.raises(ahead.Dropped, match="SCREEN_LOOKS_DIFFERENT"):
         ahead.ready(keys, page(1, ("Edit", "Name")), page(2, ("Text", "Something else")))
-
-
-def test_an_older_draft_is_not_written_into(env):
-    fake = FakeDesktop(files=True)
-    fake.text = "my draft"
-    r = run(env, fake, lambda results: says(("give_up", {})), 'Open Notepad and write "Milk"',
-            by_quick=True)
-    assert (r["outcome"], r["text"], len(r["bodies"])) == ("PARTIAL", "my draft", 1)
 
 
 def test_a_five_is_not_shown_by_a_fifteen(env):

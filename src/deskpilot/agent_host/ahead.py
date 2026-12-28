@@ -30,12 +30,21 @@ def windows(screen: dict[str, Any]) -> int:
     return str(screen.get("title", "")).count(" / ") + 1
 
 
+def fields(screen: dict[str, Any]) -> list[dict[str, Any]]:
+    return [e for e in screen["elements"] if e["role"] in FIELDS and not {"disabled", "password"}
+            & set(e.get("state") or [])]
+
+
+def own(action: str, **arguments: Any) -> dict[str, Any]:
+    """A step that no model named."""
+    return {"action": action, "arguments": arguments, "expected_effect": {}, "reason": ""}
+
+
 def by_name(screen: dict[str, Any], name: str) -> int:
     """An element that the model could not have a number for yet. It must be the only one."""
     es = screen["elements"]
     if name == TEXT_FIELD:
-        fit = [e for e in es if e["role"] in FIELDS and not {"disabled", "password"} & set(
-            e.get("state") or [])]
+        fit = fields(screen)
     else:
         fit = [e for e in es if e.get("name", "").casefold() == name.casefold()
                and e["role"].lower() not in ("text", "labeltext")]

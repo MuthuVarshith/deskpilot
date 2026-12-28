@@ -662,6 +662,18 @@ def test_wrong_settings_are_refused(tmp_path, bad):
         settings(tmp_path)
 
 
+def test_it_says_why_it_stopped(desk):
+    d = desk(agent="model", script=[says("files.read_table", {"path": "/not/yours.xlsx"}),
+                                    says("give_up")])
+    d.open()
+    d.ask("Read the list")
+    d.page.get_by_text("This could not be done").wait_for(timeout=45_000)
+    d.open()
+    d.page.get_by_text("The AI model did not see how to go on.").wait_for()
+    d.shot("why")
+    d.quit()
+
+
 def test_a_new_task_needs_a_model(desk):
     d = desk(agent="none")
     d.open()

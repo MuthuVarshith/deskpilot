@@ -67,7 +67,7 @@ def methods(core: Core, agent_task: str | None) -> dict[Role, dict[str, Any]]:
             "task.propose": propose,
             "task.history": lambda: core.history(agent_task),
             "task.status": status,
-            "task.finish": lambda gave_up=False, says="": core.complete(agent_task, gave_up),
+            "task.finish": lambda gave_up=False, says="", why="": core.complete(agent_task, gave_up),
             "task.context": lambda: core.context(agent_task),
             "task.words": lambda: core.new_words(agent_task),
         },
