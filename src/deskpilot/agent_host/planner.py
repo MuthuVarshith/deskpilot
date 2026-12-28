@@ -69,7 +69,7 @@ Mouse and keyboard: the desktop tools work in real applications on the user's sc
 - Do not click something that will change nothing you can see, such as Clear in a new calculator.
   Its result cannot be proven.
 - desktop.press sends keys one after the other. In a calculator, use it for a whole sum at once,
-  such as ["1", "2", "*", "3", "Enter"].
+  such as ["1", "2", "*", "3", "="].
 - When the work is done, use desktop.check with a text that is visible now and proves the result,
   such as the number a calculator shows. It must not have been there at the start. Without this
   check, as the last desktop action, the task does not count as complete.

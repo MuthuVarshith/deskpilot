@@ -80,7 +80,7 @@ def test_calculator_by_mouse(lab, tmp_path):
 def test_calculator_by_keyboard(lab, tmp_path):
     def body(do, core, e):
         do("open", app="calculator")
-        r = do("press", app="calculator", keys=[*"12*34", "Enter"])
+        r = do("press", app="calculator", keys=[*"12*34="])
         c = do("check", app="calculator", shows=["408"])
         return [r.state, r.detail, c.state, do.finish()]
     assert run(lab, tmp_path, body) == ["VERIFIED", "", "VERIFIED", "COMPLETE"]
@@ -112,7 +112,7 @@ win32gui.PumpMessages()
 
 
 @pytest.mark.parametrize(("app", "keys", "shows"), [
-    ("calculator", [*"12*34", "Enter"], "408"), ("notepad", ["4", "2", "Enter"], "42")])
+    ("calculator", [*"12*34="], "408"), ("notepad", ["4", "2"], "42")])
 def test_keys_reach_a_window_behind_the_users_own(lab, tmp_path, app, keys, shows):
     """On 28 December 2026 a sum failed on a laptop: DeskPilot's own window had the keyboard, and
     Windows did not let the calculator come to the front."""

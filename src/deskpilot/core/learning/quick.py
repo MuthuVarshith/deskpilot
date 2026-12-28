@@ -190,7 +190,7 @@ def a_sum(line: str) -> list[dict[str, Any]] | None:
     if not 0 <= result < 1000 or str(result) in str(a) + " " + str(b):
         return None
     return [step("desktop.open", app="calculator"),
-            step("desktop.press", app="calculator", keys=[*str(a), sign, *str(b), "Enter"]),
+            step("desktop.press", app="calculator", keys=[*str(a), sign, *str(b), "="]),
             step("desktop.check", app="calculator", shows=[str(result)])]
 
 
