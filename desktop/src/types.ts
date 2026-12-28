@@ -107,7 +107,7 @@ export type Bridge = {
     Promise<{ models?: string[]; fits?: string[]; best?: string | null; refused?: string }>;
   /** Nothing is changed unless the model answers. `fits`: also in the form DeskPilot needs. */
   useModel(service: string, address: string | null, key: string | null, model: string):
-    Promise<{ model?: string; fits?: boolean; refused?: string }>;
+    Promise<{ model?: string; fits?: boolean; why?: string; refused?: string }>;
   speakLanguages(codes: string[]): Promise<Answer>;
   unplan(id: string): Promise<Answer>;
   runNow(id: string): Promise<Answer>;

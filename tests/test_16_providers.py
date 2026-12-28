@@ -514,3 +514,18 @@ def test_the_agent_cannot_connect_a_model(monkeypatch):
         "speech.models", "speech.use", "speech.off", "speech.hear", "speech.say"}
     assert set(made["providers"]) == made["allowed"] == {"mine", "openai"}
     assert made["kw"]["chosen"] == "m"
+
+
+def test_gemini_has_room_to_think_and_gets_the_form_in_words():
+    s = StandIn("gemini")
+    s.script = [(200, {}, ACTION)]
+    assert s.ask(("user", "go"), wants_action=True)["action"]["arguments"] == {"word": "blue"}
+    assert s.sent["generation_config"]["max_output_tokens"] >= 16_000
+    assert IN_WORDS in s.sent["system_instruction"] and "schema" not in s.sent["response_format"]
+    s.server.shutdown()
+
+
+def test_an_answer_that_is_no_action_is_asked_for_in_the_next_form(own):
+    own.script = [(200, {}, "ready"), (200, {}, "Sure!"), (200, {}, ACTION)]
+    found = own.provider.probe("m")
+    assert found["text"] and found["structured"] and own.provider._form == {"m": 1}

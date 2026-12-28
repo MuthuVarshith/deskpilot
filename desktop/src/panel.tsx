@@ -632,6 +632,7 @@ function Model({ now, connected }: { now: string | null; connected: (s: Service 
     setMine(false);
     other();
     setSays({ good: !!r.fits, text: r.fits ? `Connected. The next task uses ${r.model}.`
+      : r.why ? `Connected with ${r.model}, but it could not be tried fully. ${NOT_CONNECTED[r.why] ?? ""}`
       : `Connected with ${r.model}, but it did not answer in the form DeskPilot needs. Another model may do better.` });
     connected(s);
     void load();

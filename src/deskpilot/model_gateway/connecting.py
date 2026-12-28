@@ -121,7 +121,9 @@ class Connecting:
                 keys.store().set_password(keys.SERVICE, account, key.strip())
             self.services = services
             self.gateway.providers[name] = make(name, keys.read, services)
+            self.gateway.providers[name].learned_from(provider)
             self.gateway.allowed.add(name)
             self.gateway.chosen = wanted
-            return {"service": name, "model": wanted, "fits": found["structured"]}
+            return {"service": name, "model": wanted, "fits": found["structured"],
+                    **({"why": found["error"]} if "error" in found else {})}
         return self.attempt(what)

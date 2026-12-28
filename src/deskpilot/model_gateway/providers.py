@@ -86,6 +86,9 @@ class HttpProvider:
         self._lock, self._open = threading.Lock(), None
         self._form: dict[str, int] = {}           # per model: the first form it accepted
 
+    def learned_from(self, other: "HttpProvider") -> None:
+        self._form = dict(other._form)
+
     def headers(self) -> dict[str, str]:
         raise NotImplementedError
 
@@ -194,6 +197,9 @@ class HttpProvider:
             raise ProviderError("BAD_OUTPUT")
         if req.get("wants_action"):
             text = only_json(text)
+            if not is_action(text):                # the repair attempt then asks in the next form
+                self._form[req["model"]] = min(self._form.get(req["model"], 0) + 1,
+                                               len(self.forms) - 1)
         return {"text": text, "wants_action": bool(req.get("wants_action")),
                 "usage": {**usage, "ms": round((time.monotonic() - t) * 1000)}}
 
@@ -216,10 +222,13 @@ class HttpProvider:
                 {"role": "user", "content": "Reply with the single word: ready"}]}).encode(), 60)
             found["text"] = "ready" in a["text"].lower()
             found["ms"] = a["usage"]["ms"]
-            a = self.complete(json.dumps({**ask, "wants_action": True, "messages": [
-                {"role": "user", "content": "Propose the action demo.echo with the argument "
-                 "word set to blue. The reason is a test. The expected effect is empty."}]}
-                ).encode(), 60)
+            for _ in self.forms:
+                a = self.complete(json.dumps({**ask, "wants_action": True, "messages": [
+                    {"role": "user", "content": "Propose the action demo.echo with the argument "
+                     "word set to blue. The reason is a test. The expected effect is empty."}]}
+                    ).encode(), 60)
+                if is_action(a["text"]):
+                    break
             act = Action.model_validate_json(a["text"])
             found["structured"] = act.action == "demo.echo" and act.arguments == {"word": "blue"}
         except ProviderError as exc:
@@ -421,7 +430,10 @@ class Gemini(HttpProvider):
     def headers(self):
         return {"x-goog-api-key": self.key()}
 
-    forms = FORMS[:1]
+    # An action has objects with open keys. What Google's schemas do with them is not documented, so
+    # the schema goes along in words.
+    forms = FORMS[1:]
+    room = 16_000                                 # its models think, and that counts too
     hears = r"^gemini-[\d.]+-(flash|pro)(-lite)?(-preview[\w-]*|-\d+)?$"
 
     def translate(self, req, form=None):
@@ -432,11 +444,12 @@ class Gemini(HttpProvider):
         # Google keeps every request unless store is false.
         out = {"model": req["model"], "input": steps, "store": False,
                "generation_config": {"max_output_tokens": req["max_tokens"]}}
+        if form:
+            system.append(IN_WORDS)
         if system:
             out["system_instruction"] = "\n\n".join(system)
-        if form:
-            out["response_format"] = {"type": "text", "mime_type": "application/json",
-                                      "schema": ACTION_SCHEMA}
+        if form == "JSON":
+            out["response_format"] = {"type": "text", "mime_type": "application/json"}
         return "/v1beta/interactions", out
 
     def read(self, answer):
@@ -570,6 +583,14 @@ def decoded(answer: Any, where: Callable[[Any], str]) -> bytes:
 
 def elsewhere(model: str) -> bool:
     return model.lower().endswith((":cloud", "-cloud"))
+
+
+def is_action(text: str) -> bool:
+    try:
+        Action.model_validate_json(text)
+        return True
+    except ValueError:
+        return False
 
 
 def only_json(text: str) -> str:
