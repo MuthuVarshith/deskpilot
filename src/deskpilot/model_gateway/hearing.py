@@ -179,7 +179,7 @@ class Hearing:
         try:                                       # once: the person can simply speak again
             text = provider.hear(model, sound, wait)
         except ProviderError as exc:
-            self.record(request_id, exc.kind)
+            self.record(request_id, exc.outcome)
             raise
         self.record(request_id, "OK")
         text = " ".join("".join(c for c in unicodedata.normalize("NFC", text)
@@ -213,7 +213,7 @@ class Hearing:
             try:
                 sound = provider.speak(model, text, lang, SOON).small()
             except ProviderError as exc:
-                self.record(request_id, exc.kind)
+                self.record(request_id, exc.outcome)
                 raise
             self.record(request_id, "OK")
             out = {"pcm": base64.b64encode(sound.pcm).decode(), "rate": sound.rate}

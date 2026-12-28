@@ -61,9 +61,16 @@ class Action(Strict):
 
 
 class ProviderError(Exception):
-    def __init__(self, kind: str, wait: float | None = None, status: int | None = None):
+    """`code`: the service's own name for the error, letters and underscores only."""
+    def __init__(self, kind: str, wait: float | None = None, status: int | None = None,
+                 code: str = ""):
         super().__init__(kind)
-        self.kind, self.wait, self.status = kind, wait, status
+        self.kind, self.wait, self.status, self.code = kind, wait, status, code
+
+    @property
+    def outcome(self) -> str:
+        """For the audit row: the kind first, then what the service said, if it said anything."""
+        return " ".join(str(x) for x in (self.kind, self.status, self.code) if x)
 
 
 class Provider(Protocol):
@@ -200,7 +207,7 @@ class Gateway:
                 break
             except ProviderError as exc:
                 if exc.kind not in RETRYABLE or attempt == 3:
-                    self.record(request_id, exc.kind)
+                    self.record(request_id, exc.outcome)
                     return {"error": exc.kind}
                 self.sleep(min(max(2 ** attempt, exc.wait or 0), MAX_WAIT))
         self.record(request_id, "OK")

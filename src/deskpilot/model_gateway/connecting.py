@@ -84,7 +84,7 @@ class Connecting:
     def first_that_works(provider: HttpProvider, tries: list[str]) -> tuple[str, dict[str, Any]]:
         """Only fixed, invented text is sent. A model that is not open to this key, has no requests
         left or does not answer is passed over. One that answers in another form is the last
-        resort."""
+        resort, but not one that refuses to take a task."""
         answered, why, begun = None, "NO_MODEL_NAME", time.monotonic()
         for i, name in enumerate(tries):
             if i and time.monotonic() - begun > LONG_ENOUGH:
@@ -92,7 +92,7 @@ class Connecting:
             found = provider.probe(name)
             if found["text"] and found["structured"]:
                 return name, found
-            if found["text"]:
+            if found["text"] and found.get("error") not in ("REJECTED", "KEY_REFUSED", "NO_CREDIT"):
                 answered = answered or (name, found)
             elif i == 0:
                 why = found.get("error", "BAD_OUTPUT")

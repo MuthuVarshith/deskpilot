@@ -56,12 +56,15 @@ class Service:
     def probe(self, model):
         self.asked.append(model)
         a = self.answers[model]
+        if a == "REFUSES_A_TASK":
+            return {"text": True, "structured": False, "error": "REJECTED"}
         return {"text": True, "structured": a} if isinstance(a, bool) \
             else {"text": False, "structured": False, "error": a}
 
 
 @pytest.mark.parametrize("answers, chosen", [
     ({"a": "RATE_LIMITED", "b": True}, "b"),       # not open to a free key, so the next family
+    ({"a": "REFUSES_A_TASK", "b": False}, "b"),   # it answered the short question only
     ({"a": False, "b": "REJECTED", "c": True}, "c"), ({"a": False, "b": "REJECTED"}, "a")])
 def test_the_first_model_that_works_is_taken(answers, chosen):
     s = Service(answers)
@@ -70,6 +73,7 @@ def test_the_first_model_that_works_is_taken(answers, chosen):
 
 
 @pytest.mark.parametrize("answers, why", [({"a": "KEY_REFUSED", "b": "REJECTED"}, "KEY_REFUSED"),
+                                          ({"a": "REFUSES_A_TASK"}, "REJECTED"),
                                           ({}, "NO_MODEL_NAME")])
 def test_if_none_works_the_reason_of_the_suggested_one_is_told(answers, why):
     with pytest.raises(ProviderError) as e:
