@@ -107,6 +107,27 @@ def test_an_old_screen_number_is_refused_and_the_new_screen_comes_back(env):
     assert on(env, body, fake) == 2
 
 
+def test_a_window_that_lost_the_keyboard_is_the_same_window(env):
+    """On 28 December 2026: Calculator was opened, then another window came to the front."""
+    fake = FakeDesktop()
+
+    def body(do, core):
+        fake.focus = 0
+        do("open", app="calculator")
+        fake.focus = None
+        r = do("press", app="calculator", keys=["1", "2"])
+        assert r.state == "VERIFIED", r
+        fake.focus, fake.lies = 1, True            # in front again, and the keys did nothing
+        r = do("press", app="calculator", keys=["3"])
+        assert (r.state, r.detail) == ("UNCERTAIN", "NOTHING_CHANGED")
+        do("look", app="calculator")
+        fake.focus = 2                             # inside the window the keyboard went elsewhere
+        r = do("press", app="calculator", keys=["4"])
+        assert (r.state, r.detail) == ("CANCELLED", "CHANGED:SCREEN_CHANGED")
+        return len(fake.pressed)
+    assert on(env, body, fake) == 3
+
+
 @pytest.mark.parametrize("name", ["Delete", "Send", "Don't Save", "Empty Recycle Bin", ""])
 def test_a_risky_button_needs_the_person(env, name):
     fake = FakeDesktop(extra=[("Button", name, "", [])])

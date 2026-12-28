@@ -149,6 +149,17 @@ def look_of(s: dict[str, Any]) -> tuple:
     return s["title"], tuple(tuple(map(str, (e[k] for k in SHOWN))) for e in s["elements"])
 
 
+def calm(s: dict[str, Any], other: dict[str, Any]) -> dict[str, Any]:
+    """Without the mark of the element that has the keyboard, if only one of the two screens has
+    one: then the window was only behind another one in between. Inside a window the mark counts,
+    because keys go where it is."""
+    marked = ["focused" in e["state"] for e in s["elements"]]
+    if any(marked) == any("focused" in e["state"] for e in other["elements"]):
+        return s
+    return {**s, "elements": [{**e, "state": [x for x in e["state"] if x != "focused"]}
+                              for e in s["elements"]]}
+
+
 def element(s: dict[str, Any], n: int) -> dict[str, Any] | None:
     return next((e for e in s["elements"] if e["n"] == n), None)
 
@@ -286,6 +297,8 @@ def still_the_same(a: Any, ctx: Context, reader: Reader) -> str | None:
         return "WINDOW_IS_GONE"
     if refused := file_dialog(a, s, ctx) or file_dialog(a, now, ctx):
         return refused
+    s, now = calm(s, now), calm(now, s)
+    e = element(s, n) if n else None
     if look_of(now) == look_of(s):
         return None
     if cautions(a, ctx) or e is None or now["title"] != s["title"]:
@@ -339,6 +352,8 @@ def changed_back(a: Any, ctx: Context, oid, reader: Reader, body) -> Finding:
         if gone["outcome"] == "RESPONDED" and gone["body"]["exists"] is False:
             return Finding(True, [{"changed": True}], authoritative=False, detail="WINDOW_CLOSED")
         return Finding(False, detail="SCREEN_NOT_READ")
+    if isinstance(a, Press):                       # to come to the front is no effect of the keys
+        now, before = calm(now, before), calm(before, now)
     different = look_of(now) != look_of(before)
     return Finding(True, [{"changed": different}], authoritative=False,
                    detail="" if different else "NOTHING_CHANGED")

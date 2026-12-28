@@ -7,7 +7,7 @@ WHITE, SECRET = "#ffffff", "#ff0000"               # how the invented window loo
 
 class FakeDesktop:
     def __init__(self, lies=False, blocked="", extra=(), files=False):
-        self.hand = 0
+        self.hand, self.focus = 0, None            # which element has the keyboard
         self.lies, self.blocked, self.extra = lies, blocked, list(extra)
         self.app, self.text, self.shown, self.pressed = None, "", "0", []
         self.alive, self.title = True, "Window"
@@ -86,7 +86,7 @@ class FakeDesktop:
         if self.slow:
             self.slow, base = self.slow - 1, [("Button", "File", "", [])]
         return [{"n": i + 1, "id": [42, i], "role": r, "name": n, "auto": "", "value": v,
-                 "state": list(s), "rect": [0, i * 20, 100, 20]}
+                 "state": [*s, *["focused"] * (i == self.focus)], "rect": [0, i * 20, 100, 20]}
                 for i, (r, n, v, s) in enumerate([*base, *self.extra])]
 
     def call(self, kind, req):

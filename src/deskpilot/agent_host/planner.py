@@ -407,13 +407,14 @@ class Planner:
         return None
 
     def once_more(self, last: dict[str, Any]) -> dict[str, Any] | None:
-        """The person's hand was still on the mouse, so nothing was clicked or typed: FAILED means
-        that the core knows this. An exact command waits a moment, looks, and tries this step once
-        again. A second time the hand wins."""
-        why = "USER_MOVED_THE_MOUSE"
-        a = self.last_ahead
-        if not self.quick or why in self.helped or (last.get("state"), last.get("detail")) != (
-                "FAILED", why) or not a["action"].startswith("desktop."):
+        """Nothing was clicked or typed, and the core knows this, because the person's hand was
+        still on the mouse, or the window was not ready yet and looked different a moment later.
+        An exact command waits a moment, looks, and tries this step once again, once for each of
+        the two. The second time the hand wins."""
+        a, why = self.last_ahead, last.get("detail")
+        if not self.quick or why in self.helped or (last.get("state"), why) not in (
+                ("FAILED", "USER_MOVED_THE_MOUSE"), ("CANCELLED", "CHANGED:SCREEN_CHANGED")) \
+                or not a["action"].startswith("desktop."):
             return None
         self.helped.add(why)
         self.queue.insert(0, a)

@@ -150,7 +150,7 @@ A wrong "yes" would do the wrong thing, and a wrong "no" only asks the model. So
 
 ### When a repeat ends
 
-The next step is sent only if the last one was VERIFIED. A step on the desktop or on a website is sent only if its place on the new screen equals the saved one. If something was renamed, is missing, doubled, or stands in another row, nothing is pressed. The core then reads the window once more before it sends, as always.
+The next step is sent only if the last one was VERIFIED. A step on the desktop or on a website is sent only if its place on the new screen equals the saved one. If something was renamed, is missing, doubled, or stands in another row, nothing is pressed. The core then reads the window once more before it sends, as always. If the window has only lost the keyboard to another one in between, it counts as the same.
 
 The reasons are STEP_NOT_PROVEN, SCREEN_LOOKS_DIFFERENT and NEEDS_A_DECISION. Who started it decides what comes next:
 
@@ -249,7 +249,7 @@ The core compares the whole request with a fixed list of sentences in English, H
 - open Notepad and write a quoted text;
 - a sum of two whole numbers in Calculator.
 
-Words around a command that change nothing, such as “please”, “now”, “for me” or “hey DeskPilot”, are left out first. If Notepad opens with the text of last time, as in Windows 11, the command takes a new tab with Ctrl+N and leaves that text alone. If the new window shows no text field yet, it is read once more. If the person's hand was still on the mouse, so that nothing was clicked or typed, DeskPilot waits a moment, looks, and tries that one step again; the second time the hand wins. Each of the three is done once and needs its own proof.
+Words around a command that change nothing, such as “please”, “now”, “for me” or “hey DeskPilot”, are left out first. If Notepad opens with the text of last time, as in Windows 11, the command takes a new tab with Ctrl+N and leaves that text alone. If the new window shows no text field yet, it is read once more. If the person's hand was still on the mouse, so that nothing was clicked or typed, DeskPilot waits a moment, looks, and tries that one step again; the second time the hand wins. It does the same if the window looked different right before the step, so that nothing was sent. Each of the four is done once and needs its own proof.
 
 No English word is guessed and no spelling is corrected. Only the four words that the speech model was seen to write for Notepad (“notebad”, “notebared”, “notecad”, “notyard”) are in the list too; no other program has such a name. Everything else goes to the model as before. These steps pass the same gateway and need the same evidence.
 
