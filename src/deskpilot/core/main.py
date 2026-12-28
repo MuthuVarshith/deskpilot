@@ -31,6 +31,9 @@ SHELL_START = 45.0                                # seconds for the panel to con
 NO_PANEL = 3                                      # exit code: the panel does not stay open
 AGENT_START = 30.0
 RECENT = 30                                       # finished tasks in the list
+# Why an agent stopped, as far as the panel has a sentence for it.
+STOPPED = ("STEP_NOT_PROVEN", "FIELD_IS_NOT_EMPTY", "ELEMENT_NOT_FOUND", "ANOTHER_WINDOW",
+           "SCREEN_NOT_READ", "GIVE_UP", "REPEATS_ITSELF", "TOO_MANY_STEPS")
 LOOK_EVERY = 5.0                                  # seconds between looks at the planned tasks
 WITHOUT_LOCK = frozenset({"voice.hear", "talk.heard", "talk.pause", "talk.words",
                           "talk.next"})           # speech takes seconds
@@ -77,6 +80,7 @@ class Program:
         self.question: dict[str, Any] | None = None        # what the agent waits for
         self.leaning: set[str] = set()            # tasks after some talk, which may explain them
         self.films: dict[str, str] = {}           # task: where its film is
+        self.reasons: dict[str, str] = {}         # task: why its agent stopped, one of STOPPED
         self.earlier: dict[str, dict[str, Any]] = {}       # finished tasks, for the list
         self.restarts = self.shells = 0
         self.failed = False
@@ -197,8 +201,8 @@ class Program:
                 **api.methods(core, task_id)[Role.AGENT],
                 "task.ask": lambda kind, lines: self.ask_person(task_id, kind, lines),
                 "task.context": lambda: {**core.context(task_id), **self.talk.about(task_id)},
-                "task.finish": lambda gave_up=False, says="": self.finished(
-                    task_id, gave_up, says)}},
+                "task.finish": lambda gave_up=False, says="", why="": self.finished(
+                    task_id, gave_up, says, why)}},
             lock=self.lock, connections=1, gone=lambda role: self.agent_left(task_id, server))
         core.pool.start_process("deskpilot.agent_host.main", {
             "core": str(server.path), "core_key": role_key(secret, Role.AGENT).hex(),
@@ -395,8 +399,10 @@ class Program:
             return {"refused": str(why)}
         return {}
 
-    def finished(self, task_id: str, gave_up: bool = False, says: str = "") -> str:
+    def finished(self, task_id: str, gave_up: bool = False, says: str = "", why: str = "") -> str:
         outcome = self.core.complete(task_id, gave_up)
+        if why in STOPPED:                         # the agent's word, so only a known one
+            self.reasons[task_id] = why
         try:
             if task_id not in self.leaning:
                 self.core.learning.keep(task_id)
@@ -478,7 +484,8 @@ class Program:
 
     def about(self, t: TaskState) -> dict[str, Any]:
         """A finished task, read once. `why`: what the AI service said to the last question, if it
-        gave no answer. It is one of the gateway's own words, never the service's."""
+        gave no answer. `reasons`: otherwise, why the work stopped, best first. All are DeskPilot's own
+        codes, never the words of the service or the model."""
         if self.earlier.get(t.task_id, {}).get("seen") != t.last_seq:
             with self.core.db.connect() as c:
                 at = c.execute(sql("SELECT occurred_at FROM events WHERE task_id = :t AND "
@@ -490,8 +497,15 @@ class Program:
             if last and t.status != "COMPLETE":
                 why = "HELD_BACK" if last.decision == "BLOCK" \
                     else None if last.outcome in (None, "OK") else last.outcome
+            reasons = []
+            if t.status != "COMPLETE" and why is None:           # the step says more than the end
+                step = next((o.detail for o in reversed(t.operations.values())
+                             if o.state.value != "VERIFIED" and o.detail), "")
+                reasons = [x for x in (step.removeprefix("CHANGED:"),
+                                       self.reasons.get(t.task_id)) if x]
             self.earlier[t.task_id] = {
                 "seen": t.last_seq, "task_id": t.task_id, "status": t.status, "at": at, "why": why,
+                "reasons": reasons,
                 "request": json.loads(self.core.log.value(t.request_ref) or '""')[:300],
                 "steps": len(t.operations), "proven": sum(
                     o.state.value == "VERIFIED" for o in t.operations.values())}
@@ -525,7 +539,7 @@ class Program:
                 "repeats": t.task_id in core.learning.found, "kept": kept,
                 "task_id": t.task_id, "status": t.status, "saved_id": t.saved_id,
                 "film": self.films.get(t.task_id),
-                "why": None if t.status == "RUNNING" else self.about(t)["why"],
+                **{k: None if t.status == "RUNNING" else self.about(t)[k] for k in ("why", "reasons")},
                 "your_turn": None if t.status == "RUNNING" else core.your_turn(t.task_id),
                 "declined": bool(self.question and self.question["task_id"] == t.task_id
                                  and self.question["answer"] == "NO"),
@@ -538,7 +552,7 @@ class Program:
                 out["question"] = {k: q[k] for k in ("task_id", "kind", "lines")}
             out["waiting"] = api.methods(core, None)[Role.SHELL]["approval.waiting"]()
         ended = [t for t in reversed(core.log.tasks.values()) if t.status not in ("RUNNING", "LOCKED")]
-        out["recent"] = [{k: v for k, v in self.about(t).items() if k not in ("why", "seen")}
+        out["recent"] = [{k: v for k, v in self.about(t).items() if k not in ("why", "reasons", "seen")}
                          for t in ended[:RECENT]]
         self.talk.look(out["waiting"], out["question"])
         out["talk"] = self.talk.view()

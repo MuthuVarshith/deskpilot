@@ -193,6 +193,8 @@ class Planner:
         self.max_steps, self.replay, self.may_use_model = max_steps, replay, may_use_model
         self.queue = list(quick or [])             # steps named ahead, by code or by the model
         self.quick = bool(quick)                   # by code: nothing is left when they are done
+        self.helped: set[str] = set()              # what an exact command already tried to go on
+        self.dropped = ""                          # why the steps named ahead ended
         # A window that DeskPilot did not open: no model can go on there.
         self.alone = any(x["action"].startswith("command.") for x in self.queue)
         self.looked = 0                            # how many results the model has seen
@@ -254,6 +256,7 @@ class Planner:
 
     def end(self, a: dict[str, Any]) -> str:
         give_up = a["action"] == "give_up"
+        self.why = a["action"].upper()
         return self.finish(give_up, a["reason"]) if self.talk and not self.replay \
             else self.finish(give_up)
 
@@ -274,6 +277,8 @@ class Planner:
                 return self.finish(True)
             if "action" not in answer:
                 self.why = "MODEL_" + answer.get("error", "GAVE_NO_ACTION")
+                if answer.get("error") == "NOT_CHOSEN" and self.dropped:
+                    self.why = self.dropped        # nobody was there to go on from here
                 return self.finish(True)
             a = dict(answer["action"])
             if then := a.pop("then", None):
@@ -288,7 +293,6 @@ class Planner:
                     self.steps.append((json.dumps(a, ensure_ascii=False), {
                         "state": "NOT_FINISHED", "detail": "The user said more. Look at it first."}))
                     continue
-                self.why = a["action"].upper()
                 return end
             last = a["action"] in ("desktop.check", "web.check") \
                 and a["arguments"].pop("finish", None) is True \
@@ -374,16 +378,31 @@ class Planner:
         a = self.queue[0]
         if a["action"] not in self.tools:
             return self.drop("NOT_AHEAD")
+        app = ahead.whose(a)
+        now = self.newest(app, len(self.steps))
         try:
-            app = ahead.whose(a)
-            a = ahead.ready(a, self.newest(app, self.looked), self.newest(app, len(self.steps)),
-                            self.steps and self.steps[-1][0].startswith('{"action": "desktop.open"'))
+            a = ahead.ready(a, self.newest(app, self.looked), now, bool(self.helped)
+                            or self.steps and self.steps[-1][0].startswith('{"action": "desktop.open"'))
         except ahead.Dropped as why:
-            return self.drop(str(why))
+            return self.help(str(why), app, now) or self.drop(str(why))
         self.queue.pop(0)
         return a
 
+    def help(self, why: str, app: str | None, now: dict[str, Any] | None) -> dict[str, Any] | None:
+        """What an exact command may do by itself, each once. Newer versions of Notepad open with
+        the text of last time: then it takes a new tab, and the old text stays as it is. A window
+        that shows no field yet is read once more."""
+        if not self.quick or why in self.helped or now is None:
+            return None
+        self.helped.add(why)
+        if why == "FIELD_IS_NOT_EMPTY" and app == "notepad":
+            return ahead.own("desktop.press", app=app, screen=now["screen"], keys=["Ctrl+N"])
+        if why == "ELEMENT_NOT_FOUND" and not ahead.fields(now):
+            return ahead.own("desktop.look", app=app)
+        return None
+
     def drop(self, why: str) -> None:
+        self.dropped = why
         if self.steps:
             said, result = self.steps[-1]
             self.steps[-1] = said, {**result, "not_done": {

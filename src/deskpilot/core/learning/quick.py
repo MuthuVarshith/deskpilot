@@ -60,7 +60,7 @@ KO = "(?: को| ko)?"                                # the object marker, in o
 NI = " ?(?:ని|ను)?"
 ANNU = " ?(?:ಅನ್ನು|ನ್ನು)?"
 OPEN = (
-    "(?:open|launch|start)(?: up)?(?: the)? APP(?: app)?",
+    "(?:open|launch|start)(?: up)?(?: the| a| my)? APP(?: app)?",
     f"APP{KO} (?:खोलो|खोलें|खोलिए|खोल दो|ओपन (?:{DO_HI})|kholo|khol do|open (?:{DO_HI}))",
     f"APP{NI} (?:తెరువు|తెరవండి|తెరవు|ఓపెన్ (?:{DO_TE}))",
     f"APP{ANNU} (?:ತೆರೆ|ತೆರೆಯಿರಿ|ಓಪನ್ (?:{DO_KN}))",
@@ -108,7 +108,9 @@ def one_form(line: str) -> str:
     if "\n" in line.strip():
         return ""
     line = re.sub(r"\s+", " ", tidy(line).casefold()).strip().rstrip(".!?।").rstrip()
-    return re.sub(r",? please$", "", re.sub(r"^(?:please,? |(?:can|could) you )+", "", line))
+    return re.sub(r"(?:,? (?:please|now|for me))+$", "", re.sub(
+        r"^(?:(?:hey|hi|ok|okay),? (?:deskpilot,? )?|deskpilot,? |just |please,? |(?:can|could) you )+",
+        "", line))
 
 
 @cache

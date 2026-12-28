@@ -13,6 +13,8 @@ class FakeDesktop:
         self.files = files                         # shows a file name, and a star if not saved
         self.does = {}                             # name of a button: what a click on it does
         self.unlisted = []
+        self.drafts = []                           # the texts of its other tabs
+        self.slow = 0                              # how many readings show no text field yet
         self.front = None                          # a window that DeskPilot did not open
         self.film, self.film_calls, self.film_fails = None, [], ""
 
@@ -80,6 +82,8 @@ class FakeDesktop:
     def elements(self):
         base = [("Edit", "Text Editor", self.text, [])] if self.app == "notepad.exe" else [
             ("Text", "Result", self.shown, []), ("Button", "7", "", []), ("Button", "Add", "", [])]
+        if self.slow:
+            self.slow, base = self.slow - 1, [("Button", "File", "", [])]
         return [{"n": i + 1, "id": [42, i], "role": r, "name": n, "auto": "", "value": v,
                  "state": list(s), "rect": [0, i * 20, 100, 20]}
                 for i, (r, n, v, s) in enumerate([*base, *self.extra])]
@@ -120,7 +124,10 @@ class FakeDesktop:
             if self.files:
                 self.title = "*" + self.title.lstrip("*")
         if what == "press":
-            if "Ctrl+S" in req["keys"]:
+            if "Ctrl+N" in req["keys"]:            # the newer Notepad: another tab
+                self.drafts.append(self.text)
+                self.text = ""
+            elif "Ctrl+S" in req["keys"]:
                 self.title = self.title.lstrip("*")
             else:
                 self.shown = str(sum(int(k) for k in req["keys"] if k.isdigit()))
