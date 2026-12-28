@@ -320,20 +320,41 @@ def test_a_talk_goes_on_while_the_panel_is_closed(talk):
     t.d.quit()
 
 
+PLAYED = """() => {                                       // the page's own clock, in seconds
+  const now = () => performance.now() / 1000, start = AudioBufferSourceNode.prototype.start;
+  window.played = []; window.stills = [];
+  AudioBufferSourceNode.prototype.start = function (...x) {
+    const p = { from: now(), to: null, sound: this.buffer.duration };
+    played.push(p);
+    this.addEventListener('ended', () => { p.to = now(); });
+    if (played.length === 1) this.context.addEventListener('statechange', () => {
+      if (this.context.state === 'suspended') stills.push({ from: now(), to: null });
+      else if (stills.length) stills.at(-1).to ??= now(); });
+    return start.apply(this, x); };
+}"""
+
+
 def test_speaking_over_it_pauses_and_a_noise_lets_it_go_on(talk):
+    """Measured in the page. This process can see “Speaking” so late that its own clock is wrong."""
     t = talk()
+    t.page.evaluate(PLAYED)
     t.put("answers", [{"refused": "NOTHING_HEARD"}])
     t.start()                                             # first, or “Listening” may be over at once
     t.put("says", [{"id": "a", "text": "A long answer", "seconds": 3, "starts": False},
                    {"id": "b", "text": "and its end", "seconds": 0.3, "starts": False}])
     t.state("Speaking")
-    begun = time.time()
     t.say(0.5)
     t.count("heard", 1)
     t.state("Speaking")                                   # it goes on where it was
     t.count("next", 2)
     t.state("Listening")
-    assert time.time() - begun > 3 + 0.3 + 1              # it was still while the person spoke
+    (a, b), (still,) = t.page.evaluate("[played, stills]")
+    silent = still["to"] - still["from"]
+    print(a, b, still)
+    assert a["from"] < still["from"] and still["to"] < a["to"]        # in the middle of the answer
+    assert silent > 0.8                                   # while the person spoke, and 0.7 s more
+    assert a["to"] - a["from"] > a["sound"] + silent - 0.1            # and nothing of it was lost
+    assert b["from"] >= a["to"] - 0.01 and b["to"] - b["from"] > b["sound"] - 0.1
     t.d.quit()
 
 
