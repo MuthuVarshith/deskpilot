@@ -1,6 +1,8 @@
 """W-8, first part: the desktop tools in the real Notepad, Calculator and File Explorer."""
 
 import base64
+import contextlib
+import faulthandler
 import io
 import os
 import shutil
@@ -36,7 +38,8 @@ def close_all():
     for p in psutil.process_iter(["name"]):       # only what these tests opened on a test machine
         if (p.info["name"] or "").lower() in ("notepad.exe", "win32calc.exe",
                                                  "calculatorapp.exe"):
-            p.kill()
+            with contextlib.suppress(psutil.NoSuchProcess):    # it may have closed by itself
+                p.kill()
 
 
 def run(lab, tmp_path, body):
@@ -109,15 +112,18 @@ def test_keys_reach_a_window_behind_the_users_own(lab, tmp_path, app, keys, show
     """On 28 December 2026 a sum failed on a laptop: DeskPilot's own window had the keyboard, and
     Windows did not let the calculator come to the front."""
     def body(do, core, e):
+        faulthandler.dump_traceback_later(60, exit=True)       # says where it waits, if it does
         do("open", app=app)
         other = subprocess.Popen([sys.executable, "-c", OTHER], stdout=subprocess.PIPE, text=True)
         try:
             assert other.stdout.readline().strip() == "ready"
+            print("the other window is ready", file=sys.stderr, flush=True)
             r = do("press", app=app, keys=keys)
             c = do("check", app=app, shows=[shows], unsaved_is_fine=True)
             return [r.state, r.detail, c.state, c.detail, do.finish()]
         finally:
             other.kill()
+            faulthandler.cancel_dump_traceback_later()
     assert run(lab, tmp_path, body) == ["VERIFIED", "", "VERIFIED", "", "COMPLETE"]
 
 

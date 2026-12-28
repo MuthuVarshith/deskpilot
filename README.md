@@ -121,7 +121,7 @@ If you use NVIDIA's free trial, its terms exclude production use and personal or
 
 DeskPilot is at version 0.1.0, an early version. It was tried on Windows test machines in the cloud with invented data. What it got right and wrong is in [RESULTS.md](docs/RESULTS.md).
 
-It can still make mistakes. In the tests it sometimes did not finish, and in 3 of 90 office tasks it said "complete" when the result was not right. Look at the result of anything important yourself.
+It can still make mistakes. In the tests it sometimes did not finish, and in 3 of 90 office tasks and 1 of 20 bookings it said "complete" when the result was not right. The cause in the booking was found and corrected. Look at the result of anything important yourself.
 
 Not tested yet:
 
@@ -179,4 +179,4 @@ DeskPilot is free to use, change and share under the [MIT licence](LICENSE). The
 
 Varshith Muthu, [muthuvarshith290@gmail.com](mailto:muthuvarshith290@gmail.com)
 
-<sub>About the pictures: the video and the pictures of the window, the plan, Calculator, the settings and the booking come from one run on GitHub's Windows Server 2025 on 27 December 2026, with a real AI model and invented data. A program pressed DeskPilot's buttons in the place of a person, and the spoken sentence is a made voice. Waiting is shown faster, and the video says so. The conversation in four languages shows an earlier look of the small panel with DeskPilot's own sentences, but the spoken requests were put in by hand on Linux. The picture of the three ways to connect a model shows parts of the real page on Linux, before anything was connected. DeskPilot normally keeps itself out of screenshots; for these it was allowed.</sub>
+<sub>About the pictures: the video and the pictures of the window, the plan, Calculator and the booking come from one run on GitHub's Windows Server 2025 on 27 December 2026, with a real AI model and invented data. A program pressed DeskPilot's buttons in the place of a person, and the spoken sentence is a made voice. Waiting is shown faster, and the video says so. The film was made again on 28 December with the version that has the voice settings: every part passed, but the speech model wrote "notebared" for "Notepad" and the AI model understood it anyway. The picture of the settings is from that run; the video shows the settings as they were a day earlier. The conversation in four languages shows an earlier look of the small panel with DeskPilot's own sentences, but the spoken requests were put in by hand on Linux. The picture of the three ways to connect a model shows parts of the real page on Linux, before anything was connected. DeskPilot normally keeps itself out of screenshots; for these it was allowed.</sub>
