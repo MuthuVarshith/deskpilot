@@ -123,7 +123,7 @@ Two letters were lost once. The cause is not proven: either letters came faster 
 
 **The same day, version 0b88c68, found on the laptop.** Varshith Muthu wrote that DeskPilot does not work at all. Two tasks ended after half a second with nothing done and nothing sent. The cause: a line between two parts of DeskPilot lasts 10 minutes and is renewed only by the next call. After 10 minutes without a question to the AI model, that renewal came too late, and every task that needs a model, and online speech, failed until DeskPilot was started again. The agent of a waiting task had the same fault, and the window after the laptop slept. Now a new connection with a new full proof is opened (SECURITY_MODEL.md section 4), and the window has a sentence for it.
 
-- Tested on Linux with the whole program and a real wait of 11 minutes, once awake and once with all its processes standing still: PASS.
+- Tested on Linux and on GitHub's Windows Server machine with the whole program and a real wait of 11 minutes, once awake and once with all its processes standing still: PASS. A laptop that really sleeps: NOT TESTED.
 - A question that has really reached Gemini on the laptop: NOT TESTED yet.
 
 **Tested in the real programs on 28 December 2026 (commit a9ecdf4).** Another program has the keyboard and lets nobody come to the front, as DeskPilot's own window did on the laptop:
