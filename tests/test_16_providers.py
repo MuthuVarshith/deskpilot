@@ -513,8 +513,7 @@ def test_the_agent_cannot_connect_a_model(monkeypatch):
         def serve_forever(self):
             pass
     monkeypatch.setattr(process, "Server", Server)
-    monkeypatch.setattr(process, "connect", lambda path: None)
-    monkeypatch.setattr(process, "Client", lambda *a: None)
+    monkeypatch.setattr(process, "dial", lambda *a: None)
     monkeypatch.setattr(process, "Gateway", lambda providers, allowed, *a, **kw: made.update(
         providers=providers, allowed=allowed, kw=kw) or Gateway(providers, allowed, *a, **kw))
     monkeypatch.setattr(sys, "stdin", io.StringIO(json.dumps({

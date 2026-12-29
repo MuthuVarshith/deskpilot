@@ -96,6 +96,7 @@ class Client:
             old, new = self.sock, self.again()
             try:
                 self._prove(new)
+                self.renew()               # its answer shows that the server counts this one
             except BaseException:
                 new.close()
                 raise

@@ -13,7 +13,7 @@ import psutil
 import pytest
 
 from deskpilot.core import main as program
-from deskpilot.core.ipc import auth, framing
+from deskpilot.core.ipc import auth, framing, server
 from deskpilot.core.ipc.api import new_address
 from deskpilot.core.ipc.auth import SESSION_SECONDS, Client, Role, new_key
 from deskpilot.core.ipc.server import Server, connect, dial
@@ -73,6 +73,18 @@ def test_a_line_works_after_any_pause_and_nobody_seems_to_have_left(place, clock
     assert place.seen == [0, 1, 2, 3, 4, 5] and place.left == [] and place.server.refused == 0
     c.sock.close()
     until(lambda: place.left == [Role.AGENT])
+
+
+def test_a_slow_server_does_not_take_a_new_connection_for_a_farewell(place, clock, monkeypatch):
+    """The new connection counts before the old one closes, however busy the computer is."""
+    real = server.server_side
+    monkeypatch.setattr(server, "server_side", lambda *a: (real(*a), time.sleep(0.2))[0])
+    c = place.dial()
+    for i in range(1, 4):
+        assert c.call("note", x=i) == i
+        until(lambda: place.server.here[Role.AGENT] == 1)
+        clock.seconds += SESSION_SECONDS + 1
+    assert place.left == []
 
 
 def test_the_check_itself_is_as_strict_as_before(place, clock):
