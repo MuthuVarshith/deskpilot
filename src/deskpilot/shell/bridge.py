@@ -16,7 +16,7 @@ from typing import Any, Protocol
 
 from ..core.ipc import framing
 from ..core.ipc.auth import Client, Role
-from ..core.ipc.server import connect
+from ..core.ipc.server import connect, dial
 from .outside import open_page
 
 HOST = "deskpilot.example"                        # only in this window: our own folder, no network
@@ -116,9 +116,7 @@ class Bridge:
 
     @staticmethod
     def client(address: str, role: Role, key: str, limit: float) -> Client:
-        sock = connect(address)
-        sock.settimeout(limit)
-        return Client(sock, role, bytes.fromhex(key))
+        return dial(address, role, bytes.fromhex(key), limit)
 
     # -- from the page ---------------------------------------------------------------------
 

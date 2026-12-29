@@ -5,6 +5,7 @@ import hmac
 import json
 import os
 import re
+import sys
 import time
 import uuid
 from collections import Counter
@@ -196,7 +197,9 @@ class Gateway:
             "content_hmac": hmac.new(self._key, body, hashlib.sha256).hexdigest()}
         try:
             saved = self.reserve(row)
-        except Exception:
+        except Exception as exc:                   # nothing is sent without its row
+            print("a model request could not be written down:", type(exc).__name__,
+                  file=sys.stderr, flush=True)
             saved = False
         if why or not saved:
             return {"error": "BLOCKED_LOCALLY", "detail": why or "AUDIT_NOT_SAVED"}

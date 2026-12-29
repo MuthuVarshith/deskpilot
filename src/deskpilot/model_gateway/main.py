@@ -5,8 +5,8 @@ import sys
 import threading
 from pathlib import Path
 
-from ..core.ipc.auth import Client, Role
-from ..core.ipc.server import Server, connect
+from ..core.ipc.auth import Role
+from ..core.ipc.server import Server, dial
 from . import keys
 from .addresses import BUILT_IN
 from .connecting import Connecting
@@ -19,7 +19,7 @@ from .providers import make
 def main() -> None:
     cfg = json.loads(sys.stdin.readline())
     services = cfg.get("services", {})
-    core = Client(connect(cfg["core"]), Role.GATEWAY, bytes.fromhex(cfg["core_key"]))
+    core = dial(cfg["core"], Role.GATEWAY, bytes.fromhex(cfg["core_key"]))
     one = threading.Lock()                     # a task and the microphone share this line
 
     def ask(method: str, **params):

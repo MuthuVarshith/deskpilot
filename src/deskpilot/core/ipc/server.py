@@ -15,7 +15,7 @@ from typing import Any
 from pydantic import ValidationError
 
 from . import framing
-from .auth import AuthError, Role, Session, server_side
+from .auth import AuthError, Client, Role, Session, server_side
 
 log = logging.getLogger("deskpilot.ipc")
 MAX_CONNECTIONS = 8
@@ -30,14 +30,16 @@ class Server:
                  lock: threading.Lock | None = None, connections: int = MAX_CONNECTIONS,
                  gone: Callable[[Role], None] = lambda role: None,
                  free: frozenset[str] = frozenset()):
-        """`lock` is shared when two servers reach one core. `gone` runs when a proven client
-        leaves. `free` names methods that take the lock themselves, and only for short."""
+        """`lock` is shared when two servers reach one core. `gone` runs when a proven client has no
+        connection left. `free` names methods that take the lock themselves, and only for short."""
         self.free = free
         self.keys, self.methods, self.path = keys, methods, path
         self.closing = False
         self.refused = 0
         self.proven: Counter[Role] = Counter()    # clients that proved who they are
         self.gone = gone
+        self.here: Counter[Role] = Counter()      # connections open now. A client that opens a new
+        self.count = threading.Lock()             # one closes its old one after that
         self.lock = lock or threading.Lock()      # one request at a time reaches the core
         self.slots = threading.BoundedSemaphore(connections)
         if sys.platform == "win32":
@@ -98,7 +100,9 @@ class Server:
                 if uid != os.getuid():
                     raise AuthError("another user")
             role = server_side(conn, self.keys)
-            self.proven[role] += 1
+            with self.count:
+                self.here[role] += 1
+                self.proven[role] += 1
             conn.settimeout(None)
             session = Session(role, self.keys[role])
             while True:
@@ -111,7 +115,11 @@ class Server:
             log.warning("connection refused role=%s reason=%s", role, exc)
         finally:
             if role is not None:
-                self.gone(role)
+                with self.count:
+                    self.here[role] -= 1
+                    last = not self.here[role]
+                if last:
+                    self.gone(role)
 
     def _handle(self, role: Role, method: str, params: dict[str, Any]) -> dict[str, Any]:
         if method == "session.renew":
@@ -141,7 +149,19 @@ class Server:
 def connect(path: str | Path):
     if sys.platform == "win32":
         from . import pipe_windows
-        return pipe_windows.connect(str(path))
+        try:
+            return pipe_windows.connect(str(path))
+        except pipe_windows.pywintypes.error as exc:       # callers know only the usual errors
+            raise OSError(exc.winerror, "no connection") from exc
     s = socket.socket(socket.AF_UNIX)
     s.connect(str(path))
     return s
+
+
+def dial(path: str | Path, role: Role, key: bytes, limit: float | None = None) -> Client:
+    """A client that opens its connection again when that is needed, see Client."""
+    def new():
+        sock = connect(path)
+        sock.settimeout(limit)
+        return sock
+    return Client(new(), role, key, new)

@@ -4,8 +4,9 @@ import json
 import sys
 import time
 
-from ..core.ipc.auth import Client, Role
-from ..core.ipc.server import connect
+from ..core.ipc import framing
+from ..core.ipc.auth import AuthError, Client, Role
+from ..core.ipc.server import dial
 from .planner import Planner
 from .replay import Replay
 from .scripted import SpreadsheetAgent
@@ -34,21 +35,29 @@ class IpcPort:
 
 def main() -> None:
     cfg = json.loads(sys.stdin.readline())
-    core = Client(connect(cfg["core"]), Role.AGENT, bytes.fromhex(cfg["core_key"]))
+    core = dial(cfg["core"], Role.AGENT, bytes.fromhex(cfg["core_key"]))
+    model = None
     for _ in range(100):
         try:
-            sock = connect(cfg["gateway"])
+            model = dial(cfg["gateway"], Role.AGENT_TO_GATEWAY, bytes.fromhex(cfg["gateway_key"]))
             break
         except OSError:
             time.sleep(0.05)
-    model = Client(sock, Role.AGENT_TO_GATEWAY, bytes.fromhex(cfg["gateway_key"]))
     if "model" in cfg or cfg.get("steps") or cfg.get("quick"):
         def ask(messages):
             if "model" not in cfg:
                 return {"error": "NOT_CHOSEN"}
-            return model.call("model.ask", request={
-                "task_id": cfg["task"], "provider": cfg["provider"], "model": cfg["model"],
-                "wants_action": True, "max_output_tokens": 4096, "messages": messages})
+            if model is None:
+                return {"error": "NOT_REACHED"}
+            try:                                   # sent once: a question may have gone out
+                r = model.call("model.ask", request={
+                    "task_id": cfg["task"], "provider": cfg["provider"], "model": cfg["model"],
+                    "wants_action": True, "max_output_tokens": 4096, "messages": messages})
+            except (framing.Closed, AuthError, OSError) as exc:
+                print("the model gateway did not answer:", type(exc).__name__, file=sys.stderr,
+                      flush=True)
+                return {"error": "NOT_REACHED"}
+            return {"error": "NOT_REACHED"} if r.get("detail") == "AUDIT_NOT_SAVED" else r
 
         def person(kind, lines):
             """Waits for the person, as long as it takes. Stop ends the wait too."""
